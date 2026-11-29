@@ -1,7 +1,7 @@
 import { Tabs, useRouter } from 'expo-router';
 import { Pressable, Text } from 'react-native';
 
-import { IconMapPin, IconUsers } from '@/components/ui/icons';
+import { IconMapPin, IconPlus, IconUsers } from '@/components/ui/icons';
 import { Colors, Fonts } from '@/constants/theme';
 import { keluar } from '@/services/auth-service';
 
@@ -68,6 +68,24 @@ export default function AslabLayout() {
           title: 'Laboratorium',
           tabBarIcon: ({ color, size }) => (
             <IconMapPin size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="bulk-insert"
+        options={{
+          title: 'Import / Tambah',
+          tabBarIcon: ({ color, size }) => (
+            <IconPlus size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="pindah-peserta"
+        options={{
+          title: 'Pindah Kelas',
+          tabBarIcon: ({ color, size }) => (
+            <IconUsers size={size} color={color} />
           ),
         }}
       />
