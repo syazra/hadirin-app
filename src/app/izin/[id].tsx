@@ -170,12 +170,7 @@ export default function DetailIzinScreen() {
       {statusCard}
 
       <View style={styles.card}>
-        <View style={styles.reasonHeaderRow}>
-          <Text style={styles.sectionTitle}>Alasan Izin</Text>
-          <View style={styles.sesiPill}>
-            <Text style={styles.sesiPillText}>{dataIzin.sesiId}</Text>
-          </View>
-        </View>
+        <Text style={styles.sectionTitle}>Alasan Izin</Text>
 
         <View style={styles.reasonQuote}>
           <Text style={styles.reasonText}>{dataIzin.alasan}</Text>
@@ -279,27 +274,10 @@ const styles = StyleSheet.create({
     gap: 12,
     ...Shadows.card,
   },
-  reasonHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
   sectionTitle: {
     fontFamily: Fonts.sansBold,
     color: Colors.light.text,
     fontSize: 15,
-  },
-  sesiPill: {
-    backgroundColor: Colors.light.primarySoft,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-  },
-  sesiPillText: {
-    fontFamily: Fonts.mono,
-    fontSize: 11,
-    color: Colors.light.primary,
   },
   reasonQuote: {
     borderLeftWidth: 3,
