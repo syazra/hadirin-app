@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -9,6 +9,7 @@ import {
 
 import { NotificationSettings } from '@/components/shared/notification-settings';
 import { BrandGradient } from '@/components/ui/brand-gradient';
+import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { IconCheck, IconCopy, IconLogout } from '@/components/ui/icons';
 import { EnterView, PopBadge, PressableScale } from '@/components/ui/motion';
 import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
@@ -22,8 +23,17 @@ interface ProfilCardProps {
 export function ProfilCard({ pengguna }: ProfilCardProps) {
   const [menyalin, setMenyalin] = useState(false);
   const [tersalin, setTersalin] = useState(false);
+  const [konfirmasiKeluarTerbuka, setKonfirmasiKeluarTerbuka] = useState(false);
   const [keluarMemuat, setKeluarMemuat] = useState(false);
   const [pesan, setPesan] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const namaLengkap = pengguna.nama.trim() || 'Pengguna Hadir.in';
   const inisial = namaLengkap.charAt(0).toUpperCase();
@@ -49,11 +59,14 @@ export function ProfilCard({ pengguna }: ProfilCardProps) {
   }
 
   async function handleKeluar() {
+    if (keluarMemuat) return;
     setKeluarMemuat(true);
     setPesan(null);
     const hasil = await keluar();
-    if (!hasil.ok) setPesan(hasil.pesan);
+    if (!mountedRef.current) return;
     setKeluarMemuat(false);
+    setKonfirmasiKeluarTerbuka(false);
+    if (!hasil.ok) setPesan(hasil.pesan);
   }
 
   return (
@@ -149,7 +162,10 @@ export function ProfilCard({ pengguna }: ProfilCardProps) {
           accessibilityLabel="Keluar"
           accessibilityRole="button"
           disabled={keluarMemuat}
-          onPress={handleKeluar}
+          onPress={() => {
+            setPesan(null);
+            setKonfirmasiKeluarTerbuka(true);
+          }}
           scaleTo={0.97}
           style={[
             styles.logoutButton,
@@ -166,6 +182,25 @@ export function ProfilCard({ pengguna }: ProfilCardProps) {
           )}
         </PressableScale>
       </EnterView>
+
+      <ConfirmSheet
+        visible={konfirmasiKeluarTerbuka}
+        judul="Keluar dari akun?"
+        pesan="Apakah Anda yakin ingin keluar?"
+        labelKonfirmasi="Keluar"
+        labelBatal="Batal"
+        labelLoading="Keluar..."
+        loading={keluarMemuat}
+        destructive
+        onKonfirmasi={() => {
+          void handleKeluar();
+        }}
+        onBatal={() => {
+          if (!keluarMemuat) {
+            setKonfirmasiKeluarTerbuka(false);
+          }
+        }}
+      />
     </View>
   );
 }
