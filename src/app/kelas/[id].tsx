@@ -16,23 +16,28 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { KelasFormSheet } from '@/components/asisten/kelas-form-sheet';
 import {
   SesiFormSheet,
   type NilaiFormSesi,
 } from '@/components/asisten/sesi-form-sheet';
 import { TambahPesertaSheet } from '@/components/asisten/tambah-peserta-sheet';
+import {
+  KelasFormSheet,
+  type NilaiFormKelas,
+} from '@/components/aslab/kelas-form-sheet';
 import { BrandGradient } from '@/components/ui/brand-gradient';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import {
+  IconAlertCircle,
   IconArchive,
   IconChevronRight,
   IconClock,
   IconEdit,
   IconMapPin,
   IconPlus,
+  IconTrash,
 } from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
 import { EnterView, PressableScale } from '@/components/ui/motion';
@@ -42,8 +47,15 @@ import { getWarmPastelTone } from '@/constants/pastel';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { useKelasAsisten } from '@/hooks/use-kelas-asisten';
+import { useKelasAslab } from '@/hooks/use-kelas-aslab';
+import { useLaboratorium } from '@/hooks/use-laboratorium';
 import { usePesertaKelas } from '@/hooks/use-peserta-kelas';
-import { arsipkanKelas, ubahKelas } from '@/services/kelas-service';
+import {
+  arsipkanKelas,
+  arsipkanKelasAslab,
+  hapusKelasAslab,
+  ubahKelasAslab,
+} from '@/services/kelas-service';
 import {
   nonaktifkanPeserta,
   tambahPesertaByKode,
@@ -317,15 +329,6 @@ function formatRentangJam(mulai: Date, selesai: Date | null): string {
   return `${awal}–${formatJam(selesai)} WIB`;
 }
 
-function formatTanggalSingkat(tanggal: Date | null | undefined): string {
-  if (!tanggal) return 'Memproses…';
-  return tanggal.toLocaleDateString('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
 export default function DetailKelasScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -333,15 +336,31 @@ export default function DetailKelasScreen() {
   const kelasId = typeof id === 'string' ? id : '';
 
   const { pengguna } = useAuth();
-  const {
-    kelas,
-    loading: loadingKelas,
-    error: errorKelas,
-    cobaLagi: cobaLagiKelas,
-  } = useKelasAsisten(pengguna?.uid ?? null, {
+  const adalahAslab = pengguna?.peran === 'ASLAB';
+
+  const stateAslab = useKelasAslab({
     sertakanArsip: true,
     hitungPeserta: false,
   });
+  const stateAsisten = useKelasAsisten(
+    adalahAslab ? null : (pengguna?.uid ?? null),
+    {
+      sertakanArsip: true,
+      hitungPeserta: false,
+    },
+  );
+
+  const kelas = adalahAslab ? stateAslab.kelas : stateAsisten.kelas;
+  const loadingKelas = adalahAslab
+    ? stateAslab.loading
+    : stateAsisten.loading;
+  const errorKelas = adalahAslab ? stateAslab.error : stateAsisten.error;
+  const cobaLagiKelas = adalahAslab
+    ? stateAslab.cobaLagi
+    : stateAsisten.cobaLagi;
+
+  const { daftarLaboratorium } = useLaboratorium();
+  const labAktif = daftarLaboratorium.filter((lab) => lab.aktif);
 
   const {
     peserta,
@@ -351,6 +370,9 @@ export default function DetailKelasScreen() {
   } = usePesertaKelas(kelasId || null);
 
   const kelasAktif = kelas.find((item) => item.idKelas === kelasId) ?? null;
+  const labKelas = kelasAktif?.labId
+    ? daftarLaboratorium.find((lab) => lab.idLab === kelasAktif.labId) ?? null
+    : null;
 
   const [stateSesi, setStateSesi] = useState<{
     kelasId: string;
@@ -427,6 +449,9 @@ export default function DetailKelasScreen() {
   const [arsipTerbuka, setArsipTerbuka] = useState(false);
   const [loadingArsip, setLoadingArsip] = useState(false);
 
+  const [hapusTerbuka, setHapusTerbuka] = useState(false);
+  const [loadingHapus, setLoadingHapus] = useState(false);
+
   const [tambahPesertaTerbuka, setTambahPesertaTerbuka] = useState(false);
   const [loadingTambahPeserta, setLoadingTambahPeserta] = useState(false);
   const [errorTambahPeserta, setErrorTambahPeserta] = useState<string | null>(
@@ -446,12 +471,18 @@ export default function DetailKelasScreen() {
   const [sesiDiarsipkan, setSesiDiarsipkan] = useState<Sesi | null>(null);
   const [loadingArsipSesi, setLoadingArsipSesi] = useState(false);
 
-  const handleUbahKelas = async (namaPraktikum: string) => {
-    if (!kelasAktif || kelasAktif.diarsipkan) return;
+  const handleUbahKelas = async (nilai: NilaiFormKelas) => {
+    if (!adalahAslab || !kelasAktif || kelasAktif.diarsipkan) return;
     setLoadingEdit(true);
     setErrorEdit(null);
 
-    const hasil = await ubahKelas(kelasAktif.idKelas, { namaPraktikum });
+    const hasil = await ubahKelasAslab(kelasAktif.idKelas, {
+      namaPraktikum: nilai.namaPraktikum,
+      asistenUid: nilai.asistenUid,
+      labId: nilai.labId,
+      gracePeriodMenit: nilai.gracePeriodMenit,
+      nominalDenda: nilai.nominalDenda,
+    });
     setLoadingEdit(false);
 
     if (!hasil.ok) {
@@ -466,7 +497,9 @@ export default function DetailKelasScreen() {
     if (!kelasAktif || kelasAktif.diarsipkan || loadingArsip) return;
     setLoadingArsip(true);
 
-    const hasil = await arsipkanKelas(kelasAktif.idKelas);
+    const hasil = adalahAslab
+      ? await arsipkanKelasAslab(kelasAktif.idKelas)
+      : await arsipkanKelas(kelasAktif.idKelas);
     setLoadingArsip(false);
 
     if (!hasil.ok) {
@@ -475,6 +508,24 @@ export default function DetailKelasScreen() {
     }
 
     setArsipTerbuka(false);
+  };
+
+  const handleHapusKelas = async () => {
+    if (!adalahAslab || !kelasAktif || loadingHapus) return;
+    const namaKelas = kelasAktif.namaPraktikum;
+    setLoadingHapus(true);
+
+    const hasil = await hapusKelasAslab(kelasAktif.idKelas);
+    setLoadingHapus(false);
+    setHapusTerbuka(false);
+
+    if (!hasil.ok) {
+      Alert.alert('Tidak dapat menghapus kelas', hasil.pesan);
+      return;
+    }
+
+    Alert.alert('Berhasil', `Kelas "${namaKelas}" telah dihapus.`);
+    router.back();
   };
 
   const handleTambahPeserta = async (kodePeserta: string) => {
@@ -632,13 +683,18 @@ export default function DetailKelasScreen() {
     return a.diarsipkan ? 1 : -1;
   });
 
+  const deskripsiKebijakan =
+    kelasAktif.nominalDenda > 0
+      ? `Toleransi keterlambatan ${kelasAktif.gracePeriodMenit} menit. Presensi melewati batas toleransi dikenakan denda tetap Rp${kelasAktif.nominalDenda.toLocaleString('id-ID')}.`
+      : `Toleransi keterlambatan ${kelasAktif.gracePeriodMenit} menit tanpa denda keterlambatan.`;
+
   return (
     <>
       <Stack.Screen
         options={{ title: kelasAktif.namaPraktikum || 'Detail Kelas' }}
       />
       <View style={styles.container}>
-        {/* Bagian atas: hero + segment bar */}
+        {/* Bagian atas: hero + keterangan toleransi/denda + segment bar */}
         <View style={styles.headerTetap}>
           <EnterView delay={0}>
             <BrandGradient
@@ -659,9 +715,6 @@ export default function DetailKelasScreen() {
                 <View style={styles.heroJudulWrap}>
                   <Text style={styles.heroJudul} numberOfLines={2}>
                     {kelasAktif.namaPraktikum}
-                  </Text>
-                  <Text style={styles.heroSub} numberOfLines={1}>
-                    {formatTanggalSingkat(kelasAktif.dibuatPada)}
                   </Text>
                 </View>
 
@@ -691,21 +744,23 @@ export default function DetailKelasScreen() {
 
                 {!kelasAktif.diarsipkan ? (
                   <>
-                    <Pressable
-                      onPress={() => {
-                        setErrorEdit(null);
-                        setEditTerbuka(true);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel="Ubah nama kelas"
-                      style={({ pressed }) => [
-                        styles.heroTombol,
-                        pressed && styles.ditekan,
-                      ]}
-                    >
-                      <IconEdit size={13} color="#FFFFFF" strokeWidth={2.1} />
-                      <Text style={styles.heroTombolTeks}>Ubah</Text>
-                    </Pressable>
+                    {adalahAslab ? (
+                      <Pressable
+                        onPress={() => {
+                          setErrorEdit(null);
+                          setEditTerbuka(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Ubah kelas"
+                        style={({ pressed }) => [
+                          styles.heroTombol,
+                          pressed && styles.ditekan,
+                        ]}
+                      >
+                        <IconEdit size={13} color="#FFFFFF" strokeWidth={2.1} />
+                        <Text style={styles.heroTombolTeks}>Ubah</Text>
+                      </Pressable>
+                    ) : null}
 
                     <Pressable
                       onPress={() => setArsipTerbuka(true)}
@@ -722,9 +777,45 @@ export default function DetailKelasScreen() {
                     </Pressable>
                   </>
                 ) : null}
+
+                {adalahAslab ? (
+                  <Pressable
+                    onPress={() => setHapusTerbuka(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Hapus kelas"
+                    style={({ pressed }) => [
+                      styles.heroTombol,
+                      styles.heroTombolBahaya,
+                      pressed && styles.ditekan,
+                    ]}
+                  >
+                    <IconTrash size={13} color="#FFE4EC" strokeWidth={2.1} />
+                    <Text style={styles.heroTombolBahayaTeks}>Hapus</Text>
+                  </Pressable>
+                ) : null}
               </View>
             </BrandGradient>
           </EnterView>
+
+          <View style={styles.infoKebijakanCard}>
+            <View style={styles.infoKebijakanIcon}>
+              <IconAlertCircle
+                size={17}
+                color={Colors.light.accent}
+                strokeWidth={2.2}
+              />
+            </View>
+            <View style={styles.infoKebijakanBody}>
+              <Text style={styles.infoKebijakanTeks}>
+                {deskripsiKebijakan}
+              </Text>
+              {labKelas ? (
+                <Text style={styles.infoKebijakanLab} numberOfLines={1}>
+                  Lokasi lab: {labKelas.nama}
+                </Text>
+              ) : null}
+            </View>
+          </View>
 
           <FilterKelasBar
             aktif={filter}
@@ -748,7 +839,10 @@ export default function DetailKelasScreen() {
               <>
                 {loadingSesi ? (
                   <View style={styles.stateBox}>
-                    <LoadingState pesan="Memuat sesi praktikum…" layarPenuh={false} />
+                    <LoadingState
+                      pesan="Memuat sesi praktikum…"
+                      layarPenuh={false}
+                    />
                   </View>
                 ) : errorSesi ? (
                   <View style={styles.stateBox}>
@@ -811,251 +905,260 @@ export default function DetailKelasScreen() {
                               pressed && styles.ditekan,
                             ]}
                           >
-                        <View
-                          style={[
-                            styles.sesiAksen,
-                            dibuka && styles.sesiAksenAktif,
-                            belumDibuka && styles.sesiAksenMendatang,
-                          ]}
-                        />
-                        <View style={styles.sesiIsi}>
-                          <View style={styles.sesiBarisUtama}>
                             <View
                               style={[
-                                styles.sesiTanggal,
-                                { backgroundColor: dateBg },
+                                styles.sesiAksen,
+                                dibuka && styles.sesiAksenAktif,
+                                belumDibuka && styles.sesiAksenMendatang,
+                              ]}
+                            />
+                            <View style={styles.sesiIsi}>
+                              <View style={styles.sesiBarisUtama}>
+                                <View
+                                  style={[
+                                    styles.sesiTanggal,
+                                    { backgroundColor: dateBg },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.sesiTanggalAngka,
+                                      { color: dateFg },
+                                    ]}
+                                  >
+                                    {item.waktuMulai.getDate()}
+                                  </Text>
+                                  <Text
+                                    style={[
+                                      styles.sesiTanggalBulan,
+                                      { color: dateFg },
+                                    ]}
+                                  >
+                                    {BULAN_SINGKAT[item.waktuMulai.getMonth()]}
+                                  </Text>
+                                </View>
+
+                                <View style={styles.sesiInfo}>
+                                  <View style={styles.barisAtas}>
+                                    <Text
+                                      style={styles.namaSesi}
+                                      numberOfLines={2}
+                                    >
+                                      {item.judul}
+                                    </Text>
+                                    {item.diarsipkan ? (
+                                      <View style={styles.badgeRedup}>
+                                        <Text style={styles.badgeRedupTeks}>
+                                          Arsip
+                                        </Text>
+                                      </View>
+                                    ) : (
+                                      <StatusBadge status={item.statusSesi} />
+                                    )}
+                                  </View>
+
+                                  <View style={styles.metaLine}>
+                                    <IconMapPin
+                                      size={12.5}
+                                      color={Colors.light.teal}
+                                    />
+                                    <Text style={styles.meta} numberOfLines={1}>
+                                      {item.lokasi}
+                                    </Text>
+                                  </View>
+
+                                  <View style={styles.metaLine}>
+                                    <IconClock
+                                      size={12.5}
+                                      color={Colors.light.textSecondary}
+                                    />
+                                    <Text style={styles.meta} numberOfLines={1}>
+                                      {formatRentangJam(
+                                        item.waktuMulai,
+                                        item.waktuSelesai,
+                                      )}
+                                    </Text>
+                                  </View>
+                                </View>
+                              </View>
+
+                              <View style={styles.barisTombolSesi}>
+                                {!sesiTerkunci ? (
+                                  <Pressable
+                                    onPress={(e) => {
+                                      e.stopPropagation();
+                                      setModeFormSesi('ubah');
+                                      setSesiDiedit(item);
+                                      setErrorFormSesi(null);
+                                      setFormSesiTerbuka(true);
+                                    }}
+                                    accessibilityRole="button"
+                                    style={({ pressed }) => [
+                                      styles.tombolSekunder,
+                                      pressed && styles.ditekan,
+                                    ]}
+                                  >
+                                    <IconEdit
+                                      size={12.5}
+                                      color={Colors.light.text}
+                                    />
+                                    <Text style={styles.tombolSekunderTeks}>
+                                      Ubah
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
+
+                                {!sesiTerkunci && item.statusSesi !== 'DIBUKA' ? (
+                                  <Pressable
+                                    onPress={(e) => {
+                                      e.stopPropagation();
+                                      setSesiDiarsipkan(item);
+                                    }}
+                                    accessibilityRole="button"
+                                    style={({ pressed }) => [
+                                      styles.tombolBahaya,
+                                      pressed && styles.ditekan,
+                                    ]}
+                                  >
+                                    <IconArchive
+                                      size={12.5}
+                                      color={Colors.light.danger}
+                                    />
+                                    <Text style={styles.tombolBahayaTeks}>
+                                      Arsipkan
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
+
+                                <View style={styles.spacer} />
+                                <IconChevronRight
+                                  size={17}
+                                  color={Colors.light.textSecondary}
+                                />
+                              </View>
+                            </View>
+                          </Pressable>
+                        </EnterView>
+                      );
+                    })}
+                  </View>
+                )}
+              </>
+            ) : (
+              <>
+                {loadingPeserta ? (
+                  <View style={styles.stateBox}>
+                    <LoadingState
+                      pesan="Memuat peserta kelas…"
+                      layarPenuh={false}
+                    />
+                  </View>
+                ) : errorPeserta ? (
+                  <View style={styles.stateBox}>
+                    <ErrorState
+                      pesan={errorPeserta}
+                      onCobaLagi={cobaLagiPeserta}
+                      layarPenuh={false}
+                    />
+                  </View>
+                ) : daftarPesertaUrut.length === 0 ? (
+                  <EmptyState
+                    judul="Belum ada peserta"
+                    pesan={
+                      kelasAktif.diarsipkan
+                        ? 'Tidak ada praktikan pada kelas arsip ini.'
+                        : 'Tambahkan praktikan dengan 8 karakter kode peserta.'
+                    }
+                  />
+                ) : (
+                  <View style={styles.daftarPeserta}>
+                    {daftarPesertaUrut.map((item, index) => {
+                      const isNonaktif = item.status === 'NONAKTIF';
+                      const tone = getWarmPastelTone(item.nama);
+
+                      return (
+                        <EnterView
+                          key={item.idKeanggotaan}
+                          delay={getStaggerDelay(index)}
+                          animateLayout
+                        >
+                          <View
+                            style={[
+                              styles.kartuPeserta,
+                              isNonaktif && styles.kartuRedup,
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.avatar,
+                                { backgroundColor: tone.bg },
                               ]}
                             >
                               <Text
-                                style={[
-                                  styles.sesiTanggalAngka,
-                                  { color: dateFg },
-                                ]}
+                                style={[styles.avatarTeks, { color: tone.fg }]}
                               >
-                                {item.waktuMulai.getDate()}
+                                {buatInisial(item.nama)}
                               </Text>
+                            </View>
+
+                            <View style={styles.infoPeserta}>
                               <Text
-                                style={[
-                                  styles.sesiTanggalBulan,
-                                  { color: dateFg },
-                                ]}
+                                style={styles.namaPeserta}
+                                numberOfLines={1}
                               >
-                                {BULAN_SINGKAT[item.waktuMulai.getMonth()]}
+                                {item.nama}
                               </Text>
+                              <Text style={styles.nimMono}>{item.nim}</Text>
                             </View>
 
-                            <View style={styles.sesiInfo}>
-                              <View style={styles.barisAtas}>
-                                <Text
-                                  style={styles.namaSesi}
-                                  numberOfLines={2}
-                                >
-                                  {item.judul}
-                                </Text>
-                                {item.diarsipkan ? (
-                                  <View style={styles.badgeRedup}>
-                                    <Text style={styles.badgeRedupTeks}>
-                                      Arsip
-                                    </Text>
-                                  </View>
-                                ) : (
-                                  <StatusBadge status={item.statusSesi} />
-                                )}
-                              </View>
-
-                              <View style={styles.metaLine}>
-                                <IconMapPin
-                                  size={12.5}
-                                  color={Colors.light.teal}
-                                />
-                                <Text style={styles.meta} numberOfLines={1}>
-                                  {item.lokasi}
+                            {isNonaktif ? (
+                              <View style={styles.badgeRedup}>
+                                <Text style={styles.badgeRedupTeks}>
+                                  Nonaktif
                                 </Text>
                               </View>
-
-                              <View style={styles.metaLine}>
-                                <IconClock
-                                  size={12.5}
-                                  color={Colors.light.textSecondary}
-                                />
-                                <Text style={styles.meta} numberOfLines={1}>
-                                  {formatRentangJam(
-                                    item.waktuMulai,
-                                    item.waktuSelesai,
-                                  )}
-                                </Text>
-                              </View>
-                            </View>
-                          </View>
-
-                          <View style={styles.barisTombolSesi}>
-                            {!sesiTerkunci ? (
+                            ) : !kelasAktif.diarsipkan ? (
                               <Pressable
-                                onPress={(e) => {
-                                  e.stopPropagation();
-                                  setModeFormSesi('ubah');
-                                  setSesiDiedit(item);
-                                  setErrorFormSesi(null);
-                                  setFormSesiTerbuka(true);
-                                }}
-                                accessibilityRole="button"
-                                style={({ pressed }) => [
-                                  styles.tombolSekunder,
-                                  pressed && styles.ditekan,
-                                ]}
-                              >
-                                <IconEdit size={12.5} color={Colors.light.text} />
-                                <Text style={styles.tombolSekunderTeks}>
-                                  Ubah
-                                </Text>
-                              </Pressable>
-                            ) : null}
-
-                            {!sesiTerkunci && item.statusSesi !== 'DIBUKA' ? (
-                              <Pressable
-                                onPress={(e) => {
-                                  e.stopPropagation();
-                                  setSesiDiarsipkan(item);
-                                }}
+                                disabled={loadingStatusPeserta}
+                                onPress={() => setPesertaDinonaktifkan(item)}
                                 accessibilityRole="button"
                                 style={({ pressed }) => [
                                   styles.tombolBahaya,
                                   pressed && styles.ditekan,
                                 ]}
                               >
-                                <IconArchive
-                                  size={12.5}
-                                  color={Colors.light.danger}
-                                />
                                 <Text style={styles.tombolBahayaTeks}>
-                                  Arsipkan
+                                  Nonaktifkan
                                 </Text>
                               </Pressable>
                             ) : null}
-
-                            <View style={styles.spacer} />
-                            <IconChevronRight
-                              size={17}
-                              color={Colors.light.textSecondary}
-                            />
                           </View>
-                        </View>
-                      </Pressable>
-                    </EnterView>
-                    );
-                  })}
-                </View>
-              )}
-            </>
-          ) : (
-            <>
-              {loadingPeserta ? (
-                <View style={styles.stateBox}>
-                  <LoadingState
-                    pesan="Memuat peserta kelas…"
-                    layarPenuh={false}
-                  />
-                </View>
-              ) : errorPeserta ? (
-                <View style={styles.stateBox}>
-                  <ErrorState
-                    pesan={errorPeserta}
-                    onCobaLagi={cobaLagiPeserta}
-                    layarPenuh={false}
-                  />
-                </View>
-              ) : daftarPesertaUrut.length === 0 ? (
-                <EmptyState
-                  judul="Belum ada peserta"
-                  pesan={
-                    kelasAktif.diarsipkan
-                      ? 'Tidak ada praktikan pada kelas arsip ini.'
-                      : 'Tambahkan praktikan dengan 8 karakter kode peserta.'
-                  }
-                />
-              ) : (
-                <View style={styles.daftarPeserta}>
-                  {daftarPesertaUrut.map((item, index) => {
-                    const isNonaktif = item.status === 'NONAKTIF';
-                    const tone = getWarmPastelTone(item.nama);
-
-                    return (
-                      <EnterView
-                        key={item.idKeanggotaan}
-                        delay={getStaggerDelay(index)}
-                        animateLayout
-                      >
-                        <View
-                          style={[
-                            styles.kartuPeserta,
-                            isNonaktif && styles.kartuRedup,
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.avatar,
-                              { backgroundColor: tone.bg },
-                            ]}
-                          >
-                            <Text
-                              style={[styles.avatarTeks, { color: tone.fg }]}
-                            >
-                              {buatInisial(item.nama)}
-                            </Text>
-                          </View>
-
-                          <View style={styles.infoPeserta}>
-                            <Text
-                              style={styles.namaPeserta}
-                              numberOfLines={1}
-                            >
-                              {item.nama}
-                            </Text>
-                            <Text style={styles.nimMono}>{item.nim}</Text>
-                          </View>
-
-                          {isNonaktif ? (
-                            <View style={styles.badgeRedup}>
-                              <Text style={styles.badgeRedupTeks}>Nonaktif</Text>
-                            </View>
-                          ) : !kelasAktif.diarsipkan ? (
-                            <Pressable
-                              disabled={loadingStatusPeserta}
-                              onPress={() => setPesertaDinonaktifkan(item)}
-                              accessibilityRole="button"
-                              style={({ pressed }) => [
-                                styles.tombolBahaya,
-                                pressed && styles.ditekan,
-                              ]}
-                            >
-                              <Text style={styles.tombolBahayaTeks}>
-                                Nonaktifkan
-                              </Text>
-                            </Pressable>
-                          ) : null}
-                        </View>
-                      </EnterView>
-                    );
-                  })}
-                </View>
-              )}
-            </>
-          )}
+                        </EnterView>
+                      );
+                    })}
+                  </View>
+                )}
+              </>
+            )}
           </EnterView>
         </ScrollView>
       </View>
 
-      <KelasFormSheet
-        visible={editTerbuka}
-        mode="ubah"
-        nilaiAwal={kelasAktif.namaPraktikum}
-        loading={loadingEdit}
-        errorPesan={errorEdit}
-        onSubmit={handleUbahKelas}
-        onTutup={() => {
-          if (!loadingEdit) setEditTerbuka(false);
-        }}
-      />
+      {adalahAslab ? (
+        <KelasFormSheet
+          visible={editTerbuka}
+          mode="ubah"
+          kelasAwal={kelasAktif}
+          daftarLab={labAktif}
+          daftarAsisten={stateAslab.daftarAsisten}
+          loading={loadingEdit}
+          errorPesan={errorEdit}
+          onSubmit={handleUbahKelas}
+          onTutup={() => {
+            if (!loadingEdit) setEditTerbuka(false);
+          }}
+        />
+      ) : null}
 
       <SesiFormSheet
         visible={formSesiTerbuka}
@@ -1103,6 +1206,22 @@ export default function DetailKelasScreen() {
           if (!loadingArsip) setArsipTerbuka(false);
         }}
       />
+
+      {adalahAslab ? (
+        <ConfirmSheet
+          visible={hapusTerbuka}
+          judul="Hapus kelas permanen?"
+          pesan={`Kelas "${kelasAktif.namaPraktikum}" akan dihapus permanen jika belum memiliki sesi, praktikan, maupun riwayat presensi/izin.`}
+          labelKonfirmasi="Hapus"
+          labelLoading="Menghapus…"
+          loading={loadingHapus}
+          destructive
+          onKonfirmasi={handleHapusKelas}
+          onBatal={() => {
+            if (!loadingHapus) setHapusTerbuka(false);
+          }}
+        />
+      ) : null}
 
       <TambahPesertaSheet
         visible={tambahPesertaTerbuka}
@@ -1154,7 +1273,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 14,
     paddingBottom: 14,
-    gap: 14,
+    gap: 12,
     backgroundColor: Colors.light.background,
   },
   daftarScroll: {
@@ -1189,18 +1308,12 @@ const styles = StyleSheet.create({
   },
   heroJudulWrap: {
     flex: 1,
-    gap: 2,
   },
   heroJudul: {
     fontFamily: Fonts.sansBold,
     fontSize: 18,
     lineHeight: 23,
     color: '#FFFFFF',
-  },
-  heroSub: {
-    fontFamily: Fonts.sans,
-    fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.82)',
   },
   heroBadge: {
     alignSelf: 'flex-start',
@@ -1263,6 +1376,42 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansSemiBold,
     fontSize: 12,
     color: '#FFE4EC',
+  },
+  infoKebijakanCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 12,
+    backgroundColor: Colors.light.accentSoft,
+    borderColor: '#FAD2E3',
+    ...Shadows.subtle,
+  },
+  infoKebijakanIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.light.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  infoKebijakanBody: {
+    flex: 1,
+    gap: 2,
+  },
+  infoKebijakanTeks: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Colors.light.accent,
+  },
+  infoKebijakanLab: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 11.5,
+    color: Colors.light.accent,
+    opacity: 0.85,
   },
   barisAtas: {
     flexDirection: 'row',

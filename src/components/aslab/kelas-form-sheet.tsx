@@ -1,0 +1,572 @@
+import { ComponentRef, useMemo, useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import { BottomSheet } from '@/components/ui/bottom-sheet';
+import {
+  DropdownSelect,
+  type DropdownOption,
+} from '@/components/ui/dropdown-select';
+import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import type { Kelas, Laboratorium, Pengguna } from '@/types';
+
+const MAKS_NAMA = 80;
+const GRACE_PERIOD_MAKS_MENIT = 120;
+const NOMINAL_DENDA_MAKS_RUPIAH = 1_000_000;
+
+export type NilaiFormKelas = {
+  namaPraktikum: string;
+  asistenUid: string;
+  labId: string;
+  gracePeriodMenit: number;
+  nominalDenda: number;
+};
+
+type KelasFormSheetProps = {
+  visible: boolean;
+  mode?: 'tambah' | 'ubah';
+  kelasAwal?: Kelas | null;
+  daftarLab?: Laboratorium[];
+  daftarAsisten?: Pengguna[];
+  loading?: boolean;
+  errorPesan?: string | null;
+  onSubmit: (nilai: NilaiFormKelas) => void;
+  onTutup: () => void;
+};
+
+type FieldFokus = 'nama' | 'kelas' | 'tahun' | 'grace' | 'denda' | null;
+
+function pecahNamaPraktikum(namaLengkap: string, tahunSekarang: number) {
+  const match = /^(.+?)\s+([A-Za-z0-9]{2})\s*-\s*(\d{4})$/.exec(
+    namaLengkap.trim(),
+  );
+  if (match) {
+    return {
+      nama: match[1].trim(),
+      kelasHuruf: match[2].toUpperCase(),
+      tahun: match[3],
+    };
+  }
+  return {
+    nama: namaLengkap.trim(),
+    kelasHuruf: '',
+    tahun: String(tahunSekarang),
+  };
+}
+
+export function KelasFormSheet({
+  visible,
+  mode = 'tambah',
+  kelasAwal = null,
+  daftarLab = [],
+  daftarAsisten = [],
+  loading = false,
+  errorPesan = null,
+  onSubmit,
+  onTutup,
+}: KelasFormSheetProps) {
+  const tahunSekarang = new Date().getFullYear();
+  const awalTerpecah = pecahNamaPraktikum(
+    kelasAwal?.namaPraktikum ?? '',
+    tahunSekarang,
+  );
+
+  const [nama, setNama] = useState(awalTerpecah.nama);
+  const [kelasHuruf, setKelasHuruf] = useState(awalTerpecah.kelasHuruf);
+  const [tahunTeks, setTahunTeks] = useState(awalTerpecah.tahun);
+  const [asistenUid, setAsistenUid] = useState<string>(
+    kelasAwal?.asistenUid ?? '',
+  );
+  const [labId, setLabId] = useState<string>(kelasAwal?.labId ?? '');
+  const [graceTeks, setGraceTeks] = useState(
+    String(kelasAwal?.gracePeriodMenit ?? 15),
+  );
+  const [dendaTeks, setDendaTeks] = useState(
+    String(kelasAwal?.nominalDenda ?? 0),
+  );
+  const [errorLokal, setErrorLokal] = useState<string | null>(null);
+  const [fieldFokus, setFieldFokus] = useState<FieldFokus>(null);
+
+  const inputNamaRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const inputKelasRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const inputTahunRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const inputGraceRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const inputDendaRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const [prevVisible, setPrevVisible] = useState(visible);
+  const [prevKelasAwal, setPrevKelasAwal] = useState(kelasAwal);
+
+  if (visible !== prevVisible || kelasAwal !== prevKelasAwal) {
+    setPrevVisible(visible);
+    setPrevKelasAwal(kelasAwal);
+    if (visible) {
+      const parsed = pecahNamaPraktikum(
+        kelasAwal?.namaPraktikum ?? '',
+        tahunSekarang,
+      );
+      setNama(parsed.nama);
+      setKelasHuruf(parsed.kelasHuruf);
+      setTahunTeks(parsed.tahun);
+      setAsistenUid(kelasAwal?.asistenUid ?? '');
+      setLabId(kelasAwal?.labId ?? '');
+      setGraceTeks(String(kelasAwal?.gracePeriodMenit ?? 15));
+      setDendaTeks(String(kelasAwal?.nominalDenda ?? 0));
+      setErrorLokal(null);
+      setFieldFokus(null);
+    }
+  }
+
+  const opsiAsisten: DropdownOption[] = useMemo(
+    () =>
+      daftarAsisten.map((asisten) => ({
+        value: asisten.uid,
+        label: asisten.nama,
+        subtitle: asisten.nim ? `NIM ${asisten.nim}` : asisten.email,
+      })),
+    [daftarAsisten],
+  );
+
+  const opsiLab: DropdownOption[] = useMemo(
+    () =>
+      daftarLab
+        .filter((lab) => lab.aktif)
+        .map((lab) => ({
+          value: lab.idLab,
+          label: lab.nama,
+          subtitle: lab.lokasiGedung,
+        })),
+    [daftarLab],
+  );
+
+  const namaBersih = nama.trim();
+  const kelasBersih = kelasHuruf.trim().toUpperCase();
+  const tahunAngka = Number(tahunTeks.trim());
+  const namaGabungan = `${namaBersih} ${kelasBersih} - ${tahunAngka}`;
+
+  const graceAngka = graceTeks.trim() === '' ? 0 : Number(graceTeks.trim());
+  const dendaAngka = dendaTeks.trim() === '' ? 0 : Number(dendaTeks.trim());
+
+  const tidakBerubah =
+    mode === 'ubah' &&
+    kelasAwal !== null &&
+    namaGabungan === kelasAwal.namaPraktikum.trim() &&
+    asistenUid === (kelasAwal.asistenUid ?? '') &&
+    labId === (kelasAwal.labId ?? '') &&
+    Number.isInteger(graceAngka) &&
+    graceAngka === kelasAwal.gracePeriodMenit &&
+    Number.isInteger(dendaAngka) &&
+    dendaAngka === kelasAwal.nominalDenda;
+
+  const tombolNonaktif = loading || tidakBerubah;
+  const pesanError = errorLokal ?? errorPesan;
+
+  const kirim = () => {
+    if (loading) return;
+
+    if (namaBersih.length === 0) {
+      setErrorLokal('Nama praktikum wajib diisi.');
+      return;
+    }
+
+    if (!/^[A-Z0-9]{2}$/.test(kelasBersih)) {
+      setErrorLokal('Kode kelas harus 2 huruf (contoh: A1, A2, D2).');
+      return;
+    }
+
+    if (!Number.isInteger(tahunAngka) || tahunAngka !== tahunSekarang) {
+      setErrorLokal(`Tahun harus sama dengan tahun berjalan (${tahunSekarang}).`);
+      return;
+    }
+
+    if (!asistenUid) {
+      setErrorLokal('Asisten praktikum wajib dipilih.');
+      return;
+    }
+
+    const labTerpilih = daftarLab.find((lab) => lab.idLab === labId && lab.aktif);
+    if (!labTerpilih) {
+      setErrorLokal('Laboratorium aktif wajib dipilih.');
+      return;
+    }
+
+    if (
+      !Number.isInteger(graceAngka) ||
+      graceAngka < 0 ||
+      graceAngka > GRACE_PERIOD_MAKS_MENIT
+    ) {
+      setErrorLokal(
+        `Grace period harus antara 0 hingga ${GRACE_PERIOD_MAKS_MENIT} menit.`,
+      );
+      return;
+    }
+
+    if (
+      !Number.isInteger(dendaAngka) ||
+      dendaAngka < 0 ||
+      dendaAngka > NOMINAL_DENDA_MAKS_RUPIAH
+    ) {
+      setErrorLokal(
+        `Nominal denda harus antara Rp0 hingga Rp${NOMINAL_DENDA_MAKS_RUPIAH.toLocaleString('id-ID')}.`,
+      );
+      return;
+    }
+
+    if (tidakBerubah) return;
+
+    setErrorLokal(null);
+    onSubmit({
+      namaPraktikum: namaGabungan,
+      asistenUid,
+      labId,
+      gracePeriodMenit: graceAngka,
+      nominalDenda: dendaAngka,
+    });
+  };
+
+  const judul = mode === 'tambah' ? 'Tambah Praktikum' : 'Ubah kelas';
+  const labelSimpan = mode === 'tambah' ? 'Simpan kelas' : 'Simpan perubahan';
+
+  return (
+    <BottomSheet
+      visible={visible}
+      onTutup={onTutup}
+      nonaktifTutup={loading}
+      denganKeyboard
+      onSetelahTampil={() => {
+        if (mode === 'tambah') {
+          inputNamaRef.current?.focus();
+        }
+      }}
+      accessibilityLabelTutup="Tutup form kelas"
+    >
+      <ScrollView
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.scrollContent}
+      >
+        <Text style={styles.judul} accessibilityRole="header">
+          {judul}
+        </Text>
+
+        <Text style={styles.label}>Nama praktikum</Text>
+        <TextInput
+          ref={inputNamaRef}
+          value={nama}
+          onChangeText={(teks) => {
+            setNama(teks);
+            if (errorLokal) setErrorLokal(null);
+          }}
+          onFocus={() => setFieldFokus('nama')}
+          onBlur={() => setFieldFokus(null)}
+          onSubmitEditing={() => inputKelasRef.current?.focus()}
+          editable={!loading}
+          maxLength={MAKS_NAMA}
+          placeholder="Contoh: Basis Data"
+          placeholderTextColor={Colors.light.textSecondary}
+          returnKeyType="next"
+          autoCapitalize="words"
+          accessibilityLabel="Nama praktikum"
+          style={[
+            styles.input,
+            fieldFokus === 'nama' && styles.inputFokus,
+            loading && styles.inputNonaktif,
+          ]}
+        />
+
+        <View style={styles.barisGanda}>
+          <View style={styles.kolom}>
+            <Text style={styles.label}>Kelas (2 huruf)</Text>
+            <TextInput
+              ref={inputKelasRef}
+              value={kelasHuruf}
+              onChangeText={(teks) => {
+                const bersih = teks.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 2);
+                setKelasHuruf(bersih);
+                if (errorLokal) setErrorLokal(null);
+              }}
+              onFocus={() => setFieldFokus('kelas')}
+              onBlur={() => setFieldFokus(null)}
+              onSubmitEditing={() => inputTahunRef.current?.focus()}
+              editable={!loading}
+              maxLength={2}
+              placeholder="A1"
+              placeholderTextColor={Colors.light.textSecondary}
+              returnKeyType="next"
+              autoCapitalize="characters"
+              accessibilityLabel="Kode kelas 2 huruf"
+              style={[
+                styles.input,
+                fieldFokus === 'kelas' && styles.inputFokus,
+                loading && styles.inputNonaktif,
+              ]}
+            />
+          </View>
+
+          <View style={styles.kolom}>
+            <Text style={styles.label}>Tahun</Text>
+            <TextInput
+              ref={inputTahunRef}
+              value={tahunTeks}
+              onChangeText={(teks) => {
+                setTahunTeks(teks.replace(/[^0-9]/g, '').slice(0, 4));
+                if (errorLokal) setErrorLokal(null);
+              }}
+              onFocus={() => setFieldFokus('tahun')}
+              onBlur={() => setFieldFokus(null)}
+              onSubmitEditing={() => inputGraceRef.current?.focus()}
+              editable={!loading}
+              keyboardType="number-pad"
+              maxLength={4}
+              placeholder={String(tahunSekarang)}
+              placeholderTextColor={Colors.light.textSecondary}
+              returnKeyType="next"
+              accessibilityLabel="Tahun kelas"
+              style={[
+                styles.input,
+                fieldFokus === 'tahun' && styles.inputFokus,
+                loading && styles.inputNonaktif,
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.dropdownWrap}>
+          <DropdownSelect
+            label="Asisten praktikum"
+            placeholder="Pilih asisten praktikum"
+            options={opsiAsisten}
+            selectedValue={asistenUid}
+            onSelect={(nilai) => {
+              setAsistenUid(nilai);
+              if (errorLokal) setErrorLokal(null);
+            }}
+            disabled={loading}
+            emptyText="Belum ada akun asisten praktikum terdaftar."
+          />
+        </View>
+
+        <View style={styles.dropdownWrap}>
+          <DropdownSelect
+            label="Laboratorium"
+            placeholder="Pilih laboratorium"
+            options={opsiLab}
+            selectedValue={labId}
+            onSelect={(nilai) => {
+              setLabId(nilai);
+              if (errorLokal) setErrorLokal(null);
+            }}
+            disabled={loading}
+            emptyText="Belum ada laboratorium aktif."
+          />
+        </View>
+
+        <View style={styles.barisGanda}>
+          <View style={styles.kolom}>
+            <Text style={styles.label}>Toleransi (menit)</Text>
+            <TextInput
+              ref={inputGraceRef}
+              value={graceTeks}
+              onChangeText={(teks) => {
+                setGraceTeks(teks.replace(/[^0-9]/g, ''));
+                if (errorLokal) setErrorLokal(null);
+              }}
+              onFocus={() => setFieldFokus('grace')}
+              onBlur={() => setFieldFokus(null)}
+              onSubmitEditing={() => inputDendaRef.current?.focus()}
+              editable={!loading}
+              keyboardType="number-pad"
+              maxLength={3}
+              placeholder="15"
+              placeholderTextColor={Colors.light.textSecondary}
+              returnKeyType="next"
+              accessibilityLabel="Toleransi keterlambatan dalam menit"
+              style={[
+                styles.input,
+                fieldFokus === 'grace' && styles.inputFokus,
+                loading && styles.inputNonaktif,
+              ]}
+            />
+            <Text style={styles.bantuan}>0–{GRACE_PERIOD_MAKS_MENIT} menit</Text>
+          </View>
+
+          <View style={styles.kolom}>
+            <Text style={styles.label}>Denda tetap (Rp)</Text>
+            <TextInput
+              ref={inputDendaRef}
+              value={dendaTeks}
+              onChangeText={(teks) => {
+                setDendaTeks(teks.replace(/[^0-9]/g, ''));
+                if (errorLokal) setErrorLokal(null);
+              }}
+              onFocus={() => setFieldFokus('denda')}
+              onBlur={() => setFieldFokus(null)}
+              onSubmitEditing={kirim}
+              editable={!loading}
+              keyboardType="number-pad"
+              maxLength={7}
+              placeholder="5000"
+              placeholderTextColor={Colors.light.textSecondary}
+              returnKeyType="done"
+              accessibilityLabel="Nominal denda tetap dalam Rupiah"
+              style={[
+                styles.input,
+                fieldFokus === 'denda' && styles.inputFokus,
+                loading && styles.inputNonaktif,
+              ]}
+            />
+            <Text style={styles.bantuan}>0 jika tanpa denda</Text>
+          </View>
+        </View>
+
+        {pesanError ? (
+          <Text
+            style={styles.error}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+          >
+            {pesanError}
+          </Text>
+        ) : null}
+
+        <View style={styles.baris}>
+          <Pressable
+            onPress={onTutup}
+            disabled={loading}
+            accessibilityRole="button"
+            accessibilityLabel="Batal"
+            accessibilityState={{ disabled: loading }}
+            style={({ pressed }) => [
+              styles.tombol,
+              styles.tombolSekunder,
+              pressed && !loading && styles.ditekan,
+              loading && styles.disabled,
+            ]}
+          >
+            <Text style={styles.tombolSekunderTeks}>Batal</Text>
+          </Pressable>
+          <Pressable
+            onPress={kirim}
+            disabled={tombolNonaktif}
+            accessibilityRole="button"
+            accessibilityLabel={loading ? 'Sedang menyimpan' : labelSimpan}
+            accessibilityState={{ disabled: tombolNonaktif, busy: loading }}
+            style={({ pressed }) => [
+              styles.tombol,
+              styles.tombolUtama,
+              !tombolNonaktif && Shadows.primaryGlow,
+              pressed && !tombolNonaktif && styles.ditekan,
+              tombolNonaktif && styles.disabled,
+            ]}
+          >
+            <Text style={styles.tombolUtamaTeks}>
+              {loading ? 'Menyimpan…' : labelSimpan}
+            </Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  scrollContent: {
+    paddingBottom: 8,
+  },
+  judul: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 20,
+    color: Colors.light.text,
+    marginBottom: 14,
+  },
+  label: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 13.5,
+    color: Colors.light.text,
+    marginBottom: 6,
+  },
+  barisGanda: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 12,
+  },
+  kolom: {
+    flex: 1,
+  },
+  dropdownWrap: {
+    marginTop: 14,
+  },
+  bantuan: {
+    marginTop: 4,
+    fontFamily: Fonts.sans,
+    fontSize: 11.5,
+    color: Colors.light.textSecondary,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1.5,
+    borderColor: Colors.light.border,
+    borderRadius: Radii.md,
+    paddingHorizontal: 14,
+    fontFamily: Fonts.sans,
+    fontSize: 15,
+    color: Colors.light.text,
+    backgroundColor: Colors.light.backgroundElement,
+  },
+  inputFokus: {
+    borderColor: Colors.light.primary,
+    backgroundColor: Colors.light.card,
+  },
+  inputNonaktif: {
+    opacity: 0.65,
+    color: Colors.light.textSecondary,
+  },
+  error: {
+    marginTop: 10,
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Colors.light.danger,
+  },
+  baris: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 18,
+  },
+  tombol: {
+    flex: 1,
+    minHeight: 50,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  tombolSekunder: {
+    backgroundColor: Colors.light.backgroundElement,
+  },
+  tombolUtama: {
+    backgroundColor: Colors.light.primary,
+  },
+  ditekan: {
+    opacity: 0.85,
+  },
+  disabled: {
+    opacity: 0.55,
+  },
+  tombolSekunderTeks: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 14.5,
+    color: Colors.light.text,
+  },
+  tombolUtamaTeks: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 14.5,
+    color: '#FFFFFF',
+  },
+});

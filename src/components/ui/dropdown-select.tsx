@@ -1,15 +1,13 @@
 import { useState } from 'react';
 import {
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Polyline } from 'react-native-svg';
 
-import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { IconCheck } from '@/components/ui/icons';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 
@@ -23,101 +21,101 @@ export interface DropdownOption {
 export interface DropdownSelectProps {
   label: string;
   placeholder: string;
-  sheetTitle: string;
+  sheetTitle?: string;
   options: DropdownOption[];
   selectedValue: string;
   onSelect: (value: string) => void;
   disabled?: boolean;
   emptyText?: string;
+  maxMenuHeight?: number;
 }
 
 export function DropdownSelect({
   label,
   placeholder,
-  sheetTitle,
   options,
   selectedValue,
   onSelect,
   disabled = false,
   emptyText = 'Tidak ada pilihan tersedia.',
+  maxMenuHeight = 200,
 }: DropdownSelectProps) {
   const [terbuka, setTerbuka] = useState(false);
-  const insets = useSafeAreaInsets();
 
   const opsiTerpilih = options.find((item) => item.value === selectedValue);
 
   return (
-    <>
-      <View style={styles.field}>
-        <Text style={styles.label}>{label}</Text>
-        <Pressable
-          onPress={() => {
-            if (!disabled) setTerbuka(true);
-          }}
-          disabled={disabled}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          style={({ pressed }) => [
-            styles.trigger,
-            disabled && styles.triggerDisabled,
-            pressed && !disabled && styles.triggerPressed,
-          ]}
-        >
-          <View style={styles.triggerTextWrap}>
-            <Text
-              style={[
-                styles.triggerValue,
-                !opsiTerpilih && styles.triggerPlaceholder,
-              ]}
-              numberOfLines={1}
-            >
-              {opsiTerpilih ? opsiTerpilih.label : placeholder}
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+
+      <Pressable
+        onPress={() => {
+          if (!disabled) setTerbuka((prev) => !prev);
+        }}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: terbuka, disabled }}
+        accessibilityLabel={label}
+        style={({ pressed }) => [
+          styles.trigger,
+          terbuka && styles.triggerOpen,
+          disabled && styles.triggerDisabled,
+          pressed && !disabled && styles.triggerPressed,
+        ]}
+      >
+        <View style={styles.triggerTextWrap}>
+          <Text
+            style={[
+              styles.triggerValue,
+              !opsiTerpilih && styles.triggerPlaceholder,
+            ]}
+            numberOfLines={1}
+          >
+            {opsiTerpilih ? opsiTerpilih.label : placeholder}
+          </Text>
+          {opsiTerpilih?.subtitle ? (
+            <Text style={styles.triggerSubtitle} numberOfLines={1}>
+              {opsiTerpilih.subtitle}
             </Text>
-            {opsiTerpilih?.subtitle ? (
-              <Text style={styles.triggerSubtitle} numberOfLines={1}>
-                {opsiTerpilih.subtitle}
-              </Text>
-            ) : null}
-          </View>
-
-          {opsiTerpilih?.badge ? (
-            <View style={styles.triggerBadge}>{opsiTerpilih.badge}</View>
           ) : null}
+        </View>
 
+        {opsiTerpilih?.badge ? (
+          <View style={styles.triggerBadge}>{opsiTerpilih.badge}</View>
+        ) : null}
+
+        <View style={terbuka ? styles.chevronOpen : undefined}>
           <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
             <Polyline
               points="6 9 12 15 18 9"
               stroke={
-                disabled ? Colors.light.textSecondary : Colors.light.text
+                disabled
+                  ? Colors.light.textSecondary
+                  : terbuka
+                    ? Colors.light.primary
+                    : Colors.light.text
               }
               strokeWidth={2.2}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </Svg>
-        </Pressable>
-      </View>
+        </View>
+      </Pressable>
 
-      <BottomSheet
-        visible={terbuka}
-        onTutup={() => setTerbuka(false)}
-        accessibilityLabelTutup={`Tutup ${sheetTitle}`}
-      >
-        <View style={styles.sheetContainer}>
-          <Text style={styles.sheetTitle}>{sheetTitle}</Text>
-
+      {terbuka ? (
+        <View style={styles.menuContainer}>
           {options.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>{emptyText}</Text>
             </View>
           ) : (
             <ScrollView
-              style={styles.optionsScroll}
-              contentContainerStyle={[
-                styles.optionsList,
-                { paddingBottom: 12 + insets.bottom },
-              ]}
-              showsVerticalScrollIndicator={false}
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator
+              style={[styles.optionsScroll, { maxHeight: maxMenuHeight }]}
+              contentContainerStyle={styles.optionsList}
             >
               {options.map((item) => {
                 const aktif = item.value === selectedValue;
@@ -157,7 +155,7 @@ export function DropdownSelect({
 
                     {aktif ? (
                       <View style={styles.checkCircle}>
-                        <IconCheck size={14} color="#FFFFFF" strokeWidth={2.5} />
+                        <IconCheck size={13} color="#FFFFFF" strokeWidth={2.5} />
                       </View>
                     ) : null}
                   </Pressable>
@@ -166,8 +164,8 @@ export function DropdownSelect({
             </ScrollView>
           )}
         </View>
-      </BottomSheet>
-    </>
+      ) : null}
+    </View>
   );
 }
 
@@ -177,28 +175,28 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: Fonts.sansSemiBold,
-    fontSize: 12,
-    color: Colors.light.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    fontSize: 13.5,
+    color: Colors.light.text,
   },
   trigger: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    minHeight: 50,
+    minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: Radii.md + 2,
-    borderWidth: 1,
+    borderRadius: Radii.md,
+    borderWidth: 1.5,
     borderColor: Colors.light.border,
+    backgroundColor: Colors.light.backgroundElement,
+  },
+  triggerOpen: {
+    borderColor: Colors.light.primary,
     backgroundColor: Colors.light.card,
-    ...Shadows.subtle,
   },
   triggerDisabled: {
     opacity: 0.6,
-    backgroundColor: Colors.light.backgroundElement,
   },
   triggerPressed: {
     opacity: 0.85,
@@ -224,43 +222,46 @@ const styles = StyleSheet.create({
   triggerBadge: {
     flexShrink: 0,
   },
-  sheetContainer: {
-    gap: 12,
-    maxHeight: 460,
+  chevronOpen: {
+    transform: [{ rotate: '180deg' }],
   },
-  sheetTitle: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 18,
-    color: Colors.light.text,
+  menuContainer: {
+    marginTop: 2,
+    borderRadius: Radii.md,
+    borderWidth: 1.5,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.card,
+    overflow: 'hidden',
+    ...Shadows.card,
   },
   emptyBox: {
-    paddingVertical: 24,
+    paddingVertical: 16,
+    paddingHorizontal: 14,
     alignItems: 'center',
   },
   emptyText: {
     fontFamily: Fonts.sans,
-    fontSize: 13.5,
+    fontSize: 13,
     color: Colors.light.textSecondary,
+    textAlign: 'center',
   },
   optionsScroll: {
     flexGrow: 0,
   },
   optionsList: {
-    gap: 8,
+    padding: 6,
+    gap: 6,
   },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: Radii.md + 2,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: Radii.sm + 2,
     backgroundColor: Colors.light.backgroundElement,
   },
   optionRowAktif: {
-    borderColor: Colors.light.primary,
     backgroundColor: Colors.light.primarySoft,
   },
   optionRowPressed: {
@@ -272,7 +273,7 @@ const styles = StyleSheet.create({
   },
   optionLabel: {
     fontFamily: Fonts.sansSemiBold,
-    fontSize: 14,
+    fontSize: 13.5,
     color: Colors.light.text,
   },
   optionLabelAktif: {
@@ -280,13 +281,13 @@ const styles = StyleSheet.create({
   },
   optionSubtitle: {
     fontFamily: Fonts.sans,
-    fontSize: 12,
+    fontSize: 11.5,
     color: Colors.light.textSecondary,
   },
   checkCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: Colors.light.primary,
     alignItems: 'center',
     justifyContent: 'center',

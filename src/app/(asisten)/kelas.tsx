@@ -8,24 +8,20 @@ import {
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KelasCard } from '@/components/asisten/kelas-card';
-import { KelasFormSheet } from '@/components/asisten/kelas-form-sheet';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
-import { IconPlus } from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
 import { EnterView, PressableScale } from '@/components/ui/motion';
 import { getStaggerDelay } from '@/constants/motion';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { useKelasAsisten } from '@/hooks/use-kelas-asisten';
-import {
-  arsipkanKelas,
-  tambahKelas,
-  ubahKelas,
-} from '@/services/kelas-service';
+import { useLaboratorium } from '@/hooks/use-laboratorium';
+import { arsipkanKelas } from '@/services/kelas-service';
 import type { Kelas } from '@/types';
 
 type FilterKelas = 'SEMUA' | 'AKTIF' | 'DIARSIPKAN';
@@ -35,16 +31,19 @@ export default function KelasScreen() {
   const { pengguna } = useAuth();
   const { kelas, jumlahPesertaPerKelas, loading, error, cobaLagi } =
     useKelasAsisten(pengguna?.uid ?? null, { sertakanArsip: true });
+  const { daftarLaboratorium } = useLaboratorium();
 
   const [filter, setFilter] = useState<FilterKelas>('SEMUA');
-
-  const [formTerbuka, setFormTerbuka] = useState(false);
-  const [kelasDiedit, setKelasDiedit] = useState<Kelas | null>(null);
-  const [loadingForm, setLoadingForm] = useState(false);
-  const [errorForm, setErrorForm] = useState<string | null>(null);
-
   const [kelasDiarsip, setKelasDiarsip] = useState<Kelas | null>(null);
   const [loadingArsip, setLoadingArsip] = useState(false);
+
+  const labelLabPerId = useMemo(() => {
+    const peta: Record<string, string> = {};
+    for (const lab of daftarLaboratorium) {
+      peta[lab.idLab] = `${lab.kodeLab} · ${lab.nama}`;
+    }
+    return peta;
+  }, [daftarLaboratorium]);
 
   const { jumlahAktif, jumlahDiarsipkan, kelasTampil } = useMemo(() => {
     const aktif = kelas.filter((item) => !item.diarsipkan);
@@ -70,44 +69,6 @@ export default function KelasScreen() {
     { key: 'DIARSIPKAN', label: 'Arsip', jumlah: jumlahDiarsipkan },
   ];
 
-  const bukaFormTambah = () => {
-    setKelasDiedit(null);
-    setErrorForm(null);
-    setFormTerbuka(true);
-  };
-
-  const bukaFormEdit = (item: Kelas) => {
-    setKelasDiedit(item);
-    setErrorForm(null);
-    setFormTerbuka(true);
-  };
-
-  const tutupForm = () => {
-    if (loadingForm) return;
-    setFormTerbuka(false);
-    setKelasDiedit(null);
-    setErrorForm(null);
-  };
-
-  const handleSubmitForm = async (namaPraktikum: string) => {
-    setLoadingForm(true);
-    setErrorForm(null);
-
-    const hasil = kelasDiedit
-      ? await ubahKelas(kelasDiedit.idKelas, { namaPraktikum })
-      : await tambahKelas(namaPraktikum);
-
-    setLoadingForm(false);
-
-    if (!hasil.ok) {
-      setErrorForm(hasil.pesan);
-      return;
-    }
-
-    setFormTerbuka(false);
-    setKelasDiedit(null);
-  };
-
   const handleKonfirmasiArsip = async () => {
     if (!kelasDiarsip || loadingArsip) return;
 
@@ -124,16 +85,23 @@ export default function KelasScreen() {
   };
 
   if (loading) {
-    return <LoadingState pesan="Memuat daftar kelas..." />;
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <LoadingState pesan="Memuat daftar kelas..." />
+      </SafeAreaView>
+    );
   }
 
   if (error) {
-    return <ErrorState pesan={error} onCobaLagi={cobaLagi} />;
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <ErrorState pesan={error} onCobaLagi={cobaLagi} />
+      </SafeAreaView>
+    );
   }
 
   return (
-    <View style={styles.container}>
-      {/* Top control bar: scrollable filter pills + compact "+ Kelas" CTA */}
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <ScrollView
           horizontal
@@ -150,10 +118,7 @@ export default function KelasScreen() {
                 scaleTo={0.94}
                 accessibilityRole="button"
                 accessibilityState={{ selected: aktif }}
-                style={[
-                  styles.filterChip,
-                  aktif && styles.filterChipAktif,
-                ]}
+                style={[styles.filterChip, aktif && styles.filterChipAktif]}
               >
                 <Text
                   style={[
@@ -182,24 +147,13 @@ export default function KelasScreen() {
             );
           })}
         </ScrollView>
-
-        <PressableScale
-          onPress={bukaFormTambah}
-          scaleTo={0.94}
-          accessibilityRole="button"
-          accessibilityLabel="Tambah kelas"
-          style={styles.tombolTambah}
-        >
-          <IconPlus size={16} color="#FFFFFF" strokeWidth={2.4} />
-          <Text style={styles.tombolTambahTeks}>Kelas</Text>
-        </PressableScale>
       </View>
 
       {kelas.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
-            judul="Belum ada kelas"
-            pesan="Buat kelas praktikum pertama untuk mulai mengelola praktikan dan sesi."
+            judul="Belum ada kelas ditugaskan"
+            pesan="Kelas praktikum akan muncul setelah ditugaskan oleh Asisten Laboratorium (Aslab)."
           />
         </View>
       ) : kelasTampil.length === 0 ? (
@@ -223,6 +177,7 @@ export default function KelasScreen() {
             <EnterView delay={getStaggerDelay(index)}>
               <KelasCard
                 kelas={item}
+                labelLab={item.labId ? labelLabPerId[item.labId] : undefined}
                 jumlahPeserta={jumlahPesertaPerKelas[item.idKelas]}
                 onPress={() =>
                   router.push({
@@ -230,23 +185,12 @@ export default function KelasScreen() {
                     params: { id: item.idKelas },
                   })
                 }
-                onEdit={() => bukaFormEdit(item)}
                 onArsip={() => setKelasDiarsip(item)}
               />
             </EnterView>
           )}
         />
       )}
-
-      <KelasFormSheet
-        visible={formTerbuka}
-        mode={kelasDiedit ? 'ubah' : 'tambah'}
-        nilaiAwal={kelasDiedit?.namaPraktikum ?? ''}
-        loading={loadingForm}
-        errorPesan={errorForm}
-        onSubmit={handleSubmitForm}
-        onTutup={tutupForm}
-      />
 
       <ConfirmSheet
         visible={kelasDiarsip !== null}
@@ -265,7 +209,7 @@ export default function KelasScreen() {
           if (!loadingArsip) setKelasDiarsip(null);
         }}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -334,21 +278,6 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
   },
   filterBadgeTeksAktif: {
-    color: '#FFFFFF',
-  },
-  tombolTambah: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.light.primary,
-    ...Shadows.primaryGlow,
-  },
-  tombolTambahTeks: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13.5,
     color: '#FFFFFF',
   },
   emptyWrap: {

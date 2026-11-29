@@ -1,4 +1,5 @@
-export type Peran = 'PRAKTIKAN' | 'ASISTEN';
+export type Peran = 'PRAKTIKAN' | 'ASISTEN' | 'ASLAB';
+export * from './aslab';
 
 export type StatusSesi =
   | 'BELUM_DIBUKA'
@@ -72,6 +73,7 @@ export interface Kelas {
   idKelas: string;
   namaPraktikum: string;
   asistenUid: string;
+  labId?: string | null;
   gracePeriodMenit: number;
   nominalDenda: number;
   diarsipkan: boolean;

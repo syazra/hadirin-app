@@ -1,348 +1,585 @@
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import type { AlasanGagal, Hasil, Kelas } from '@/types';
 import {
-    Timestamp,
-    addDoc,
-    collection,
-    doc,
-    getDoc,
-    onSnapshot,
-    query,
-    serverTimestamp,
-    updateDoc,
-    where,
+  Timestamp,
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
 } from '@react-native-firebase/firestore';
 
 const PANJANG_MAKS_NAMA = 100;
+const GRACE_PERIOD_MAKS_MENIT = 120;
+const NOMINAL_DENDA_MAKS_RUPIAH = 1_000_000;
 
-export interface KonfigurasiDendaKelas {
-    gracePeriodMenit?: number;
-    nominalDenda?: number;
+export interface InputKelasAslab {
+  namaPraktikum: string;
+  asistenUid: string;
+  labId: string;
+  gracePeriodMenit: number;
+  nominalDenda: number;
 }
 
 function gagal(alasan: AlasanGagal, pesan: string): Hasil {
-    return { ok: false, alasan, pesan };
+  return { ok: false, alasan, pesan };
 }
 
 function keDate(nilai: unknown): Date | null {
-    if (nilai instanceof Timestamp) {
-        return nilai.toDate();
-    }
-    if (
-        nilai !== null &&
-        typeof nilai === 'object' &&
-        'toDate' in nilai &&
-        typeof (nilai as { toDate: unknown }).toDate === 'function'
-    ) {
-        return (nilai as { toDate: () => Date }).toDate();
-    }
-    return null;
+  if (nilai instanceof Timestamp) {
+    return nilai.toDate();
+  }
+  if (
+    nilai !== null &&
+    typeof nilai === 'object' &&
+    'toDate' in nilai &&
+    typeof (nilai as { toDate: unknown }).toDate === 'function'
+  ) {
+    return (nilai as { toDate: () => Date }).toDate();
+  }
+  return null;
 }
 
-function validasiAngkaNonNegatif(nilai: unknown, label: string): string | null {
-    if (typeof nilai !== 'number' || !Number.isFinite(nilai) || nilai < 0) {
-        return `${label} harus berupa angka 0 atau lebih.`;
-    }
-    return null;
+function validasiRentangAngka(
+  nilai: unknown,
+  label: string,
+  maks: number,
+): string | null {
+  if (
+    typeof nilai !== 'number' ||
+    !Number.isInteger(nilai) ||
+    nilai < 0 ||
+    nilai > maks
+  ) {
+    return `${label} harus berupa bilangan bulat antara 0 hingga ${maks.toLocaleString('id-ID')}.`;
+  }
+  return null;
 }
 
-/**
- * Memetakan error Firebase/jaringan ke tipe Hasil sesuai Kontrak Data v1.1.
- */
+function normalisasiLabId(labId: string | null | undefined): string | null {
+  if (typeof labId !== 'string') return null;
+  const trimmed = labId.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function petakanDokumenKelas(idKelas: string, d: Record<string, unknown>): Kelas {
+  return {
+    idKelas,
+    namaPraktikum: String(d.namaPraktikum ?? ''),
+    asistenUid: String(d.asistenUid ?? ''),
+    labId: typeof d.labId === 'string' && d.labId.trim() ? d.labId : null,
+    gracePeriodMenit:
+      typeof d.gracePeriodMenit === 'number' ? d.gracePeriodMenit : 0,
+    nominalDenda:
+      typeof d.nominalDenda === 'number' ? d.nominalDenda : 0,
+    diarsipkan: Boolean(d.diarsipkan),
+    dibuatPada: keDate(d.dibuatPada),
+    diperbaruiPada: keDate(d.diperbaruiPada),
+  };
+}
+
 function petakanError(error: unknown): Hasil {
-    const rawKode =
-        error !== null && typeof error === 'object' && 'code' in error
-            ? String((error as { code: unknown }).code)
-            : '';
-    const kode = rawKode.replace(/^firestore\//, '');
+  const rawKode =
+    error !== null && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  const kode = rawKode.replace(/^firestore\//, '');
 
-    switch (kode) {
-        case 'permission-denied':
-            return gagal(
-                'TIDAK_BERWENANG',
-                'Anda tidak memiliki izin untuk mengelola kelas ini.',
-            );
-        case 'unauthenticated':
-            return gagal(
-                'AUTENTIKASI_GAGAL',
-                'Sesi login tidak valid. Silakan masuk kembali.',
-            );
-        case 'not-found':
-            return gagal('DATA_TIDAK_DITEMUKAN', 'Data kelas tidak ditemukan.');
-        case 'unavailable':
-        case 'network-request-failed':
-            return gagal(
-                'JARINGAN',
-                'Koneksi bermasalah. Periksa internet Anda lalu coba lagi.',
-            );
-        case 'deadline-exceeded':
-            return gagal(
-                'TIMEOUT',
-                'Permintaan melebihi batas waktu. Silakan coba lagi.',
-            );
-        default:
-            return gagal(
-                'TIDAK_DIKENAL',
-                'Terjadi kesalahan saat memproses data kelas.',
-            );
-    }
+  switch (kode) {
+    case 'permission-denied':
+      return gagal(
+        'TIDAK_BERWENANG',
+        'Anda tidak memiliki izin untuk mengelola kelas ini.',
+      );
+    case 'unauthenticated':
+      return gagal(
+        'AUTENTIKASI_GAGAL',
+        'Sesi login tidak valid. Silakan masuk kembali.',
+      );
+    case 'not-found':
+      return gagal('DATA_TIDAK_DITEMUKAN', 'Data kelas tidak ditemukan.');
+    case 'unavailable':
+    case 'network-request-failed':
+      return gagal(
+        'JARINGAN',
+        'Koneksi bermasalah. Periksa internet Anda lalu coba lagi.',
+      );
+    case 'deadline-exceeded':
+      return gagal(
+        'TIMEOUT',
+        'Permintaan melebihi batas waktu. Silakan coba lagi.',
+      );
+    default:
+      return gagal(
+        'TIDAK_DIKENAL',
+        'Terjadi kesalahan saat memproses data kelas.',
+      );
+  }
+}
+
+async function pastikanTidakAdaSesiDibuka(idKelas: string): Promise<Hasil | null> {
+  const { db } = getFirebaseServices();
+  const sesiSnap = await getDocs(
+    query(collection(db, 'sesi'), where('kelasId', '==', idKelas)),
+  );
+  const adaSesiDibuka = sesiSnap.docs.some(
+    (d) => d.data()?.diarsipkan !== true && d.data()?.statusSesi === 'DIBUKA',
+  );
+  if (adaSesiDibuka) {
+    return gagal(
+      'INPUT_TIDAK_VALID',
+      'Tutup sesi praktikum yang sedang berlangsung sebelum mengarsipkan kelas.',
+    );
+  }
+  return null;
 }
 
 /**
- * Menambahkan kelas baru milik asisten yang sedang login.
+ * Menambahkan kelas baru oleh ASLAB (menentukan lab, asisten, grace period, dan denda).
  */
-export async function tambahKelas(
-    namaPraktikum: string,
-    konfigurasi: KonfigurasiDendaKelas = {},
+export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
+  if (!isFirebaseAvailable) {
+    return gagal(
+      'TIDAK_DIKENAL',
+      'Firebase Hadir.in saat ini hanya tersedia di Android.',
+    );
+  }
+
+  const { auth, db } = getFirebaseServices();
+  const user = auth.currentUser;
+  if (!user) {
+    return gagal(
+      'AUTENTIKASI_GAGAL',
+      'Anda harus login terlebih dahulu untuk menambah kelas.',
+    );
+  }
+
+  const nama = input.namaPraktikum.trim();
+  if (nama.length === 0) {
+    return gagal('INPUT_TIDAK_VALID', 'Nama praktikum wajib diisi.');
+  }
+  if (nama.length > PANJANG_MAKS_NAMA) {
+    return gagal(
+      'INPUT_TIDAK_VALID',
+      `Nama praktikum maksimal ${PANJANG_MAKS_NAMA} karakter.`,
+    );
+  }
+
+  const asistenUid = input.asistenUid.trim();
+  if (!asistenUid) {
+    return gagal('INPUT_TIDAK_VALID', 'Asisten pengampu wajib dipilih.');
+  }
+
+  const labId = normalisasiLabId(input.labId);
+  if (!labId) {
+    return gagal('INPUT_TIDAK_VALID', 'Laboratorium wajib dipilih.');
+  }
+
+  const errGrace = validasiRentangAngka(
+    input.gracePeriodMenit,
+    'Grace period (menit)',
+    GRACE_PERIOD_MAKS_MENIT,
+  );
+  if (errGrace) {
+    return gagal('INPUT_TIDAK_VALID', errGrace);
+  }
+
+  const errDenda = validasiRentangAngka(
+    input.nominalDenda,
+    'Nominal denda',
+    NOMINAL_DENDA_MAKS_RUPIAH,
+  );
+  if (errDenda) {
+    return gagal('INPUT_TIDAK_VALID', errDenda);
+  }
+
+  try {
+    await addDoc(collection(db, 'kelas'), {
+      namaPraktikum: nama,
+      asistenUid,
+      labId,
+      gracePeriodMenit: input.gracePeriodMenit,
+      nominalDenda: input.nominalDenda,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+      diperbaruiPada: serverTimestamp(),
+    });
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return petakanError(error);
+  }
+}
+
+/**
+ * Mengubah data kelas oleh ASLAB (lintas asisten).
+ */
+export async function ubahKelasAslab(
+  idKelas: string,
+  data: Partial<
+    Pick<
+      Kelas,
+      | 'namaPraktikum'
+      | 'asistenUid'
+      | 'labId'
+      | 'gracePeriodMenit'
+      | 'nominalDenda'
+      | 'diarsipkan'
+    >
+  >,
 ): Promise<Hasil> {
-    if (!isFirebaseAvailable) {
-        return gagal(
-            'TIDAK_DIKENAL',
-            'Firebase Hadir.in saat ini hanya tersedia di Android.',
-        );
-    }
+  if (!isFirebaseAvailable) {
+    return gagal(
+      'TIDAK_DIKENAL',
+      'Firebase Hadir.in saat ini hanya tersedia di Android.',
+    );
+  }
 
-    const { auth, db } = getFirebaseServices();
-    const user = auth.currentUser;
-    if (!user) {
-        return gagal(
-            'AUTENTIKASI_GAGAL',
-            'Anda harus login terlebih dahulu untuk menambah kelas.',
-        );
-    }
+  const { auth, db } = getFirebaseServices();
+  const user = auth.currentUser;
+  if (!user) {
+    return gagal(
+      'AUTENTIKASI_GAGAL',
+      'Anda harus login terlebih dahulu untuk mengubah kelas.',
+    );
+  }
 
-    const nama = namaPraktikum.trim();
+  const id = idKelas.trim();
+  if (!id) {
+    return gagal('INPUT_TIDAK_VALID', 'ID kelas tidak valid.');
+  }
+
+  const payload: Record<string, unknown> = {};
+
+  if (data.namaPraktikum !== undefined) {
+    const nama = data.namaPraktikum.trim();
     if (nama.length === 0) {
-        return gagal('INPUT_TIDAK_VALID', 'Nama praktikum wajib diisi.');
+      return gagal('INPUT_TIDAK_VALID', 'Nama praktikum wajib diisi.');
     }
     if (nama.length > PANJANG_MAKS_NAMA) {
-        return gagal(
-            'INPUT_TIDAK_VALID',
-            `Nama praktikum maksimal ${PANJANG_MAKS_NAMA} karakter.`,
-        );
+      return gagal(
+        'INPUT_TIDAK_VALID',
+        `Nama praktikum maksimal ${PANJANG_MAKS_NAMA} karakter.`,
+      );
     }
+    payload.namaPraktikum = nama;
+  }
 
-    const gracePeriodMenit = konfigurasi.gracePeriodMenit ?? 0;
-    const nominalDenda = konfigurasi.nominalDenda ?? 0;
+  if (data.asistenUid !== undefined) {
+    const asistenUid = data.asistenUid.trim();
+    if (!asistenUid) {
+      return gagal('INPUT_TIDAK_VALID', 'Asisten pengampu wajib dipilih.');
+    }
+    payload.asistenUid = asistenUid;
+  }
 
-    const errGrace = validasiAngkaNonNegatif(
-        gracePeriodMenit,
-        'Grace period (menit)',
+  if (data.labId !== undefined) {
+    const labId = normalisasiLabId(data.labId);
+    if (!labId) {
+      return gagal('INPUT_TIDAK_VALID', 'Laboratorium wajib dipilih.');
+    }
+    payload.labId = labId;
+  }
+
+  if (data.gracePeriodMenit !== undefined) {
+    const errGrace = validasiRentangAngka(
+      data.gracePeriodMenit,
+      'Grace period (menit)',
+      GRACE_PERIOD_MAKS_MENIT,
     );
     if (errGrace) {
-        return gagal('INPUT_TIDAK_VALID', errGrace);
+      return gagal('INPUT_TIDAK_VALID', errGrace);
     }
+    payload.gracePeriodMenit = data.gracePeriodMenit;
+  }
 
-    const errDenda = validasiAngkaNonNegatif(nominalDenda, 'Nominal denda');
+  if (data.nominalDenda !== undefined) {
+    const errDenda = validasiRentangAngka(
+      data.nominalDenda,
+      'Nominal denda',
+      NOMINAL_DENDA_MAKS_RUPIAH,
+    );
     if (errDenda) {
-        return gagal('INPUT_TIDAK_VALID', errDenda);
+      return gagal('INPUT_TIDAK_VALID', errDenda);
+    }
+    payload.nominalDenda = data.nominalDenda;
+  }
+
+  if (data.diarsipkan !== undefined) {
+    if (!data.diarsipkan) {
+      return gagal(
+        'INPUT_TIDAK_VALID',
+        'Kelas yang sudah diarsipkan tidak dapat diaktifkan kembali.',
+      );
+    }
+    payload.diarsipkan = true;
+  }
+
+  if (Object.keys(payload).length === 0) {
+    return gagal('INPUT_TIDAK_VALID', 'Tidak ada perubahan data kelas.');
+  }
+
+  payload.diperbaruiPada = serverTimestamp();
+
+  try {
+    const kelasRef = doc(db, 'kelas', id);
+    const snap = await getDoc(kelasRef);
+
+    if (!snap.exists()) {
+      return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
     }
 
-    try {
-        await addDoc(collection(db, 'kelas'), {
-            namaPraktikum: nama,
-            asistenUid: user.uid,
-            gracePeriodMenit: Math.floor(gracePeriodMenit),
-            nominalDenda: Math.floor(nominalDenda),
-            diarsipkan: false,
-            dibuatPada: serverTimestamp(),
-            diperbaruiPada: serverTimestamp(),
-        });
-        return { ok: true, data: undefined };
-    } catch (error) {
-        return petakanError(error);
+    const kelasSaatIni = snap.data();
+    if (kelasSaatIni?.diarsipkan === true) {
+      return gagal(
+        'DATA_DIARSIPKAN',
+        'Kelas yang sudah diarsipkan tidak dapat diubah.',
+      );
     }
+
+    if (payload.diarsipkan === true) {
+      const gagalSesi = await pastikanTidakAdaSesiDibuka(id);
+      if (gagalSesi) return gagalSesi;
+    }
+
+    await updateDoc(kelasRef, payload);
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return petakanError(error);
+  }
+}
+
+export async function arsipkanKelasAslab(idKelas: string): Promise<Hasil> {
+  return ubahKelasAslab(idKelas, { diarsipkan: true });
 }
 
 /**
- * Mengubah data kelas (namaPraktikum, konfigurasi denda, dan/atau arsip satu arah false -> true).
+ * Menghapus permanen kelas oleh ASLAB jika belum memiliki sesi, anggota, presensi, maupun izin.
  */
-export async function ubahKelas(
-    idKelas: string,
-    data: Partial<
-        Pick<
-            Kelas,
-            'namaPraktikum' | 'gracePeriodMenit' | 'nominalDenda' | 'diarsipkan'
-        >
-    >,
-): Promise<Hasil> {
-    if (!isFirebaseAvailable) {
-        return gagal(
-            'TIDAK_DIKENAL',
-            'Firebase Hadir.in saat ini hanya tersedia di Android.',
-        );
+export async function hapusKelasAslab(idKelas: string): Promise<Hasil> {
+  if (!isFirebaseAvailable) {
+    return gagal(
+      'TIDAK_DIKENAL',
+      'Firebase Hadir.in saat ini hanya tersedia di Android.',
+    );
+  }
+
+  const { auth, db } = getFirebaseServices();
+  const user = auth.currentUser;
+  if (!user) {
+    return gagal(
+      'AUTENTIKASI_GAGAL',
+      'Anda harus login terlebih dahulu untuk menghapus kelas.',
+    );
+  }
+
+  const id = idKelas.trim();
+  if (!id) {
+    return gagal('INPUT_TIDAK_VALID', 'ID kelas tidak valid.');
+  }
+
+  try {
+    const kelasRef = doc(db, 'kelas', id);
+    const snap = await getDoc(kelasRef);
+
+    if (!snap.exists()) {
+      return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
     }
 
-    const { auth, db } = getFirebaseServices();
-    const user = auth.currentUser;
-    if (!user) {
-        return gagal(
-            'AUTENTIKASI_GAGAL',
-            'Anda harus login terlebih dahulu untuk mengubah kelas.',
-        );
+    const [sesiSnap, anggotaSnap, presensiSnap, izinSnap] = await Promise.all([
+      getDocs(query(collection(db, 'sesi'), where('kelasId', '==', id), limit(1))),
+      getDocs(query(collection(db, 'keanggotaan'), where('kelasId', '==', id), limit(1))),
+      getDocs(query(collection(db, 'presensi'), where('kelasId', '==', id), limit(1))),
+      getDocs(query(collection(db, 'izin'), where('kelasId', '==', id), limit(1))),
+    ]);
+
+    if (!sesiSnap.empty) {
+      return gagal(
+        'INPUT_TIDAK_VALID',
+        'Kelas sudah memiliki riwayat sesi praktikum sehingga tidak dapat dihapus. Gunakan fitur Arsipkan.',
+      );
     }
 
-    const id = idKelas.trim();
-    if (!id) {
-        return gagal('INPUT_TIDAK_VALID', 'ID kelas tidak valid.');
+    if (!anggotaSnap.empty) {
+      return gagal(
+        'INPUT_TIDAK_VALID',
+        'Kelas masih memiliki data praktikan terdaftar sehingga tidak dapat dihapus. Gunakan fitur Arsipkan.',
+      );
     }
 
-    const payload: Record<string, unknown> = {};
-
-    if (data.namaPraktikum !== undefined) {
-        const nama = data.namaPraktikum.trim();
-        if (nama.length === 0) {
-            return gagal('INPUT_TIDAK_VALID', 'Nama praktikum wajib diisi.');
-        }
-        if (nama.length > PANJANG_MAKS_NAMA) {
-            return gagal(
-                'INPUT_TIDAK_VALID',
-                `Nama praktikum maksimal ${PANJANG_MAKS_NAMA} karakter.`,
-            );
-        }
-        payload.namaPraktikum = nama;
+    if (!presensiSnap.empty || !izinSnap.empty) {
+      return gagal(
+        'INPUT_TIDAK_VALID',
+        'Kelas sudah memiliki riwayat presensi atau izin sehingga tidak dapat dihapus. Gunakan fitur Arsipkan.',
+      );
     }
 
-    if (data.gracePeriodMenit !== undefined) {
-        const errGrace = validasiAngkaNonNegatif(
-            data.gracePeriodMenit,
-            'Grace period (menit)',
-        );
-        if (errGrace) {
-            return gagal('INPUT_TIDAK_VALID', errGrace);
-        }
-        payload.gracePeriodMenit = Math.floor(data.gracePeriodMenit);
-    }
-
-    if (data.nominalDenda !== undefined) {
-        const errDenda = validasiAngkaNonNegatif(
-            data.nominalDenda,
-            'Nominal denda',
-        );
-        if (errDenda) {
-            return gagal('INPUT_TIDAK_VALID', errDenda);
-        }
-        payload.nominalDenda = Math.floor(data.nominalDenda);
-    }
-
-    if (data.diarsipkan !== undefined) {
-        if (!data.diarsipkan) {
-            return gagal(
-                'INPUT_TIDAK_VALID',
-                'Kelas yang sudah diarsipkan tidak dapat diaktifkan kembali.',
-            );
-        }
-        payload.diarsipkan = true;
-    }
-
-    if (Object.keys(payload).length === 0) {
-        return gagal('INPUT_TIDAK_VALID', 'Tidak ada perubahan data kelas.');
-    }
-
-    payload.diperbaruiPada = serverTimestamp();
-
-    try {
-        const kelasRef = doc(db, 'kelas', id);
-        const snap = await getDoc(kelasRef);
-
-        if (!snap.exists()) {
-            return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
-        }
-
-        const kelasSaatIni = snap.data();
-        if (!kelasSaatIni || kelasSaatIni.asistenUid !== user.uid) {
-            return gagal(
-                'TIDAK_BERWENANG',
-                'Anda tidak berwenang mengubah kelas ini.',
-            );
-        }
-
-        if (kelasSaatIni.diarsipkan === true) {
-            return gagal(
-                'DATA_DIARSIPKAN',
-                'Kelas yang sudah diarsipkan tidak dapat diubah.',
-            );
-        }
-
-        await updateDoc(kelasRef, payload);
-        return { ok: true, data: undefined };
-    } catch (error) {
-        return petakanError(error);
-    }
+    await deleteDoc(kelasRef);
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return petakanError(error);
+  }
 }
 
 /**
- * Mengarsipkan kelas (satu arah: false -> true).
+ * Mengarsipkan kelas milik asisten pengampu (satu arah: false -> true).
  */
 export async function arsipkanKelas(idKelas: string): Promise<Hasil> {
-    return ubahKelas(idKelas, { diarsipkan: true });
+  if (!isFirebaseAvailable) {
+    return gagal(
+      'TIDAK_DIKENAL',
+      'Firebase Hadir.in saat ini hanya tersedia di Android.',
+    );
+  }
+
+  const { auth, db } = getFirebaseServices();
+  const user = auth.currentUser;
+  if (!user) {
+    return gagal(
+      'AUTENTIKASI_GAGAL',
+      'Anda harus login terlebih dahulu untuk mengarsipkan kelas.',
+    );
+  }
+
+  const id = idKelas.trim();
+  if (!id) {
+    return gagal('INPUT_TIDAK_VALID', 'ID kelas tidak valid.');
+  }
+
+  try {
+    const kelasRef = doc(db, 'kelas', id);
+    const snap = await getDoc(kelasRef);
+
+    if (!snap.exists()) {
+      return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
+    }
+
+    const kelasSaatIni = snap.data();
+    if (!kelasSaatIni || kelasSaatIni.asistenUid !== user.uid) {
+      return gagal(
+        'TIDAK_BERWENANG',
+        'Anda tidak berwenang mengarsipkan kelas ini.',
+      );
+    }
+
+    if (kelasSaatIni.diarsipkan === true) {
+      return gagal(
+        'DATA_DIARSIPKAN',
+        'Kelas yang sudah diarsipkan tidak dapat diubah.',
+      );
+    }
+
+    const gagalSesi = await pastikanTidakAdaSesiDibuka(id);
+    if (gagalSesi) return gagalSesi;
+
+    await updateDoc(kelasRef, {
+      diarsipkan: true,
+      diperbaruiPada: serverTimestamp(),
+    });
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return petakanError(error);
+  }
+}
+
+/**
+ * Mendengarkan seluruh daftar kelas lintas asisten secara realtime untuk ASLAB.
+ */
+export function listenSemuaKelas(
+  callback: (kelas: Kelas[]) => void,
+  onError: (error: Error) => void,
+  sertakanArsip = false,
+): () => void {
+  if (!isFirebaseAvailable) {
+    onError(
+      new Error('Firebase Hadir.in saat ini hanya tersedia di Android.'),
+    );
+    return () => {};
+  }
+
+  const { db } = getFirebaseServices();
+  const q = sertakanArsip
+    ? query(collection(db, 'kelas'))
+    : query(collection(db, 'kelas'), where('diarsipkan', '==', false));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const daftarKelas: Kelas[] = snapshot.docs.map((docSnap) =>
+        petakanDokumenKelas(docSnap.id, docSnap.data()),
+      );
+
+      daftarKelas.sort((a, b) => {
+        const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        return waktuB - waktuA;
+      });
+
+      callback(daftarKelas);
+    },
+    (error) => {
+      onError(error);
+    },
+  );
 }
 
 /**
  * Mendengarkan daftar kelas aktif milik asisten secara realtime.
  */
 export function listenKelasAsisten(
-    uid: string,
-    callback: (kelas: Kelas[]) => void,
-    onError: (error: Error) => void,
-    sertakanArsip = false,
+  uid: string,
+  callback: (kelas: Kelas[]) => void,
+  onError: (error: Error) => void,
+  sertakanArsip = false,
 ): () => void {
-    const uidBersih = uid.trim();
-    if (!uidBersih) {
-        callback([]);
-        return () => {};
-    }
+  const uidBersih = uid.trim();
+  if (!uidBersih) {
+    callback([]);
+    return () => {};
+  }
 
-    if (!isFirebaseAvailable) {
-        onError(
-            new Error('Firebase Hadir.in saat ini hanya tersedia di Android.'),
-        );
-        return () => {};
-    }
-
-    const { db } = getFirebaseServices();
-    const q = sertakanArsip
-        ? query(
-              collection(db, 'kelas'),
-              where('asistenUid', '==', uidBersih),
-          )
-        : query(
-              collection(db, 'kelas'),
-              where('asistenUid', '==', uidBersih),
-              where('diarsipkan', '==', false),
-          );
-
-    return onSnapshot(
-        q,
-        (snapshot) => {
-            const daftarKelas: Kelas[] = snapshot.docs.map((docSnap) => {
-                const d = docSnap.data();
-                return {
-                    idKelas: docSnap.id,
-                    namaPraktikum: String(d.namaPraktikum ?? ''),
-                    asistenUid: String(d.asistenUid ?? ''),
-                    gracePeriodMenit:
-                        typeof d.gracePeriodMenit === 'number'
-                            ? d.gracePeriodMenit
-                            : 0,
-                    nominalDenda:
-                        typeof d.nominalDenda === 'number' ? d.nominalDenda : 0,
-                    diarsipkan: Boolean(d.diarsipkan),
-                    dibuatPada: keDate(d.dibuatPada),
-                    diperbaruiPada: keDate(d.diperbaruiPada),
-                };
-            });
-
-            daftarKelas.sort((a, b) => {
-                const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
-                const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
-                return waktuB - waktuA;
-            });
-
-            callback(daftarKelas);
-        },
-        (error) => {
-            onError(error);
-        },
+  if (!isFirebaseAvailable) {
+    onError(
+      new Error('Firebase Hadir.in saat ini hanya tersedia di Android.'),
     );
+    return () => {};
+  }
+
+  const { db } = getFirebaseServices();
+  const q = sertakanArsip
+    ? query(
+        collection(db, 'kelas'),
+        where('asistenUid', '==', uidBersih),
+      )
+    : query(
+        collection(db, 'kelas'),
+        where('asistenUid', '==', uidBersih),
+        where('diarsipkan', '==', false),
+      );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const daftarKelas: Kelas[] = snapshot.docs.map((docSnap) =>
+        petakanDokumenKelas(docSnap.id, docSnap.data()),
+      );
+
+      daftarKelas.sort((a, b) => {
+        const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        return waktuB - waktuA;
+      });
+
+      callback(daftarKelas);
+    },
+    (error) => {
+      onError(error);
+    },
+  );
 }
