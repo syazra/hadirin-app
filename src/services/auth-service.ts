@@ -23,6 +23,7 @@ import {
     restoreNotificationsAfterLogoutFailure,
     unregisterNotificationsBeforeLogout,
 } from '@/services/notification-service';
+import { hapusRememberMe } from '@/services/remember-me-service';
 import type {
     AlasanGagal,
     Hasil,
@@ -479,6 +480,8 @@ export async function keluar(): Promise<Hasil> {
       restoreNotificationsAfterLogoutFailure();
       throw error;
     }
+
+    await hapusRememberMe().catch(() => undefined);
 
     return {
       ok: true,

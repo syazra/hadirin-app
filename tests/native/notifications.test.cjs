@@ -115,6 +115,47 @@ test('session routing requires active membership, matching account, and existing
   assert.equal(await routing.resolvePushDestination(payload(), user, access({ 'keanggotaan/class-1_user-a': { status: 'NONAKTIF' } })), null);
   assert.equal(await routing.resolvePushDestination(payload(), user, access({ 'kelas/class-1': { diarsipkan: true } })), null);
 });
+test('cold-start logged-out state clears orphaned owner and rotates stale token', async () => {
+  const f = registration({ current: null, owner: 'stale-user' });
+  await f.controller.connect(null);
+  assert.equal(f.controller.getSnapshot(), 'DISABLED');
+  assert.equal(f.owner, '');
+  assert.equal(f.removes.length, 0);
+  assert.equal(f.rotations, 1);
+
+  const g = registration({ current: 'stale-user', owner: 'stale-user' });
+  await g.controller.connect(null);
+  assert.equal(g.owner, '');
+  assert.deepEqual(g.removes, [['stale-user', 'install-1']]);
+  assert.equal(g.rotations, 1);
+});
+
+test('permission revoked offline still clears owner, rotates best-effort, and settles in DISABLED', async () => {
+  const f = registration();
+  await f.controller.connect('user-a');
+  f.allowed = false;
+  f.adapter.remove = async () => { throw new Error('offline'); };
+  await f.controller.sync();
+  assert.equal(f.controller.getSnapshot(), 'DISABLED');
+  assert.equal(f.owner, '');
+  assert.equal(f.rotations, 2);
+
+  const g = registration();
+  await g.controller.connect('user-a');
+  g.allowed = false;
+  g.adapter.remove = async () => { throw new Error('offline'); };
+  g.adapter.rotateToken = async () => { throw new Error('offline'); };
+  await g.controller.sync();
+  assert.equal(g.controller.getSnapshot(), 'DISABLED');
+  assert.equal(g.owner, '');
+  g.allowed = true;
+  g.current = 'user-b';
+  g.adapter.rotateToken = async () => { g.rotations++; };
+  await g.controller.connect('user-b');
+  assert.equal(g.rotations, 2);
+  assert.deepEqual(g.writes, [['user-a', 'install-1', 'synthetic-token-a'], ['user-b', 'install-1', 'synthetic-token-a']]);
+});
+
 test('leave decisions open only the applicant or owning assistant; role cannot bypass ownership', async () => {
   const p = payload({ entityId: 'leave-1', routeKey: 'IZIN', type: 'IZIN_DISETUJUI' });
   assert.equal((await routing.resolvePushDestination(p, user, access())).pathname, '/izin/[id]');
@@ -122,4 +163,5 @@ test('leave decisions open only the applicant or owning assistant; role cannot b
   const assistant = { uid: 'assistant', peran: 'ASISTEN' };
   assert.ok(await routing.resolvePushDestination({ ...p, recipientUid: 'assistant' }, assistant, access()));
   assert.equal(await routing.resolvePushDestination({ ...p, recipientUid: 'other' }, { uid: 'other', peran: 'ASISTEN' }, access()), null);
+  assert.equal(await routing.resolvePushDestination({ ...p, recipientUid: 'aslab' }, { uid: 'aslab', peran: 'ASLAB' }, access()), null);
 });

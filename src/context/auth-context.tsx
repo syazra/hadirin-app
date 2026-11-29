@@ -19,6 +19,8 @@ import {
     isFirebaseAvailable,
 } from '@/lib/firebase';
 import { ambilProfil } from '@/services/auth-service';
+import { hentikanSemuaPantauanLokasi } from '@/services/location-service';
+import { unregisterNotificationsBeforeLogout } from '@/services/notification-service';
 import type { Peran } from '@/types';
 
 export interface AuthContextValue {
@@ -57,6 +59,8 @@ function buatAuthSessionController(): AuthSessionController {
                             // Jika Remember Me tidak aktif,
                             // keluarkan akun yang dipulihkan Firebase.
                             if (!rememberMe && akun) {
+                                hentikanSemuaPantauanLokasi();
+                                await unregisterNotificationsBeforeLogout();
                                 await signOut(auth);
                                 return;
                             }
