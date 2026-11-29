@@ -39,7 +39,7 @@ export function FormIzin({
         </View>
         <View style={styles.sessionMeta}>
           <Text style={styles.label}>Sesi praktikum</Text>
-          <Text style={styles.session} numberOfLines={1}>
+          <Text style={styles.session} numberOfLines={2}>
             {namaSesi}
           </Text>
         </View>

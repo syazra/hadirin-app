@@ -83,12 +83,6 @@ export default function IzinPraktikanScreen() {
 
               <View style={styles.bottomRow}>
                 <View style={styles.chipsLeft}>
-                  <View style={styles.sesiChip}>
-                    <Text style={styles.sesiChipText} numberOfLines={1}>
-                      {item.sesiId}
-                    </Text>
-                  </View>
-
                   {item.kategoriAi ? (
                     <View style={styles.aiChip}>
                       <IconSparkles size={11.5} color={Colors.light.brandMid} />
@@ -172,17 +166,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
     flex: 1,
-  },
-  sesiChip: {
-    backgroundColor: Colors.light.primarySoft,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-  },
-  sesiChipText: {
-    fontFamily: Fonts.mono,
-    fontSize: 11,
-    color: Colors.light.primary,
   },
   aiChip: {
     flexDirection: 'row',
