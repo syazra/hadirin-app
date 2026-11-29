@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, useRootNavigationState } from 'expo-router';
+import { router, useRootNavigationState, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getInitialNotification, onMessage, onNotificationOpenedApp, onTokenRefresh, type RemoteMessage } from '@react-native-firebase/messaging';
 import { useAuth } from '@/hooks/use-auth';
@@ -20,6 +20,7 @@ export function useNotifications() {
 export function NotificationProvider({ children }: { children: ReactNode }) {
     const { pengguna, loading, profilBelumLengkap } = useAuth();
     const navigation = useRootNavigationState();
+    const segments = useSegments();
     const insets = useSafeAreaInsets();
     const status = useSyncExternalStore(notificationRegistration.subscribe, notificationRegistration.getSnapshot, notificationRegistration.getSnapshot);
     const [banner, setBanner] = useState<PushPayload | null>(null);
@@ -28,6 +29,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     const [renderedUid, setRenderedUid] = useState(pengguna?.uid ?? null);
     const account = useRef(pengguna?.uid ?? null);
     const uid = pengguna?.uid ?? null;
+    const rootSegment = segments[0] as string | undefined;
+    const routeReady = Boolean(
+        navigation?.key &&
+        rootSegment &&
+        rootSegment !== '(auth)' &&
+        rootSegment !== 'index',
+    );
     // Reset account-scoped presentation before rendering another user's screen.
     if (renderedUid !== uid) {
         setRenderedUid(uid);
@@ -45,7 +53,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         try {
             if (await notificationPermission() && await claimNotification(payload, 'shown')
                 && account.current === payload.recipientUid
-                && getFirebaseServices().auth.currentUser?.uid === payload.recipientUid) setBanner(payload);
+                && getFirebaseServices().auth.currentUser?.uid === payload.recipientUid) {
+                setError(null);
+                setBanner(payload);
+            }
         } catch { /* Presentation cache failure must not affect attendance or login. */ }
     }, []);
 
@@ -93,7 +104,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     }, [pengguna?.uid, loading, profilBelumLengkap]);
 
     useEffect(() => {
-        if (!pending || loading || profilBelumLengkap || !pengguna || !navigation?.key) return;
+        if (!pending || loading || profilBelumLengkap || !pengguna || !routeReady) return;
         let cancelled = false;
         const user = pengguna;
         void (async () => {
@@ -101,15 +112,22 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
                 if (pending.recipientUid !== user.uid) return;
                 const destination = await resolvePushDestination(pending, user, notificationAccess);
                 if (cancelled || account.current !== user.uid || getFirebaseServices().auth.currentUser?.uid !== user.uid) return;
-                if (!destination) { setError('Tujuan notifikasi sudah tidak tersedia atau tidak dapat diakses.'); return; }
+                if (!destination) {
+                    setBanner(null);
+                    setError('Tujuan notifikasi sudah tidak tersedia atau tidak dapat diakses.');
+                    return;
+                }
                 if (!await claimNotification(pending, 'opened')) return;
                 if (!cancelled && account.current === user.uid && getFirebaseServices().auth.currentUser?.uid === user.uid) router.push(destination);
             } catch {
-                if (!cancelled) setError('Notifikasi tidak dapat dibuka. Periksa koneksi lalu buka detail melalui jadwal atau daftar izin.');
+                if (!cancelled) {
+                    setBanner(null);
+                    setError('Notifikasi tidak dapat dibuka. Periksa koneksi lalu buka detail melalui jadwal atau daftar izin.');
+                }
             } finally { if (!cancelled) setPending(null); }
         })();
         return () => { cancelled = true; };
-    }, [pending, pengguna, loading, profilBelumLengkap, navigation?.key]);
+    }, [pending, pengguna, loading, profilBelumLengkap, routeReady]);
 
     useEffect(() => {
         if (!banner) return;
@@ -117,13 +135,25 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         return () => clearTimeout(timer);
     }, [banner]);
 
+    useEffect(() => {
+        if (!error) return;
+        const timer = setTimeout(() => setError(null), 8000);
+        return () => clearTimeout(timer);
+    }, [error]);
+
     const activate = async () => {
         try { await notificationPermissionAction(); }
-        catch { setError('Notifikasi belum dapat diaktifkan. Coba lagi melalui profil.'); }
+        catch {
+            setBanner(null);
+            setError('Notifikasi belum dapat diaktifkan. Coba lagi melalui profil.');
+        }
     };
     const settings = async () => {
         try { await openNotificationSettings(); }
-        catch { setError('Pengaturan tidak dapat dibuka. Buka pengaturan aplikasi dari perangkat.'); }
+        catch {
+            setBanner(null);
+            setError('Pengaturan tidak dapat dibuka. Buka pengaturan aplikasi dari perangkat.');
+        }
     };
 
     return <NotificationContext.Provider value={{ status, activate, settings }}>
@@ -136,7 +166,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             </Pressable>}
             {error && <Text accessibilityRole="alert" style={styles.content}>{error}</Text>}
             <Pressable accessibilityRole="button" accessibilityLabel="Tutup notifikasi" style={styles.close}
-                onPress={() => { setBanner(null); setError(null); }}><Text>Tutup</Text></Pressable>
+                onPress={() => { setBanner(null); setError(null); }}><Text style={styles.closeText}>Tutup</Text></Pressable>
         </View>}
     </NotificationContext.Provider>;
 }
@@ -148,5 +178,6 @@ const styles = StyleSheet.create({
     content: { flex: 1, padding: 16, color: Colors.light.text },
     title: { fontFamily: Fonts.sansBold, color: Colors.light.text, fontSize: 15 },
     body: { fontFamily: Fonts.sans, color: Colors.light.textSecondary, marginTop: 4 },
-    close: { minWidth: 60, minHeight: 48, padding: 12, justifyContent: 'center' },
+    close: { minWidth: 60, minHeight: 48, padding: 12, justifyContent: 'center', alignItems: 'center' },
+    closeText: { fontFamily: Fonts.sansSemiBold, fontSize: 13.5, color: Colors.light.primary },
 });

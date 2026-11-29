@@ -13,8 +13,10 @@ for the Firebase Cloud Functions worker on Blaze.
   state. Returning to the app rechecks permission and registration.
 - Foreground messages show an accessible, dismissible banner for eight seconds.
   Background/terminated notification messages use Android's notification tray.
-  A tap opens the existing session or izin details after Auth, profile and Router
-  readiness. No new detail screens or inbox are added.
+  A tap opens the existing session or izin details after Auth, profile, and
+  initial non-auth/non-index Router redirect readiness (`routeReady`), preventing
+  cold-start redirect races from overwriting the notification destination. No new
+  detail screens or inbox are added.
 - Status distinguishes unsupported, disabled, registering, registered and failed.
   Registration success is not proof that every future notification will display;
   Android channel preferences, Doze and force-stop can still affect delivery.
@@ -51,10 +53,15 @@ offline notification failure does not block signing out. Work already started ma
 finish later; a new account's registration waits behind cleanup and rotates again.
 An unsuccessful logout restores registration for the still-active account.
 
-Permission revocation removes/invalidate the owned registration when detected.
-Registration retries at 1/3/10 seconds, then stops until manual recovery, token
-refresh or another foreground transition. Each network/native token operation has
-a timeout. No permanent background retry loop or extra permission prompt is used.
+Permission revocation removes/invalidates the owned registration best-effort when
+detected (including when offline, without entering a retry `ERROR` loop; cleared
+owner metadata still forces token rotation on the next sign-in). Remember-Me
+cold-start sign-out also unregisters notifications before calling `signOut`, and a
+cold-start logged-out launch cleans up any orphaned owner metadata and rotates
+the stale token. Registration retries at 1/3/10 seconds, then stops until manual
+recovery, token refresh or another foreground transition. Each network/native
+token operation has a timeout. No permanent background retry loop or extra
+permission prompt is used.
 
 `expo-secure-store` holds the owner UID, permission-attempt flag and a bounded
 24-entry SHA-256 deduplication cache. Tokens, notification bodies and reasons are
@@ -134,6 +141,16 @@ Firestore transactions, event handlers, and recovery with mocked FCM.
 5. Record the app build, timestamps, and corresponding sanitized worker
    results with the device evidence. FCM acceptance and device receipt are
    distinct checks.
+
+### UAT prerequisite & evidence checklist (FIX-12 / FIX-13 / S3-UAT-05 / S3-UAT-06)
+
+> **Prerequisite**: Before running device UAT on `ppk-hadirin`, ensure the three Cloud Functions (`queueNotificationIntent`, `deliverNotificationEvent`, `recoverNotifications`) are deployed per [Notification delivery on Firebase Blaze](notification-backend.md#deploy-and-cut-over) and `notificationConfig/runtime.deliveryBackend` is set to `'firebase'`.
+
+| Check ID | Scenario | App State / Condition | Expected | Status / Evidence |
+|---|---|---|---|---|
+| FIX-12 / S3-UAT-05 | `SESI_DIBUKA`, `JADWAL_BERUBAH`, `IZIN_DISETUJUI`, `IZIN_DITOLAK` | Foreground, Background, Terminated | Delivered to exact recipient; tap opens `/sesi/[id]` or `/izin/[id]`; domain event succeeds even if delivery disabled | Pending Firebase setup + dev APK run |
+| FIX-13 / S3-UAT-06 | Account switch A→B, explicit logout, Remember Me OFF cold start | Two accounts on 1 device | No cross-account push; old tap blocked; token rotated & deleted | Pending Firebase setup + dev APK run |
+| FIX-13 / S3-UAT-06 | OS notification permission revoked + re-enabled | Online & Offline | Status shows `Belum aktif` with clear copy; no crash/prompt spam; recovers via Settings | Pending Firebase setup + dev APK run |
 
 References include [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/),
 [Expo Android builds](https://docs.expo.dev/build/setup/),
