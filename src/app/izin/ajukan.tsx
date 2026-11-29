@@ -4,12 +4,14 @@ import { Alert, ScrollView, StyleSheet } from 'react-native';
 
 import { FormIzin } from '@/components/praktikan/form-izin';
 import { Colors } from '@/constants/theme';
+import { useSesiDetail } from '@/hooks/use-sesi-detail';
 import { ajukanIzin } from '@/services/izin-service';
 
 export default function AjukanIzinScreen() {
   const router = useRouter();
   const { sesiId } = useLocalSearchParams<{ sesiId: string }>();
   const [loading, setLoading] = useState(false);
+  const { sesi } = useSesiDetail(sesiId ?? null);
 
   async function handleSubmit(alasan: string) {
     if (!sesiId || loading) return;
@@ -38,7 +40,7 @@ export default function AjukanIzinScreen() {
       showsVerticalScrollIndicator={false}
     >
       <FormIzin
-        namaSesi={sesiId ?? 'Sesi praktikum'}
+        namaSesi={sesi?.judul?.trim() || 'Sesi praktikum'}
         loading={loading}
         onSubmit={handleSubmit}
       />

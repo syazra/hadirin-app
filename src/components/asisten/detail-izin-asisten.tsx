@@ -82,14 +82,7 @@ export function DetailIzinAsisten({ izin }: Props) {
     <View style={styles.stack}>
       {/* Alasan Card */}
       <View style={styles.card}>
-        <View style={styles.headerRow}>
-          <Text style={styles.title}>Alasan Izin</Text>
-          <View style={styles.uidPill}>
-            <Text style={styles.uidText} numberOfLines={1}>
-              {izin.uid}
-            </Text>
-          </View>
-        </View>
+        <Text style={styles.title}>Alasan Izin</Text>
 
         <View style={styles.reasonQuote}>
           <Text style={styles.reasonText}>{izin.alasan}</Text>
@@ -191,28 +184,10 @@ const styles = StyleSheet.create({
     gap: 12,
     ...Shadows.card,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
   title: {
     fontFamily: Fonts.sansBold,
     fontSize: 15,
     color: Colors.light.text,
-  },
-  uidPill: {
-    backgroundColor: Colors.light.backgroundElement,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-    maxWidth: 140,
-  },
-  uidText: {
-    fontFamily: Fonts.mono,
-    fontSize: 11,
-    color: Colors.light.textSecondary,
   },
   reasonQuote: {
     borderLeftWidth: 3,

@@ -1,4 +1,3 @@
-import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -9,8 +8,8 @@ import {
 
 import { NotificationSettings } from '@/components/shared/notification-settings';
 import { BrandGradient } from '@/components/ui/brand-gradient';
-import { IconCheck, IconCopy, IconLogout } from '@/components/ui/icons';
-import { EnterView, PopBadge, PressableScale } from '@/components/ui/motion';
+import { IconLogout } from '@/components/ui/icons';
+import { EnterView, PressableScale } from '@/components/ui/motion';
 import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
 import { keluar } from '@/services/auth-service';
 import type { Pengguna } from '@/types';
@@ -20,33 +19,12 @@ interface ProfilCardProps {
 }
 
 export function ProfilCard({ pengguna }: ProfilCardProps) {
-  const [menyalin, setMenyalin] = useState(false);
-  const [tersalin, setTersalin] = useState(false);
   const [keluarMemuat, setKeluarMemuat] = useState(false);
   const [pesan, setPesan] = useState<string | null>(null);
 
   const namaLengkap = pengguna.nama.trim() || 'Pengguna Hadir.in';
   const inisial = namaLengkap.charAt(0).toUpperCase();
   const labelRole = pengguna.peran === 'ASISTEN' ? 'Asisten' : 'Praktikan';
-
-  async function salinKode() {
-    setMenyalin(true);
-    setPesan(null);
-    try {
-      const berhasil = await Clipboard.setStringAsync(pengguna.kodePeserta);
-      if (berhasil) {
-        setTersalin(true);
-        setPesan('Kode pengguna tersalin.');
-        setTimeout(() => setTersalin(false), 2000);
-      } else {
-        setPesan('Kode pengguna tidak dapat disalin.');
-      }
-    } catch {
-      setPesan('Kode pengguna tidak dapat disalin.');
-    } finally {
-      setMenyalin(false);
-    }
-  }
 
   async function handleKeluar() {
     setKeluarMemuat(true);
@@ -78,7 +56,7 @@ export function ProfilCard({ pengguna }: ProfilCardProps) {
         </BrandGradient>
       </EnterView>
 
-      {/* Info Card: NIM & Kode Pengguna */}
+      {/* Info Card: NIM */}
       <EnterView delay={70}>
         <View style={styles.infoCard}>
           <View style={styles.infoColumn}>
@@ -86,49 +64,6 @@ export function ProfilCard({ pengguna }: ProfilCardProps) {
             <Text selectable style={styles.monoValue}>
               {pengguna.nim}
             </Text>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.infoRow}>
-            <View style={styles.kodeColumn}>
-              <Text style={styles.infoLabel}>Kode Pengguna</Text>
-              <Text selectable style={styles.kodeValue}>
-                {pengguna.kodePeserta}
-              </Text>
-            </View>
-
-            <PressableScale
-              accessibilityLabel="Salin kode pengguna"
-              accessibilityRole="button"
-              disabled={menyalin}
-              onPress={salinKode}
-              scaleTo={0.94}
-              style={[
-                styles.copyButton,
-                tersalin && styles.copyButtonSuccess,
-                menyalin && styles.disabled,
-              ]}
-            >
-              <PopBadge
-                triggerKey={tersalin ? 'copied' : 'idle'}
-                style={styles.copyBadgeContent}
-              >
-                {tersalin ? (
-                  <IconCheck size={15} color={Colors.light.success} strokeWidth={2.3} />
-                ) : (
-                  <IconCopy size={15} color={Colors.light.primary} strokeWidth={2} />
-                )}
-                <Text
-                  style={[
-                    styles.copyButtonText,
-                    tersalin && styles.copyButtonTextSuccess,
-                  ]}
-                >
-                  {tersalin ? 'Tersalin' : 'Salin'}
-                </Text>
-              </PopBadge>
-            </PressableScale>
           </View>
 
           {!!pesan && (
@@ -238,12 +173,6 @@ const styles = StyleSheet.create({
     gap: 14,
     ...Shadows.card,
   },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
   infoColumn: {
     gap: 4,
   },
@@ -258,47 +187,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Colors.light.text,
     includeFontPadding: false,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.light.border,
-  },
-  kodeColumn: {
-    flex: 1,
-    gap: 4,
-  },
-  kodeValue: {
-    fontFamily: Fonts.mono,
-    fontSize: 16,
-    letterSpacing: 1,
-    color: Colors.light.text,
-    includeFontPadding: false,
-  },
-  copyButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.light.primarySoft,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: Radii.md,
-  },
-  copyBadgeContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  copyButtonSuccess: {
-    backgroundColor: Colors.light.successSoft,
-  },
-  copyButtonText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13,
-    color: Colors.light.primary,
-    includeFontPadding: false,
-  },
-  copyButtonTextSuccess: {
-    color: Colors.light.success,
   },
   message: {
     fontFamily: Fonts.sansMedium,
