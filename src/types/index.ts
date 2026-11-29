@@ -1,4 +1,5 @@
-export type Peran = 'PRAKTIKAN' | 'ASISTEN';
+export type Peran = 'PRAKTIKAN' | 'ASISTEN' | 'ASLAB';
+export * from './aslab';
 
 export type StatusSesi =
   | 'BELUM_DIBUKA'

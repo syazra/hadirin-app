@@ -28,7 +28,7 @@ let testEnv: RulesTestEnvironment;
 const profil = (
   nama: string,
   nim: string,
-  peran: 'ASISTEN' | 'PRAKTIKAN',
+  peran: 'ASLAB' | 'ASISTEN' | 'PRAKTIKAN',
   kodePeserta: string,
 ) => ({
   nama,
@@ -68,6 +68,10 @@ beforeEach(async () => {
     const db = context.firestore();
 
     await setDoc(
+      doc(db, 'pengguna', 'aslab-01'),
+      profil('Aslab Satu', '240601000000', 'ASLAB', 'ASLB0001'),
+    );
+    await setDoc(
       doc(db, 'pengguna', 'asisten-01'),
       profil('Asisten Satu', '240601000001', 'ASISTEN', 'ASST0001'),
     );
@@ -103,18 +107,21 @@ test('LAB-01: pengguna belum login ditolak membaca maupun menulis laboratorium',
   await assertFails(deleteDoc(doc(db, 'laboratorium', ID_LAB)));
 });
 
-test('LAB-02: praktikan dan asisten yang sudah login dapat membaca (get & list) laboratorium', async () => {
+test('LAB-02: praktikan, asisten, dan aslab yang sudah login dapat membaca (get & list) laboratorium', async () => {
   const dbPraktikan = dbSebagai('praktikan-01');
   const dbAsisten = dbSebagai('asisten-01');
+  const dbAslab = dbSebagai('aslab-01');
 
   await assertSucceeds(getDoc(doc(dbPraktikan, 'laboratorium', ID_LAB)));
   await assertSucceeds(getDocs(collection(dbPraktikan, 'laboratorium')));
   await assertSucceeds(getDoc(doc(dbAsisten, 'laboratorium', ID_LAB)));
   await assertSucceeds(getDocs(collection(dbAsisten, 'laboratorium')));
+  await assertSucceeds(getDoc(doc(dbAslab, 'laboratorium', ID_LAB)));
+  await assertSucceeds(getDocs(collection(dbAslab, 'laboratorium')));
 });
 
-test('LAB-03: asisten dapat membuat dan memperbarui laboratorium dengan schema valid', async () => {
-  const db = dbSebagai('asisten-01');
+test('LAB-03: aslab dapat membuat dan memperbarui laboratorium dengan schema valid', async () => {
+  const db = dbSebagai('aslab-01');
 
   await assertSucceeds(
     addDoc(
@@ -139,7 +146,7 @@ test('LAB-03: asisten dapat membuat dan memperbarui laboratorium dengan schema v
   );
 });
 
-test('LAB-04: asisten dapat memperbarui dokumen laboratorium lama yang memiliki field warisan seeder', async () => {
+test('LAB-04: aslab dapat memperbarui dokumen laboratorium lama yang memiliki field warisan seeder', async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), 'laboratorium', 'lab-legacy'), {
       idLab: 'lab-legacy',
@@ -153,7 +160,7 @@ test('LAB-04: asisten dapat memperbarui dokumen laboratorium lama yang memiliki 
     });
   });
 
-  const db = dbSebagai('asisten-01');
+  const db = dbSebagai('aslab-01');
 
   await assertSucceeds(
     updateDoc(doc(db, 'laboratorium', 'lab-legacy'), {
@@ -168,21 +175,24 @@ test('LAB-04: asisten dapat memperbarui dokumen laboratorium lama yang memiliki 
   );
 });
 
-test('LAB-05: praktikan ditolak melakukan create, update, maupun delete laboratorium', async () => {
-  const db = dbSebagai('praktikan-01');
+test('LAB-05: asisten dan praktikan ditolak melakukan create, update, maupun delete laboratorium', async () => {
+  for (const uid of ['asisten-01', 'praktikan-01']) {
+    const db = dbSebagai(uid);
 
-  await assertFails(addDoc(collection(db, 'laboratorium'), labValid({ kodeLab: 'LAB-P' })));
-  await assertFails(updateDoc(doc(db, 'laboratorium', ID_LAB), { radiusPresensi: 100 }));
-  await assertFails(deleteDoc(doc(db, 'laboratorium', ID_LAB)));
+    await assertFails(addDoc(collection(db, 'laboratorium'), labValid({ kodeLab: 'LAB-P' })));
+    await assertFails(updateDoc(doc(db, 'laboratorium', ID_LAB), { radiusPresensi: 100 }));
+    await assertFails(deleteDoc(doc(db, 'laboratorium', ID_LAB)));
+  }
 });
 
-test('LAB-06: asisten dapat menghapus laboratorium sedangkan praktikan ditolak', async () => {
+test('LAB-06: aslab dapat menghapus laboratorium sedangkan asisten dan praktikan ditolak', async () => {
   await assertFails(deleteDoc(doc(dbSebagai('praktikan-01'), 'laboratorium', ID_LAB)));
-  await assertSucceeds(deleteDoc(doc(dbSebagai('asisten-01'), 'laboratorium', ID_LAB)));
+  await assertFails(deleteDoc(doc(dbSebagai('asisten-01'), 'laboratorium', ID_LAB)));
+  await assertSucceeds(deleteDoc(doc(dbSebagai('aslab-01'), 'laboratorium', ID_LAB)));
 });
 
 test('LAB-07: validasi schema menolak koordinat/radius/teks/aktif tidak valid serta field tambahan', async () => {
-  const db = dbSebagai('asisten-01');
+  const db = dbSebagai('aslab-01');
 
   // Latitude & longitude di luar rentang
   await assertFails(addDoc(collection(db, 'laboratorium'), labValid({ latitude: -91 })));

@@ -39,7 +39,7 @@ function siapkanLayanan(overrides = {}) {
     kelas: overrides.kelasDocs ?? [],
     sesi: overrides.sesiDocs ?? [],
     pengguna: overrides.penggunaDocs ?? [
-      { id: 'asisten-01', data: { peran: 'ASISTEN' } },
+      { id: 'aslab-01', data: { peran: 'ASLAB' } },
     ],
   };
 
@@ -95,7 +95,7 @@ function siapkanLayanan(overrides = {}) {
       isFirebaseAvailable: overrides.isFirebaseAvailable ?? true,
       getFirebaseServices: () => ({
         db: {},
-        auth: { currentUser: overrides.currentUser ?? { uid: 'asisten-01' } },
+        auth: { currentUser: overrides.currentUser ?? { uid: 'aslab-01' } },
       }),
     },
   });
@@ -164,13 +164,11 @@ test('menolak kodeLab duplikat saat tambah maupun ubah ke kode laboratorium lain
   assert.equal(hasilTambah.alasan, 'INPUT_TIDAK_VALID');
   assert.equal(addCalls.length, 0);
 
-  // Ubah lab lain menjadi LAB-B ditolak
   const hasilUbahKonflik = await exports.ubahLaboratorium('lab-lain', inputValid());
   assert.equal(hasilUbahKonflik.ok, false);
   assert.equal(hasilUbahKonflik.alasan, 'INPUT_TIDAK_VALID');
   assert.equal(updateCalls.length, 0);
 
-  // Ubah lab-existing dengan kodenya sendiri tetap diizinkan
   const hasilUbahSendiri = await exports.ubahLaboratorium('lab-existing', inputValid());
   assert.equal(hasilUbahSendiri.ok, true);
   assert.equal(updateCalls.length, 1);
@@ -203,36 +201,36 @@ test('validasi klien menolak teks kosong/terlalu panjang, koordinat/radius di lu
   assert.equal(addCalls.length, 0);
 });
 
-test('hapusLaboratorium melindungi relasi kelas/sesi aktif dan mengizinkan hapus jika hanya relasi arsip/ditutup', async () => {
-  // Masih ada kelas aktif -> ditolak
-  const denganKelasAktif = siapkanLayanan({
+test('hapusLaboratorium melindungi seluruh relasi kelas/sesi dan mengizinkan hapus jika benar-benar kosong', async () => {
+  // Masih ada kelas terhubung -> ditolak
+  const denganKelas = siapkanLayanan({
     kelasDocs: [{ id: 'kls-1', data: { labId: 'lab-b', diarsipkan: false } }],
   });
-  const gagalKelas = await denganKelasAktif.exports.hapusLaboratorium('lab-b');
+  const gagalKelas = await denganKelas.exports.hapusLaboratorium('lab-b');
   assert.equal(gagalKelas.ok, false);
   assert.equal(gagalKelas.alasan, 'INPUT_TIDAK_VALID');
-  assert.equal(denganKelasAktif.deleteCalls.length, 0);
+  assert.equal(denganKelas.deleteCalls.length, 0);
 
-  // Masih ada sesi dibuka/belum dibuka -> ditolak
-  const denganSesiAktif = siapkanLayanan({
-    sesiDocs: [{ id: 'sesi-1', data: { labId: 'lab-b', diarsipkan: false, statusSesi: 'BELUM_DIBUKA' } }],
+  // Masih ada riwayat sesi -> ditolak agar riwayat dashboard tidak yatim
+  const denganSesi = siapkanLayanan({
+    sesiDocs: [{ id: 'sesi-1', data: { labId: 'lab-b', diarsipkan: false, statusSesi: 'DITUTUP' } }],
   });
-  const gagalSesi = await denganSesiAktif.exports.hapusLaboratorium('lab-b');
+  const gagalSesi = await denganSesi.exports.hapusLaboratorium('lab-b');
   assert.equal(gagalSesi.ok, false);
   assert.equal(gagalSesi.alasan, 'INPUT_TIDAK_VALID');
-  assert.equal(denganSesiAktif.deleteCalls.length, 0);
+  assert.equal(denganSesi.deleteCalls.length, 0);
 
-  // Hanya kelas arsip & sesi DITUTUP -> berhasil dihapus
+  // Tidak ada relasi kelas maupun sesi -> berhasil dihapus
   const amanDihapus = siapkanLayanan({
-    kelasDocs: [{ id: 'kls-arsip', data: { labId: 'lab-b', diarsipkan: true } }],
-    sesiDocs: [{ id: 'sesi-lama', data: { labId: 'lab-b', diarsipkan: false, statusSesi: 'DITUTUP' } }],
+    kelasDocs: [],
+    sesiDocs: [],
   });
   const suksesHapus = await amanDihapus.exports.hapusLaboratorium('lab-b');
   assert.equal(suksesHapus.ok, true);
   assert.deepEqual(amanDihapus.deleteCalls[0].docRef, { __doc: 'laboratorium/lab-b' });
 });
 
-test('hapusLaboratorium menolak akun praktikan dan menghitung kelas aktif lintas-asisten', async () => {
+test('hapusLaboratorium menolak akun non-aslab dan menghitung kelas lintas-asisten', async () => {
   const akunPraktikan = siapkanLayanan({
     penggunaDocs: [
       { id: 'praktikan-01', data: { peran: 'PRAKTIKAN' } },

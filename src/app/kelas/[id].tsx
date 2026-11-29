@@ -17,14 +17,14 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  KelasFormSheet,
-  type NilaiFormKelas,
-} from '@/components/asisten/kelas-form-sheet';
-import {
   SesiFormSheet,
   type NilaiFormSesi,
 } from '@/components/asisten/sesi-form-sheet';
 import { TambahPesertaSheet } from '@/components/asisten/tambah-peserta-sheet';
+import {
+  KelasFormSheet,
+  type NilaiFormKelas,
+} from '@/components/aslab/kelas-form-sheet';
 import { BrandGradient } from '@/components/ui/brand-gradient';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -37,6 +37,7 @@ import {
   IconEdit,
   IconMapPin,
   IconPlus,
+  IconTrash,
 } from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
 import { EnterView, PressableScale } from '@/components/ui/motion';
@@ -46,9 +47,15 @@ import { getWarmPastelTone } from '@/constants/pastel';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { useKelasAsisten } from '@/hooks/use-kelas-asisten';
+import { useKelasAslab } from '@/hooks/use-kelas-aslab';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
 import { usePesertaKelas } from '@/hooks/use-peserta-kelas';
-import { arsipkanKelas, ubahKelas } from '@/services/kelas-service';
+import {
+  arsipkanKelas,
+  arsipkanKelasAslab,
+  hapusKelasAslab,
+  ubahKelasAslab,
+} from '@/services/kelas-service';
 import {
   nonaktifkanPeserta,
   tambahPesertaByKode,
@@ -329,15 +336,28 @@ export default function DetailKelasScreen() {
   const kelasId = typeof id === 'string' ? id : '';
 
   const { pengguna } = useAuth();
-  const {
-    kelas,
-    loading: loadingKelas,
-    error: errorKelas,
-    cobaLagi: cobaLagiKelas,
-  } = useKelasAsisten(pengguna?.uid ?? null, {
+  const adalahAslab = pengguna?.peran === 'ASLAB';
+
+  const stateAslab = useKelasAslab({
     sertakanArsip: true,
     hitungPeserta: false,
   });
+  const stateAsisten = useKelasAsisten(
+    adalahAslab ? null : (pengguna?.uid ?? null),
+    {
+      sertakanArsip: true,
+      hitungPeserta: false,
+    },
+  );
+
+  const kelas = adalahAslab ? stateAslab.kelas : stateAsisten.kelas;
+  const loadingKelas = adalahAslab
+    ? stateAslab.loading
+    : stateAsisten.loading;
+  const errorKelas = adalahAslab ? stateAslab.error : stateAsisten.error;
+  const cobaLagiKelas = adalahAslab
+    ? stateAslab.cobaLagi
+    : stateAsisten.cobaLagi;
 
   const { daftarLaboratorium } = useLaboratorium();
   const labAktif = daftarLaboratorium.filter((lab) => lab.aktif);
@@ -429,6 +449,9 @@ export default function DetailKelasScreen() {
   const [arsipTerbuka, setArsipTerbuka] = useState(false);
   const [loadingArsip, setLoadingArsip] = useState(false);
 
+  const [hapusTerbuka, setHapusTerbuka] = useState(false);
+  const [loadingHapus, setLoadingHapus] = useState(false);
+
   const [tambahPesertaTerbuka, setTambahPesertaTerbuka] = useState(false);
   const [loadingTambahPeserta, setLoadingTambahPeserta] = useState(false);
   const [errorTambahPeserta, setErrorTambahPeserta] = useState<string | null>(
@@ -449,12 +472,13 @@ export default function DetailKelasScreen() {
   const [loadingArsipSesi, setLoadingArsipSesi] = useState(false);
 
   const handleUbahKelas = async (nilai: NilaiFormKelas) => {
-    if (!kelasAktif || kelasAktif.diarsipkan) return;
+    if (!adalahAslab || !kelasAktif || kelasAktif.diarsipkan) return;
     setLoadingEdit(true);
     setErrorEdit(null);
 
-    const hasil = await ubahKelas(kelasAktif.idKelas, {
+    const hasil = await ubahKelasAslab(kelasAktif.idKelas, {
       namaPraktikum: nilai.namaPraktikum,
+      asistenUid: nilai.asistenUid,
       labId: nilai.labId,
       gracePeriodMenit: nilai.gracePeriodMenit,
       nominalDenda: nilai.nominalDenda,
@@ -473,7 +497,9 @@ export default function DetailKelasScreen() {
     if (!kelasAktif || kelasAktif.diarsipkan || loadingArsip) return;
     setLoadingArsip(true);
 
-    const hasil = await arsipkanKelas(kelasAktif.idKelas);
+    const hasil = adalahAslab
+      ? await arsipkanKelasAslab(kelasAktif.idKelas)
+      : await arsipkanKelas(kelasAktif.idKelas);
     setLoadingArsip(false);
 
     if (!hasil.ok) {
@@ -482,6 +508,24 @@ export default function DetailKelasScreen() {
     }
 
     setArsipTerbuka(false);
+  };
+
+  const handleHapusKelas = async () => {
+    if (!adalahAslab || !kelasAktif || loadingHapus) return;
+    const namaKelas = kelasAktif.namaPraktikum;
+    setLoadingHapus(true);
+
+    const hasil = await hapusKelasAslab(kelasAktif.idKelas);
+    setLoadingHapus(false);
+    setHapusTerbuka(false);
+
+    if (!hasil.ok) {
+      Alert.alert('Tidak dapat menghapus kelas', hasil.pesan);
+      return;
+    }
+
+    Alert.alert('Berhasil', `Kelas "${namaKelas}" telah dihapus.`);
+    router.back();
   };
 
   const handleTambahPeserta = async (kodePeserta: string) => {
@@ -700,21 +744,23 @@ export default function DetailKelasScreen() {
 
                 {!kelasAktif.diarsipkan ? (
                   <>
-                    <Pressable
-                      onPress={() => {
-                        setErrorEdit(null);
-                        setEditTerbuka(true);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel="Ubah kelas"
-                      style={({ pressed }) => [
-                        styles.heroTombol,
-                        pressed && styles.ditekan,
-                      ]}
-                    >
-                      <IconEdit size={13} color="#FFFFFF" strokeWidth={2.1} />
-                      <Text style={styles.heroTombolTeks}>Ubah</Text>
-                    </Pressable>
+                    {adalahAslab ? (
+                      <Pressable
+                        onPress={() => {
+                          setErrorEdit(null);
+                          setEditTerbuka(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Ubah kelas"
+                        style={({ pressed }) => [
+                          styles.heroTombol,
+                          pressed && styles.ditekan,
+                        ]}
+                      >
+                        <IconEdit size={13} color="#FFFFFF" strokeWidth={2.1} />
+                        <Text style={styles.heroTombolTeks}>Ubah</Text>
+                      </Pressable>
+                    ) : null}
 
                     <Pressable
                       onPress={() => setArsipTerbuka(true)}
@@ -730,6 +776,22 @@ export default function DetailKelasScreen() {
                       <Text style={styles.heroTombolBahayaTeks}>Arsipkan</Text>
                     </Pressable>
                   </>
+                ) : null}
+
+                {adalahAslab ? (
+                  <Pressable
+                    onPress={() => setHapusTerbuka(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Hapus kelas"
+                    style={({ pressed }) => [
+                      styles.heroTombol,
+                      styles.heroTombolBahaya,
+                      pressed && styles.ditekan,
+                    ]}
+                  >
+                    <IconTrash size={13} color="#FFE4EC" strokeWidth={2.1} />
+                    <Text style={styles.heroTombolBahayaTeks}>Hapus</Text>
+                  </Pressable>
                 ) : null}
               </View>
             </BrandGradient>
@@ -1082,18 +1144,21 @@ export default function DetailKelasScreen() {
         </ScrollView>
       </View>
 
-      <KelasFormSheet
-        visible={editTerbuka}
-        mode="ubah"
-        kelasAwal={kelasAktif}
-        daftarLab={labAktif}
-        loading={loadingEdit}
-        errorPesan={errorEdit}
-        onSubmit={handleUbahKelas}
-        onTutup={() => {
-          if (!loadingEdit) setEditTerbuka(false);
-        }}
-      />
+      {adalahAslab ? (
+        <KelasFormSheet
+          visible={editTerbuka}
+          mode="ubah"
+          kelasAwal={kelasAktif}
+          daftarLab={labAktif}
+          daftarAsisten={stateAslab.daftarAsisten}
+          loading={loadingEdit}
+          errorPesan={errorEdit}
+          onSubmit={handleUbahKelas}
+          onTutup={() => {
+            if (!loadingEdit) setEditTerbuka(false);
+          }}
+        />
+      ) : null}
 
       <SesiFormSheet
         visible={formSesiTerbuka}
@@ -1141,6 +1206,22 @@ export default function DetailKelasScreen() {
           if (!loadingArsip) setArsipTerbuka(false);
         }}
       />
+
+      {adalahAslab ? (
+        <ConfirmSheet
+          visible={hapusTerbuka}
+          judul="Hapus kelas permanen?"
+          pesan={`Kelas "${kelasAktif.namaPraktikum}" akan dihapus permanen jika belum memiliki sesi, praktikan, maupun riwayat presensi/izin.`}
+          labelKonfirmasi="Hapus"
+          labelLoading="Menghapus…"
+          loading={loadingHapus}
+          destructive
+          onKonfirmasi={handleHapusKelas}
+          onBatal={() => {
+            if (!loadingHapus) setHapusTerbuka(false);
+          }}
+        />
+      ) : null}
 
       <TambahPesertaSheet
         visible={tambahPesertaTerbuka}

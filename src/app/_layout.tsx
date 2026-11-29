@@ -74,12 +74,31 @@ function AppNavigator() {
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       </Stack.Protected>
 
+      {/* Halaman Aslab */}
+      <Stack.Protected
+        guard={!loading && pengguna?.peran === 'ASLAB' && !profilBelumLengkap}
+        redirectTo="/"
+      >
+        <Stack.Screen name="(aslab)" options={{ headerShown: false }} />
+      </Stack.Protected>
+
       {/* Halaman Asisten */}
       <Stack.Protected
         guard={!loading && pengguna?.peran === 'ASISTEN' && !profilBelumLengkap}
         redirectTo="/"
       >
         <Stack.Screen name="(asisten)" options={{ headerShown: false }} />
+      </Stack.Protected>
+
+      {/* Detail kelas untuk Aslab & Asisten */}
+      <Stack.Protected
+        guard={
+          !loading &&
+          (pengguna?.peran === 'ASLAB' || pengguna?.peran === 'ASISTEN') &&
+          !profilBelumLengkap
+        }
+        redirectTo="/"
+      >
         <Stack.Screen name="kelas/[id]" options={{ title: 'Detail kelas' }} />
       </Stack.Protected>
 

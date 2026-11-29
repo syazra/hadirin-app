@@ -3,6 +3,7 @@ import * as admin from 'firebase-admin';
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { DATA_SEED_ASLAB } from './data/aslab';
 import { DATA_IZIN } from './data/izin';
 import { DATA_KEANGGOTAAN } from './data/keanggotaan';
 import { DATA_KELAS } from './data/kelas';
@@ -108,6 +109,7 @@ async function bersihkanDataSeederLama(
     const email = typeof data?.email === 'string' ? data.email : '';
     const isDummySeeder =
       email.endsWith('@hadirin.test') ||
+      docSnap.id.startsWith('aslab-') ||
       docSnap.id.startsWith('asisten-') ||
       docSnap.id.startsWith('praktikan-') ||
       docSnap.id.startsWith('seed-');
@@ -139,7 +141,8 @@ async function bersihkanDataSeederLama(
     const uid = docSnap.data()?.uid;
     if (
       typeof uid === 'string' &&
-      (uid.startsWith('asisten-') ||
+      (uid.startsWith('aslab-') ||
+        uid.startsWith('asisten-') ||
         uid.startsWith('praktikan-') ||
         uid.startsWith('seed-'))
     ) {
@@ -178,8 +181,10 @@ async function main() {
     izin: { created: 0, updated: 0 },
   };
 
-  // 1. Seed Firebase Auth + Koleksi pengguna + Proyeksi kodePeserta
-  for (const user of DATA_PENGGUNA) {
+  // 1. Seed Firebase Auth + Koleksi pengguna + Proyeksi kodePeserta (termasuk ASLAB)
+  const semuaPengguna = [...DATA_PENGGUNA, ...DATA_SEED_ASLAB];
+
+  for (const user of semuaPengguna) {
     try {
       await auth.getUser(user.uid);
       await auth.updateUser(user.uid, {
@@ -263,6 +268,7 @@ async function main() {
         idKelas: kls.idKelas,
         namaPraktikum: kls.namaPraktikum,
         asistenUid: kls.asistenUid,
+        labId: kls.labId,
         gracePeriodMenit: klsKonfig.gracePeriodMenit ?? 0,
         nominalDenda: klsKonfig.nominalDenda ?? 0,
         diarsipkan: kls.diarsipkan,
@@ -299,8 +305,7 @@ async function main() {
         idSesi: sesi.idSesi,
         kelasId: sesi.kelasId,
         judul: sesi.judul,
-        labEnum: sesi.labEnum,
-        labId: sesi.idLab,
+        labId: sesi.labId,
         lokasi: sesi.lokasi,
         waktuMulai: toTimestamp(sesi.waktuMulai),
         waktuSelesai: toTimestamp(sesi.waktuSelesai),

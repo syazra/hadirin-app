@@ -1,4 +1,4 @@
-import { ComponentRef, useRef, useState } from 'react';
+import { ComponentRef, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -9,16 +9,20 @@ import {
 } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import {
+  DropdownSelect,
+  type DropdownOption,
+} from '@/components/ui/dropdown-select';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
-import type { Kelas, Laboratorium } from '@/types';
+import type { Kelas, Laboratorium, Pengguna } from '@/types';
 
 const MAKS_NAMA = 80;
 const GRACE_PERIOD_MAKS_MENIT = 120;
 const NOMINAL_DENDA_MAKS_RUPIAH = 1_000_000;
-const BATAS_AWAL_LAB = 4;
 
 export type NilaiFormKelas = {
   namaPraktikum: string;
+  asistenUid: string;
   labId: string;
   gracePeriodMenit: number;
   nominalDenda: number;
@@ -29,6 +33,7 @@ type KelasFormSheetProps = {
   mode?: 'tambah' | 'ubah';
   kelasAwal?: Kelas | null;
   daftarLab?: Laboratorium[];
+  daftarAsisten?: Pengguna[];
   loading?: boolean;
   errorPesan?: string | null;
   onSubmit: (nilai: NilaiFormKelas) => void;
@@ -60,6 +65,7 @@ export function KelasFormSheet({
   mode = 'tambah',
   kelasAwal = null,
   daftarLab = [],
+  daftarAsisten = [],
   loading = false,
   errorPesan = null,
   onSubmit,
@@ -74,8 +80,10 @@ export function KelasFormSheet({
   const [nama, setNama] = useState(awalTerpecah.nama);
   const [kelasHuruf, setKelasHuruf] = useState(awalTerpecah.kelasHuruf);
   const [tahunTeks, setTahunTeks] = useState(awalTerpecah.tahun);
+  const [asistenUid, setAsistenUid] = useState<string>(
+    kelasAwal?.asistenUid ?? '',
+  );
   const [labId, setLabId] = useState<string>(kelasAwal?.labId ?? '');
-  const [tampilkanSemuaLab, setTampilkanSemuaLab] = useState(false);
   const [graceTeks, setGraceTeks] = useState(
     String(kelasAwal?.gracePeriodMenit ?? 15),
   );
@@ -105,14 +113,36 @@ export function KelasFormSheet({
       setNama(parsed.nama);
       setKelasHuruf(parsed.kelasHuruf);
       setTahunTeks(parsed.tahun);
+      setAsistenUid(kelasAwal?.asistenUid ?? '');
       setLabId(kelasAwal?.labId ?? '');
-      setTampilkanSemuaLab(false);
       setGraceTeks(String(kelasAwal?.gracePeriodMenit ?? 15));
       setDendaTeks(String(kelasAwal?.nominalDenda ?? 0));
       setErrorLokal(null);
       setFieldFokus(null);
     }
   }
+
+  const opsiAsisten: DropdownOption[] = useMemo(
+    () =>
+      daftarAsisten.map((asisten) => ({
+        value: asisten.uid,
+        label: asisten.nama,
+        subtitle: asisten.nim ? `NIM ${asisten.nim}` : asisten.email,
+      })),
+    [daftarAsisten],
+  );
+
+  const opsiLab: DropdownOption[] = useMemo(
+    () =>
+      daftarLab
+        .filter((lab) => lab.aktif)
+        .map((lab) => ({
+          value: lab.idLab,
+          label: lab.nama,
+          subtitle: lab.lokasiGedung,
+        })),
+    [daftarLab],
+  );
 
   const namaBersih = nama.trim();
   const kelasBersih = kelasHuruf.trim().toUpperCase();
@@ -126,6 +156,7 @@ export function KelasFormSheet({
     mode === 'ubah' &&
     kelasAwal !== null &&
     namaGabungan === kelasAwal.namaPraktikum.trim() &&
+    asistenUid === (kelasAwal.asistenUid ?? '') &&
     labId === (kelasAwal.labId ?? '') &&
     Number.isInteger(graceAngka) &&
     graceAngka === kelasAwal.gracePeriodMenit &&
@@ -134,17 +165,6 @@ export function KelasFormSheet({
 
   const tombolNonaktif = loading || tidakBerubah;
   const pesanError = errorLokal ?? errorPesan;
-
-  const adaLabLebih = daftarLab.length > BATAS_AWAL_LAB;
-  const labTerpilihDiluarBatas =
-    !tampilkanSemuaLab &&
-    adaLabLebih &&
-    daftarLab.slice(BATAS_AWAL_LAB).some((item) => item.idLab === labId);
-
-  const labDitampilkan =
-    tampilkanSemuaLab || !adaLabLebih || labTerpilihDiluarBatas
-      ? daftarLab
-      : daftarLab.slice(0, BATAS_AWAL_LAB);
 
   const kirim = () => {
     if (loading) return;
@@ -164,8 +184,14 @@ export function KelasFormSheet({
       return;
     }
 
-    if (!labId) {
-      setErrorLokal('Laboratorium wajib dipilih.');
+    if (!asistenUid) {
+      setErrorLokal('Asisten praktikum wajib dipilih.');
+      return;
+    }
+
+    const labTerpilih = daftarLab.find((lab) => lab.idLab === labId && lab.aktif);
+    if (!labTerpilih) {
+      setErrorLokal('Laboratorium aktif wajib dipilih.');
       return;
     }
 
@@ -196,6 +222,7 @@ export function KelasFormSheet({
     setErrorLokal(null);
     onSubmit({
       namaPraktikum: namaGabungan,
+      asistenUid,
       labId,
       gracePeriodMenit: graceAngka,
       nominalDenda: dendaAngka,
@@ -219,6 +246,7 @@ export function KelasFormSheet({
       accessibilityLabelTutup="Tutup form kelas"
     >
       <ScrollView
+        nestedScrollEnabled
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
@@ -309,83 +337,35 @@ export function KelasFormSheet({
           </View>
         </View>
 
-        <View style={styles.headerLab}>
-          <Text style={styles.label}>Laboratorium (wajib)</Text>
-          {adaLabLebih ? (
-            <Pressable
-              onPress={() => setTampilkanSemuaLab((prev) => !prev)}
-              disabled={loading}
-              hitSlop={6}
-            >
-              <Text style={styles.linkToggleLab}>
-                {tampilkanSemuaLab || labTerpilihDiluarBatas
-                  ? 'Ringkas (4)'
-                  : `Semua (${daftarLab.length})`}
-              </Text>
-            </Pressable>
-          ) : null}
+        <View style={styles.dropdownWrap}>
+          <DropdownSelect
+            label="Asisten praktikum"
+            placeholder="Pilih asisten praktikum"
+            options={opsiAsisten}
+            selectedValue={asistenUid}
+            onSelect={(nilai) => {
+              setAsistenUid(nilai);
+              if (errorLokal) setErrorLokal(null);
+            }}
+            disabled={loading}
+            emptyText="Belum ada akun asisten praktikum terdaftar."
+          />
         </View>
 
-        {daftarLab.length === 0 ? (
-          <Text style={styles.kosongLab}>
-            Belum ada laboratorium aktif. Tambahkan laboratorium terlebih dahulu.
-          </Text>
-        ) : (
-          <View style={styles.labListVertikal}>
-            {labDitampilkan.map((lab) => {
-              const terpilih = labId === lab.idLab;
-              return (
-                <Pressable
-                  key={lab.idLab}
-                  onPress={() => {
-                    if (!loading) {
-                      setLabId(lab.idLab);
-                      if (errorLokal) setErrorLokal(null);
-                    }
-                  }}
-                  disabled={loading}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: terpilih, disabled: loading }}
-                  style={[
-                    styles.labOpsi,
-                    terpilih && styles.labOpsiAktif,
-                    loading && styles.disabled,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.radioOuter,
-                      terpilih && styles.radioOuterAktif,
-                    ]}
-                  >
-                    {terpilih ? <View style={styles.radioInner} /> : null}
-                  </View>
-
-                  <View style={styles.labInfo}>
-                    <Text
-                      style={[
-                        styles.labNama,
-                        terpilih && styles.labNamaAktif,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {lab.nama}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.labMeta,
-                        terpilih && styles.labMetaAktif,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {lab.lokasiGedung}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
+        <View style={styles.dropdownWrap}>
+          <DropdownSelect
+            label="Laboratorium"
+            placeholder="Pilih laboratorium"
+            options={opsiLab}
+            selectedValue={labId}
+            onSelect={(nilai) => {
+              setLabId(nilai);
+              if (errorLokal) setErrorLokal(null);
+            }}
+            disabled={loading}
+            emptyText="Belum ada laboratorium aktif."
+          />
+        </View>
 
         <View style={styles.barisGanda}>
           <View style={styles.kolom}>
@@ -519,89 +499,8 @@ const styles = StyleSheet.create({
   kolom: {
     flex: 1,
   },
-  previewTeks: {
-    marginTop: 8,
-    fontFamily: Fonts.sans,
-    fontSize: 12,
-    color: Colors.light.textSecondary,
-  },
-  previewBold: {
-    fontFamily: Fonts.sansSemiBold,
-    color: Colors.light.text,
-  },
-  headerLab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  dropdownWrap: {
     marginTop: 14,
-  },
-  linkToggleLab: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 12.5,
-    color: Colors.light.primary,
-    marginBottom: 6,
-  },
-  kosongLab: {
-    fontFamily: Fonts.sans,
-    fontSize: 12.5,
-    color: Colors.light.textSecondary,
-    paddingVertical: 8,
-  },
-  labListVertikal: {
-    gap: 8,
-  },
-  labOpsi: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: Radii.md,
-    borderWidth: 1.5,
-    borderColor: Colors.light.border,
-    backgroundColor: Colors.light.backgroundElement,
-  },
-  labOpsiAktif: {
-    borderColor: Colors.light.primary,
-    backgroundColor: Colors.light.primary,
-  },
-  radioOuter: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 2,
-    borderColor: Colors.light.textSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioOuterAktif: {
-    borderColor: '#FFFFFF',
-  },
-  radioInner: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#FFFFFF',
-  },
-  labInfo: {
-    flex: 1,
-    gap: 1,
-  },
-  labNama: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13.5,
-    color: Colors.light.text,
-  },
-  labNamaAktif: {
-    color: '#FFFFFF',
-  },
-  labMeta: {
-    fontFamily: Fonts.sans,
-    fontSize: 11.5,
-    color: Colors.light.textSecondary,
-  },
-  labMetaAktif: {
-    color: 'rgba(255, 255, 255, 0.85)',
   },
   bantuan: {
     marginTop: 4,

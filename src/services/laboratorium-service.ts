@@ -24,7 +24,7 @@ function gagal(error: unknown): Hasil<never> {
     const map: Record<string, { alasan: AlasanGagal; pesan: string }> = {
       'permission-denied': {
         alasan: 'TIDAK_BERWENANG',
-        pesan: 'Hanya asisten yang memiliki izin untuk mengelola data laboratorium.',
+        pesan: 'Hanya asisten laboratorium (Aslab) yang memiliki izin untuk mengelola data laboratorium.',
       },
       unauthenticated: {
         alasan: 'AUTENTIKASI_GAGAL',
@@ -127,7 +127,14 @@ export async function ambilLaboratorium(): Promise<Hasil<Laboratorium[]>> {
     const snapshot = await getDocs(query(collection(db, KOLEKSI), orderBy('kodeLab')));
     return {
       ok: true,
-      data: snapshot.docs.map((item) => ({ ...item.data(), idLab: item.id } as Laboratorium)),
+      data: snapshot.docs.map((item) => {
+        const raw = item.data();
+        return {
+          ...(raw as Omit<Laboratorium, 'idLab' | 'aktif'>),
+          idLab: item.id,
+          aktif: raw.aktif === true,
+        };
+      }),
     };
   } catch (error) {
     return gagal(error);
@@ -183,22 +190,20 @@ export async function ubahLaboratorium(idLab: string, data: InputLab): Promise<H
   }
 }
 
-export async function cekRelasiAktifLaboratorium(idLab: string): Promise<{
-  adaRelasiAktif: boolean;
-  jumlahKelasAktif: number;
-  jumlahSesiAktif: number;
+export async function cekRelasiLaboratorium(idLab: string): Promise<{
+  adaRelasi: boolean;
+  jumlahKelas: number;
+  jumlahSesi: number;
 }> {
   const { db } = getFirebaseServices();
 
   const kelasQuery = query(
     collection(db, 'kelas'),
-    where('diarsipkan', '==', false),
     where('labId', '==', idLab),
   );
 
   const sesiQuery = query(
     collection(db, 'sesi'),
-    where('diarsipkan', '==', false),
     where('labId', '==', idLab),
   );
 
@@ -207,15 +212,13 @@ export async function cekRelasiAktifLaboratorium(idLab: string): Promise<{
     getDocs(sesiQuery),
   ]);
 
-  const jumlahKelasAktif = kelasSnap.docs.length;
-  const jumlahSesiAktif = sesiSnap.docs.filter(
-    (d) => d.data()?.statusSesi !== 'DITUTUP',
-  ).length;
+  const jumlahKelas = kelasSnap.docs.length;
+  const jumlahSesi = sesiSnap.docs.length;
 
   return {
-    adaRelasiAktif: jumlahKelasAktif > 0 || jumlahSesiAktif > 0,
-    jumlahKelasAktif,
-    jumlahSesiAktif,
+    adaRelasi: jumlahKelas > 0 || jumlahSesi > 0,
+    jumlahKelas,
+    jumlahSesi,
   };
 }
 
@@ -237,31 +240,17 @@ export async function hapusLaboratorium(idLab: string): Promise<Hasil<void>> {
       };
     }
 
-    const relasi = await cekRelasiAktifLaboratorium(idLab);
-    if (relasi.adaRelasiAktif) {
+    const relasi = await cekRelasiLaboratorium(idLab);
+    if (relasi.adaRelasi) {
       return {
         ok: false,
         alasan: 'INPUT_TIDAK_VALID',
-        pesan: `Laboratorium tidak dapat dihapus karena masih digunakan oleh ${relasi.jumlahKelasAktif} kelas aktif dan ${relasi.jumlahSesiAktif} sesi aktif/terjadwal. Nonaktifkan laboratorium jika tidak ingin dipakai lagi.`,
+        pesan: `Laboratorium tidak dapat dihapus karena masih terhubung dengan ${relasi.jumlahKelas} kelas dan ${relasi.jumlahSesi} riwayat/jadwal sesi. Nonaktifkan laboratorium jika tidak ingin dipakai lagi.`,
       };
     }
     await deleteDoc(doc(db, KOLEKSI, idLab));
     return { ok: true, data: undefined };
   } catch (error) {
-    const rawKode =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code)
-        : 'unknown';
-    const detail = error instanceof Error ? error.message : String(error);
-    console.error('[hapusLaboratorium error]', rawKode, detail);
-
-    const mapped = gagal(error);
-    if (!mapped.ok) {
-      return {
-        ...mapped,
-        pesan: `${mapped.pesan} (${rawKode})`,
-      };
-    }
-    return mapped;
+    return gagal(error);
   }
 }

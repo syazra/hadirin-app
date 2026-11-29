@@ -4,24 +4,24 @@ import { resolve } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 
 import {
-    assertFails,
-    assertSucceeds,
-    initializeTestEnvironment,
-    type RulesTestEnvironment,
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 
 import {
-    collection,
-    deleteDoc,
-    doc,
-    getDoc,
-    getDocs,
-    query,
-    serverTimestamp,
-    setDoc,
-    updateDoc,
-    where,
-    writeBatch,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 
 const PROJECT_ID = 'demo-hadirin-kelas-sesi';
@@ -34,7 +34,7 @@ let testEnv: RulesTestEnvironment;
 const profil = (
   nama: string,
   nim: string,
-  peran: 'ASISTEN' | 'PRAKTIKAN',
+  peran: 'ASLAB' | 'ASISTEN' | 'PRAKTIKAN',
   kodePeserta: string,
 ) => ({
   nama,
@@ -64,6 +64,10 @@ beforeEach(async () => {
 
     // Profil pengguna uji
     await setDoc(
+      doc(db, 'pengguna', 'aslab-01'),
+      profil('Aslab Satu', '240601000000', 'ASLAB', 'ASLB0001'),
+    );
+    await setDoc(
       doc(db, 'pengguna', 'asisten-01'),
       profil('Asisten Satu', '240601000001', 'ASISTEN', 'ASST0001'),
     );
@@ -91,6 +95,8 @@ beforeEach(async () => {
     await setDoc(doc(db, 'kelas', ID_KELAS), {
       namaPraktikum: 'Praktikum PPK 2',
       asistenUid: 'asisten-01',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
       diarsipkan: false,
       dibuatPada: new Date(),
     });
@@ -152,13 +158,27 @@ async function siapkanSesiDenganQr(
 // B02 — KELAS DAN KEANGGOTAAN PESERTA
 // ==========================================
 
-test('B02-01: asisten dapat membuat kelas baru miliknya sendiri', async () => {
-  const db = dbSebagai('asisten-01');
+test('B02-01: aslab dapat membuat kelas baru dan asisten tidak dapat membuat kelas', async () => {
+  const dbAslab = dbSebagai('aslab-01');
+  const dbAsisten = dbSebagai('asisten-01');
 
   await assertSucceeds(
-    setDoc(doc(db, 'kelas', 'kelas-baru'), {
+    setDoc(doc(dbAslab, 'kelas', 'kelas-baru'), {
       namaPraktikum: 'Struktur Data',
       asistenUid: 'asisten-01',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+
+  await assertFails(
+    setDoc(doc(dbAsisten, 'kelas', 'kelas-ilegal-asisten'), {
+      namaPraktikum: 'Struktur Data',
+      asistenUid: 'asisten-01',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
       diarsipkan: false,
       dibuatPada: serverTimestamp(),
     }),
@@ -172,6 +192,8 @@ test('B02-02: praktikan tidak boleh membuat atau mengubah kelas', async () => {
     setDoc(doc(db, 'kelas', 'kelas-ilegal'), {
       namaPraktikum: 'Kelas Ilegal',
       asistenUid: 'praktikan-01',
+      gracePeriodMenit: 0,
+      nominalDenda: 0,
       diarsipkan: false,
       dibuatPada: serverTimestamp(),
     }),
@@ -245,13 +267,21 @@ test('B02-06: asisten dapat menonaktifkan dan mengaktifkan ulang peserta tanpa m
   );
 });
 
-test('B02-07: hard delete kelas dan keanggotaan ditolak', async () => {
-  const db = dbSebagai('asisten-01');
+test('B02-07: hanya aslab yang dapat menghapus kelas; asisten, praktikan, dan hapus keanggotaan ditolak', async () => {
+  const dbAslab = dbSebagai('aslab-01');
+  const dbAsisten = dbSebagai('asisten-01');
+  const dbPraktikan = dbSebagai('praktikan-01');
 
-  await assertFails(deleteDoc(doc(db, 'kelas', ID_KELAS)));
+  await assertFails(deleteDoc(doc(dbAsisten, 'kelas', ID_KELAS)));
+  await assertFails(deleteDoc(doc(dbPraktikan, 'kelas', ID_KELAS)));
   await assertFails(
-    deleteDoc(doc(db, 'keanggotaan', `${ID_KELAS}_praktikan-01`)),
+    deleteDoc(doc(dbAslab, 'keanggotaan', `${ID_KELAS}_praktikan-01`)),
   );
+  await assertFails(
+    deleteDoc(doc(dbAsisten, 'keanggotaan', `${ID_KELAS}_praktikan-01`)),
+  );
+
+  await assertSucceeds(deleteDoc(doc(dbAslab, 'kelas', ID_KELAS)));
 });
 
 test('B02-08: arsip kelas satu arah dan memblokir penambahan/perubahan peserta baru', async () => {

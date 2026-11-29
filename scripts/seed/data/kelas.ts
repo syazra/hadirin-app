@@ -2,6 +2,7 @@ export interface SeedKelas {
   idKelas: string;
   namaPraktikum: string;
   asistenUid: string;
+  labId: 'lab-b' | 'lab-c' | 'lab-d' | 'lab-ap';
   gracePeriodMenit: number;
   nominalDenda: number;
   diarsipkan: boolean;
@@ -13,6 +14,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-ppk-d1-26',
     namaPraktikum: 'Pengembangan Platform Khusus D1 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-b',
     gracePeriodMenit: 15,
     nominalDenda: 5000,
     diarsipkan: false,
@@ -21,6 +23,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-ppk-a2-26',
     namaPraktikum: 'Pengembangan Platform Khusus A2 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-c',
     gracePeriodMenit: 15,
     nominalDenda: 5000,
     diarsipkan: false,
@@ -29,6 +32,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-ppk-b2-26',
     namaPraktikum: 'Pengembangan Platform Khusus B2 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-c',
     gracePeriodMenit: 10,
     nominalDenda: 5000,
     diarsipkan: false,
@@ -37,6 +41,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-pbo-a1-26',
     namaPraktikum: 'Pemrograman Berorientasi Objek A1 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-d',
     gracePeriodMenit: 15,
     nominalDenda: 10000,
     diarsipkan: false,
@@ -45,6 +50,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-basdat-d2-26',
     namaPraktikum: 'Basis Data D2 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-d',
     gracePeriodMenit: 10,
     nominalDenda: 5000,
     diarsipkan: false,
@@ -53,6 +59,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-ml-c1-26',
     namaPraktikum: 'Machine Learning C1 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-ap',
     gracePeriodMenit: 15,
     nominalDenda: 5000,
     diarsipkan: false,
@@ -61,6 +68,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-so-a2-26',
     namaPraktikum: 'Sistem Operasi A2 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-ap',
     gracePeriodMenit: 15,
     nominalDenda: 5000,
     diarsipkan: false,
@@ -69,6 +77,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-rpl-b1-26',
     namaPraktikum: 'Rekayasa Perangkat Lunak B1 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-b',
     gracePeriodMenit: 20,
     nominalDenda: 0,
     diarsipkan: false,
@@ -77,6 +86,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-kcv-a1-26',
     namaPraktikum: 'Komputasi Cerdas & Visi A1 - 2026',
     asistenUid: 'asisten-01',
+    labId: 'lab-ap',
     gracePeriodMenit: 10,
     nominalDenda: 5000,
     diarsipkan: false,
@@ -85,6 +95,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-strukdat-c2-25',
     namaPraktikum: 'Struktur Data C2 - 2025',
     asistenUid: 'asisten-01',
+    labId: 'lab-c',
     gracePeriodMenit: 15,
     nominalDenda: 5000,
     diarsipkan: true,
@@ -95,6 +106,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-jarkom-c1-26',
     namaPraktikum: 'Jaringan Komputer C1 - 2026',
     asistenUid: 'asisten-02',
+    labId: 'lab-d',
     gracePeriodMenit: 15,
     nominalDenda: 5000,
     diarsipkan: false,
@@ -103,6 +115,7 @@ export const DATA_KELAS: SeedKelas[] = [
     idKelas: 'kelas-jarkom-d1-26',
     namaPraktikum: 'Jaringan Komputer D1 - 2026',
     asistenUid: 'asisten-02',
+    labId: 'lab-d',
     gracePeriodMenit: 15,
     nominalDenda: 5000,
     diarsipkan: false,

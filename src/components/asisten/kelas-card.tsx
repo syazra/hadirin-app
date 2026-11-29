@@ -6,6 +6,7 @@ import {
   IconClock,
   IconEdit,
   IconMapPin,
+  IconTrash,
   IconUsers,
 } from '@/components/ui/icons';
 import { getWarmPastelTone } from '@/constants/pastel';
@@ -18,8 +19,10 @@ type KelasCardProps = {
   onPress?: () => void;
   onEdit?: () => void;
   onArsip?: () => void;
+  onHapus?: () => void;
   subjudul?: string;
   labelLab?: string;
+  namaAsisten?: string;
   jumlahPeserta?: number;
   infoSesi?: string;
 };
@@ -55,14 +58,19 @@ export function KelasCard({
   onPress,
   onEdit,
   onArsip,
+  onHapus,
   subjudul,
   labelLab,
+  namaAsisten,
   jumlahPeserta,
   infoSesi,
 }: KelasCardProps) {
   const diarsipkan = kelas.diarsipkan;
   const inisial = buatInisialKelas(kelas.namaPraktikum);
   const tone = getWarmPastelTone(kelas.namaPraktikum);
+
+  const tampilkanFooter =
+    (!diarsipkan && Boolean(onEdit || onArsip)) || Boolean(onHapus);
 
   return (
     <Pressable
@@ -89,9 +97,9 @@ export function KelasCard({
           <Text style={styles.nama} numberOfLines={2}>
             {kelas.namaPraktikum}
           </Text>
-          {subjudul ? (
+          {subjudul || namaAsisten ? (
             <Text style={styles.subjudul} numberOfLines={1}>
-              {subjudul}
+              {subjudul ?? `Asisten: ${namaAsisten}`}
             </Text>
           ) : null}
         </View>
@@ -157,9 +165,9 @@ export function KelasCard({
         ) : null}
       </View>
 
-      {!diarsipkan && (onEdit || onArsip) ? (
+      {tampilkanFooter ? (
         <View style={styles.footer}>
-          {onEdit ? (
+          {!diarsipkan && onEdit ? (
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
@@ -179,7 +187,7 @@ export function KelasCard({
             </Pressable>
           ) : null}
 
-          {onArsip ? (
+          {!diarsipkan && onArsip ? (
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
@@ -190,12 +198,32 @@ export function KelasCard({
               accessibilityLabel={`Arsipkan kelas ${kelas.namaPraktikum}`}
               style={({ pressed }) => [
                 styles.tombolAksi,
-                styles.tombolArsip,
+                styles.tombolBahaya,
                 pressed && styles.ditekan,
               ]}
             >
               <IconArchive size={13.5} color={Colors.light.danger} />
-              <Text style={styles.tombolArsipTeks}>Arsipkan</Text>
+              <Text style={styles.tombolBahayaTeks}>Arsipkan</Text>
+            </Pressable>
+          ) : null}
+
+          {onHapus ? (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                onHapus();
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Hapus kelas ${kelas.namaPraktikum}`}
+              style={({ pressed }) => [
+                styles.tombolAksi,
+                styles.tombolBahaya,
+                pressed && styles.ditekan,
+              ]}
+            >
+              <IconTrash size={13.5} color={Colors.light.danger} />
+              <Text style={styles.tombolBahayaTeks}>Hapus</Text>
             </Pressable>
           ) : null}
         </View>
@@ -323,10 +351,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.light.text,
   },
-  tombolArsip: {
+  tombolBahaya: {
     backgroundColor: Colors.light.dangerSoft,
   },
-  tombolArsipTeks: {
+  tombolBahayaTeks: {
     fontFamily: Fonts.sansSemiBold,
     fontSize: 12,
     color: Colors.light.danger,
