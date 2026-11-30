@@ -683,9 +683,8 @@ service cloud.firestore {
     }
 
     match /kodePeserta/{kode} {
-      allow get: if isAsisten() || kodeMilikSendiri(kode);
-      allow list: if isAsisten()
-        && (!('peran' in resource.data) || resource.data.peran == 'PRAKTIKAN');
+      allow get: if kodeMilikSendiri(kode);
+      allow list: if false;
       allow create: if mappingBaruValid(kode);
       allow update, delete: if false;
     }
@@ -703,7 +702,9 @@ service cloud.firestore {
         ) || (
           isPraktikan() && exists(pathAnggota(kelasId, request.auth.uid))
         );
-      allow list: if isAslab() || isAsisten();
+      allow list: if isAslab() || (
+        isAsisten() && resource.data.asistenUid == request.auth.uid
+      );
       allow create: if kelasBaruValid();
       allow update: if kelasUpdateAslabValid() || kelasArsipAsistenValid();
       allow delete: if isAslab();
@@ -731,8 +732,7 @@ service cloud.firestore {
           && resource.data.kelasId is string
           && isPemilikKelas(resource.data.kelasId)
         );
-      allow create: if anggotaBaruValid(anggotaId);
-      allow update: if anggotaStatusUpdateValid(anggotaId);
+      allow create, update: if false;
       allow delete: if false;
     }
 
@@ -756,7 +756,7 @@ service cloud.firestore {
           && kelasAktif(resource.data.kelasId)
           && anggotaAktif(resource.data.kelasId, request.auth.uid)
         ) || (
-          signedIn()
+          isPraktikan()
           && resource.data.diarsipkan == false
           && resource.data.labId is string
           && resource.data.labId.size() > 0
@@ -947,6 +947,7 @@ service cloud.firestore {
         && get(pathSessionMembershipGuard(resource.data.kelasId)).data.activeSesiId == resource.data.sesiId
         && getAfter(pathSessionMembershipGuard(resource.data.kelasId)).data.activeSesiId == null;
       allow update: if false;
+    }
 
     match /tagihanDenda/{tagihanId} {
       allow read: if isAslab() || (isPraktikan() && resource.data.uid == request.auth.uid);

@@ -20,6 +20,8 @@ import {
 } from '@/components/ui/icons';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
+import { useKelasAsisten } from '@/hooks/use-kelas-asisten';
+import { useAuth } from '@/hooks/use-auth';
 import { useUserLocation } from '@/hooks/use-user-location';
 import type { Laboratorium } from '@/types';
 
@@ -48,7 +50,17 @@ function hitungJarakMeter(
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export default function MapsScreen({ role: _role }: Props) {
+export default function MapsScreen({ role }: Props) {
+  const { pengguna } = useAuth();
+  const {
+    kelas: kelasAsisten,
+    loading: loadingKelasAsisten,
+    error: errorKelasAsisten,
+    cobaLagi: muatUlangKelasAsisten,
+  } = useKelasAsisten(
+    role === 'Asisten' ? pengguna?.uid ?? null : null,
+    { hitungPeserta: false },
+  );
   const {
     daftarLaboratorium,
     loading,
@@ -247,6 +259,10 @@ export default function MapsScreen({ role: _role }: Props) {
       <LaboratoryInfoSheet
         laboratorium={labTerpilih}
         onClose={() => setLabTerpilih(null)}
+        kelasIds={role === 'Asisten' ? kelasAsisten.map((kelas) => kelas.idKelas) : undefined}
+        loadingKelas={role === 'Asisten' && loadingKelasAsisten}
+        errorKelas={role === 'Asisten' ? errorKelasAsisten : null}
+        onRetryKelas={muatUlangKelasAsisten}
       />
     </View>
   );
