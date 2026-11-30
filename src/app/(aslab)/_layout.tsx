@@ -113,8 +113,6 @@ export default function AslabLayout() {
           }}
         />
         <Tabs.Screen
-
-        <Tabs.Screen
           name="keuangan"
           options={{
             title: 'Keuangan',

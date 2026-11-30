@@ -55,9 +55,7 @@ async function bolehKelolaPeserta(
     kelasData: Record<string, unknown>,
 ): Promise<boolean> {
     const profil = await getDoc(doc(db, 'pengguna', uid));
-    const peran = profil.data()?.peran;
-    if (peran === 'ASLAB') return true;
-    if (peran !== 'ASISTEN') return false;
+    if (profil.data()?.peran !== 'ASISTEN') return false;
 
     const asistenUids = Array.isArray(kelasData.asistenUids)
         ? kelasData.asistenUids
@@ -289,7 +287,7 @@ export async function tambahPesertaByKode(
 
 /**
  * Mengubah status keanggotaan peserta ('AKTIF' | 'NONAKTIF').
- * Hanya diizinkan jika kelas belum diarsipkan dan dimiliki oleh asisten aktif atau ASLAB.
+ * Hanya diizinkan jika kelas belum diarsipkan dan dimiliki oleh asisten aktif.
  */
 export async function ubahStatusPeserta(
     idKeanggotaan: string,

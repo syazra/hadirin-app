@@ -485,13 +485,15 @@ service cloud.firestore {
     }
 
     function anggotaStatusUpdateValid(anggotaId) {
-      return (isAslab() || isPemilikKelas(resource.data.kelasId))
+      return (
+          (isPemilikKelas(resource.data.kelasId) && guardAnggotaSinkron(resource.data.kelasId))
+          || isAslab()
+        )
         && resource.data.kelasId is string
         && resource.data.uid is string
         && exists(pathKelas(resource.data.kelasId))
         && kelasAktif(resource.data.kelasId)
         && get(pathPengguna(resource.data.uid)).data.peran == 'PRAKTIKAN'
-        && guardAnggotaSinkron(resource.data.kelasId)
         && request.resource.data.kelasId == resource.data.kelasId
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.nama == resource.data.nama
@@ -501,6 +503,7 @@ service cloud.firestore {
         && request.resource.data.status in ['AKTIF', 'NONAKTIF']
         && (
           request.resource.data.status == 'NONAKTIF'
+          || isAslab()
           || (
             guardKelasBelumAktif(resource.data.kelasId)
             && getAfter(pathSessionMembershipGuard(resource.data.kelasId)).data.activeSesiId == null

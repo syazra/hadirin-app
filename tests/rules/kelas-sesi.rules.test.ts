@@ -401,7 +401,9 @@ test('B02-06: asisten dapat menonaktifkan dan mengaktifkan ulang peserta tanpa m
   );
 
   await assertSucceeds(
-    ubahStatusAnggotaDenganGuard(dbSebagai('aslab-01'), ID_KELAS, 'praktikan-01', 'NONAKTIF'),
+    updateDoc(doc(dbSebagai('aslab-01'), 'keanggotaan', `${ID_KELAS}_praktikan-01`), {
+      status: 'NONAKTIF',
+    }),
   );
 });
 
