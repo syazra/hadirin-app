@@ -1,15 +1,32 @@
 import { createHash } from 'node:crypto';
 
-export const NOTIFICATION_TYPES = ['SESI_DIBUKA', 'JADWAL_BERUBAH', 'IZIN_DISETUJUI', 'IZIN_DITOLAK'] as const;
+export const NOTIFICATION_TYPES = [
+  'SESI_DIBUKA',
+  'JADWAL_BERUBAH',
+  'IZIN_DISETUJUI',
+  'IZIN_DITOLAK',
+  'DENDA_TERBIT',
+  'PEMBAYARAN_BERHASIL',
+  'PEMBAYARAN_MENUNGGU',
+  'PEMBAYARAN_GAGAL',
+] as const;
 export type NotificationType = typeof NOTIFICATION_TYPES[number];
+export type NotificationRouteKey = 'SESI' | 'IZIN' | 'DENDA';
+
 export interface NotificationInput {
   eventId: string;
   type: NotificationType;
   entityId: string;
-  routeKey: 'SESI' | 'IZIN';
+  routeKey: NotificationRouteKey;
   recipientUids: string[];
   title: string;
   body: string;
+}
+
+export function expectedRouteKey(type: NotificationType): NotificationRouteKey {
+  if (type.startsWith('IZIN_')) return 'IZIN';
+  if (type === 'DENDA_TERBIT' || type.startsWith('PEMBAYARAN_')) return 'DENDA';
+  return 'SESI';
 }
 export const EVENT_COLLECTION = 'notificationEvents';
 export const INTENT_COLLECTION = 'notificationIntents';
@@ -27,7 +44,7 @@ export function identifier(value: unknown, max: number): value is string {
 export function normalizeNotification(value: NotificationInput): NotificationInput {
   if (!value || !text(value.eventId, 512) || !NOTIFICATION_TYPES.includes(value.type)
     || !identifier(value.entityId, 256)
-    || value.routeKey !== (value.type.startsWith('IZIN_') ? 'IZIN' : 'SESI')
+    || value.routeKey !== expectedRouteKey(value.type)
     || !text(value.title, 120) || !text(value.body, 500)
     || !Array.isArray(value.recipientUids) || value.recipientUids.length > 500
     || value.recipientUids.some(uid => !identifier(uid, 128))) {

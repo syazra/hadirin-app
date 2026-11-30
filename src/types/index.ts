@@ -32,6 +32,17 @@ export type StatusRekap =
   | 'ALPHA'
   | 'BELUM_HADIR';
 
+export type StatusPembayaranTagihan =
+  | 'UNPAID'
+  | 'PENDING'
+  | 'PAID'
+  | 'FAILED';
+
+export type StatusTransaksiMidtrans =
+  | 'PENDING'
+  | 'SUCCESS'
+  | 'FAILED';
+
 export type AlasanGagal =
   | 'BELUM_DIBUKA'
   | 'SUDAH_DITUTUP'
@@ -122,6 +133,74 @@ export interface Presensi {
   kelasId: string;
   uid: string;
   waktuHadir: Date | null;
+  denda?: {
+    idTagihan: string;
+    nominal: number;
+    keterlambatanMenit: number;
+  } | null;
+}
+
+export interface TagihanDenda {
+  idTagihan: string;
+  presensiId: string;
+  sesiId: string;
+  kelasId: string;
+  uid: string;
+  asistenUid: string | null;
+  namaMahasiswa: string | null;
+  nim: string | null;
+  namaKelas: string | null;
+  kodeKelas: string | null;
+  judulSesi: string | null;
+  nominal: number;
+  statusPembayaran: StatusPembayaranTagihan;
+  keterlambatanMenit: number;
+  gracePeriodMenit: number;
+  waktuMulaiSesi: Date | null;
+  batasWaktuHadir: Date | null;
+  waktuHadir: Date | null;
+  latestOrderId: string | null;
+  latestPaymentStatus: string | null;
+  dibuatPada: Date | null;
+  diperbaruiPada: Date | null;
+  lunasPada: Date | null;
+}
+
+export interface PembayaranDenda {
+  orderId: string;
+  tagihanId: string;
+  presensiId: string;
+  sesiId: string;
+  kelasId: string;
+  uid: string;
+  asistenUid: string | null;
+  namaMahasiswa: string | null;
+  nim: string | null;
+  namaKelas: string | null;
+  judulSesi: string | null;
+  nominal: number;
+  status: StatusTransaksiMidtrans;
+  midtransTransactionStatus: string;
+  snapToken: string | null;
+  snapRedirectUrl: string | null;
+  paymentType: string | null;
+  midtransTransactionId: string | null;
+  dibuatPada: Date | null;
+  diperbaruiPada: Date | null;
+  selesaiPada: Date | null;
+}
+
+export interface RingkasanKeuangan {
+  totalTertagih: number;
+  totalLunas: number;
+  totalPending: number;
+  totalBelumDibayar: number;
+  totalGagal: number;
+  jumlahTertagih: number;
+  jumlahLunas: number;
+  jumlahPending: number;
+  jumlahBelumDibayar: number;
+  jumlahGagal: number;
 }
 
 export interface Izin {
