@@ -1,6 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { LivePulseDot } from '@/components/ui/motion';
 import { STATUS_SESI } from '@/constants/status-sesi';
 import { Colors, Fonts, Radii } from '@/constants/theme';
 import type { StatusIzin, StatusRekap, StatusSesi } from '@/types';
@@ -90,11 +89,6 @@ export function StatusBadge({ status }: StatusBadgeProps) {
       accessibilityRole="text"
       accessibilityLabel={`${config.konteks}: ${config.label}`}
     >
-      {status === 'DIBUKA' ? (
-        <LivePulseDot color={config.warna} size={6} />
-      ) : (
-        <View style={[styles.dot, { backgroundColor: config.warna }]} />
-      )}
       <Text style={[styles.label, { color: config.warna }]}>{config.label}</Text>
     </View>
   );
@@ -103,17 +97,11 @@ export function StatusBadge({ status }: StatusBadgeProps) {
 const styles = StyleSheet.create({
   badge: {
     alignSelf: 'flex-start',
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.pill,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
   },
   label: {
     fontFamily: Fonts.sansSemiBold,

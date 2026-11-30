@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { IconCheck, IconCopy } from '@/components/ui/icons';
+import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type { JenisBulkInsert } from '@/types';
 import { buatTemplateBulk } from '@/utils/bulk-template-generator';
@@ -13,7 +14,7 @@ interface BulkTemplateCardProps {
 
 const DESKRIPSI_TEMPLATE: Record<JenisBulkInsert, string> = {
   KELAS_LAB:
-    'Kolom wajib: mataKuliah, kodeKelas, tahun, kodeLab (B/C/D/AP), gracePeriodMenit, nominalDenda. Kolom fisik lab opsional jika kodeLab sudah terdaftar.',
+    `Kolom wajib: mataKuliah, kodeKelas, tahun, kodeLab (B/C/D/AP), gracePeriodMenit. Denda tetap Rp${NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis. Kolom fisik lab opsional jika kodeLab sudah terdaftar.`,
   PRAKTIKAN:
     'Kolom wajib: nim, nama, email. Kolom kodePeserta bersifat opsional.',
   ASISTEN:
@@ -22,7 +23,24 @@ const DESKRIPSI_TEMPLATE: Record<JenisBulkInsert, string> = {
 
 export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
   const [tersalin, setTersalin] = useState(false);
+  const [kolomTerbuka, setKolomTerbuka] = useState(false);
   const template = buatTemplateBulk(jenis);
+  const kolom = jenis === 'KELAS_LAB'
+    ? [
+        'mataKuliah',
+        'kodeKelas',
+        'tahun',
+        'kodeLab',
+        'gracePeriodMenit',
+        'namaLab',
+        'lokasiGedung',
+        'latitude',
+        'longitude',
+        'radiusPresensi',
+      ]
+    : jenis === 'PRAKTIKAN'
+      ? ['nim', 'nama', 'email', 'kodePeserta']
+      : ['nim', 'nama', 'email'];
 
   const salinTemplate = async () => {
     await Clipboard.setStringAsync(template.kontenCsv);
@@ -48,16 +66,37 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
     <View style={styles.card}>
       <View style={styles.headerRow}>
         <View style={styles.titleWrap}>
-          <Text style={styles.title}>Template CSV ({template.namaFile})</Text>
-          <Text style={styles.desc}>{DESKRIPSI_TEMPLATE[jenis]}</Text>
+          <Text style={styles.title}>Template CSV</Text>
+          <Text style={styles.fileName} numberOfLines={1}>{template.namaFile}</Text>
         </View>
+        <Pressable
+          onPress={() => setKolomTerbuka((prev) => !prev)}
+          style={({ pressed }) => [styles.columnToggle, pressed && styles.pressed]}
+        >
+          <Text style={styles.columnToggleText}>
+            {kolomTerbuka ? 'Tutup kolom' : `${kolom.length} kolom`}
+          </Text>
+        </Pressable>
       </View>
 
-      <View style={styles.previewBox}>
-        <Text style={styles.previewText} numberOfLines={3}>
-          {template.kontenCsv}
-        </Text>
-      </View>
+      {kolomTerbuka ? (
+        <View style={styles.columnChips}>
+          {kolom.map((namaKolom, index) => (
+            <View
+              key={namaKolom}
+              style={[
+                styles.columnChip,
+                jenis === 'KELAS_LAB' && index >= 5 && styles.optionalChip,
+                jenis === 'PRAKTIKAN' && index === 3 && styles.optionalChip,
+              ]}
+            >
+              <Text style={styles.columnChipText}>{namaKolom}</Text>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <Text style={styles.desc} numberOfLines={2}>{DESKRIPSI_TEMPLATE[jenis]}</Text>
+      )}
 
       <View style={styles.actionsRow}>
         <Pressable
@@ -96,8 +135,8 @@ const styles = StyleSheet.create({
     borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    padding: 14,
-    gap: 10,
+    padding: 10,
+    gap: 8,
     ...Shadows.subtle,
   },
   headerRow: {
@@ -108,11 +147,46 @@ const styles = StyleSheet.create({
   },
   titleWrap: {
     flex: 1,
-    gap: 4,
+    gap: 1,
   },
   title: {
     fontFamily: Fonts.sansBold,
     fontSize: 13.5,
+    color: Colors.light.text,
+  },
+  fileName: {
+    fontFamily: Fonts.sans,
+    fontSize: 10.5,
+    color: Colors.light.textSecondary,
+  },
+  columnToggle: {
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.light.primarySoft,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  columnToggleText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 11,
+    color: Colors.light.primary,
+  },
+  columnChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  columnChip: {
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.light.primarySoft,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+  },
+  optionalChip: {
+    backgroundColor: Colors.light.backgroundElement,
+  },
+  columnChipText: {
+    fontFamily: Fonts.mono,
+    fontSize: 9.5,
     color: Colors.light.text,
   },
   desc: {

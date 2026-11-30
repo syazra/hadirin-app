@@ -1,4 +1,5 @@
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
+import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import type { AlasanGagal, Hasil, Kelas } from '@/types';
 import {
   Timestamp,
@@ -18,14 +19,12 @@ import {
 
 const PANJANG_MAKS_NAMA = 100;
 const GRACE_PERIOD_MAKS_MENIT = 120;
-const NOMINAL_DENDA_MAKS_RUPIAH = 1_000_000;
 
 export interface InputKelasAslab {
   namaPraktikum: string;
   asistenUid: string;
   labId: string;
   gracePeriodMenit: number;
-  nominalDenda: number;
 }
 
 function gagal(alasan: AlasanGagal, pesan: string): Hasil {
@@ -69,6 +68,17 @@ function normalisasiLabId(labId: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+async function pastikanAslabAktif(db: ReturnType<typeof getFirebaseServices>['db'], uid: string): Promise<Hasil | null> {
+  const profil = await getDoc(doc(db, 'pengguna', uid));
+  if (!profil.exists() || profil.data()?.peran !== 'ASLAB') {
+    return gagal(
+      'TIDAK_BERWENANG',
+      'Hanya Asisten Laboratorium (Aslab) yang dapat mengelola kelas.',
+    );
+  }
+  return null;
+}
+
 function petakanDokumenKelas(idKelas: string, d: Record<string, unknown>): Kelas {
   return {
     idKelas,
@@ -77,8 +87,7 @@ function petakanDokumenKelas(idKelas: string, d: Record<string, unknown>): Kelas
     labId: typeof d.labId === 'string' && d.labId.trim() ? d.labId : null,
     gracePeriodMenit:
       typeof d.gracePeriodMenit === 'number' ? d.gracePeriodMenit : 0,
-    nominalDenda:
-      typeof d.nominalDenda === 'number' ? d.nominalDenda : 0,
+    nominalDenda: NOMINAL_DENDA_TETAP_RUPIAH,
     diarsipkan: Boolean(d.diarsipkan),
     dibuatPada: keDate(d.dibuatPada),
     diperbaruiPada: keDate(d.diperbaruiPada),
@@ -142,7 +151,7 @@ async function pastikanTidakAdaSesiDibuka(idKelas: string): Promise<Hasil | null
 }
 
 /**
- * Menambahkan kelas baru oleh ASLAB (menentukan lab, asisten, grace period, dan denda).
+ * Menambahkan kelas baru oleh ASLAB dengan nominal denda standar.
  */
 export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
   if (!isFirebaseAvailable) {
@@ -160,6 +169,8 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
       'Anda harus login terlebih dahulu untuk menambah kelas.',
     );
   }
+  const akses = await pastikanAslabAktif(db, user.uid);
+  if (akses) return akses;
 
   const nama = input.namaPraktikum.trim();
   if (nama.length === 0) {
@@ -191,22 +202,13 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
     return gagal('INPUT_TIDAK_VALID', errGrace);
   }
 
-  const errDenda = validasiRentangAngka(
-    input.nominalDenda,
-    'Nominal denda',
-    NOMINAL_DENDA_MAKS_RUPIAH,
-  );
-  if (errDenda) {
-    return gagal('INPUT_TIDAK_VALID', errDenda);
-  }
-
   try {
     await addDoc(collection(db, 'kelas'), {
       namaPraktikum: nama,
       asistenUid,
       labId,
       gracePeriodMenit: input.gracePeriodMenit,
-      nominalDenda: input.nominalDenda,
+      nominalDenda: NOMINAL_DENDA_TETAP_RUPIAH,
       diarsipkan: false,
       dibuatPada: serverTimestamp(),
       diperbaruiPada: serverTimestamp(),
@@ -229,7 +231,6 @@ export async function ubahKelasAslab(
       | 'asistenUid'
       | 'labId'
       | 'gracePeriodMenit'
-      | 'nominalDenda'
       | 'diarsipkan'
     >
   >,
@@ -249,6 +250,8 @@ export async function ubahKelasAslab(
       'Anda harus login terlebih dahulu untuk mengubah kelas.',
     );
   }
+  const akses = await pastikanAslabAktif(db, user.uid);
+  if (akses) return akses;
 
   const id = idKelas.trim();
   if (!id) {
@@ -299,18 +302,6 @@ export async function ubahKelasAslab(
     payload.gracePeriodMenit = data.gracePeriodMenit;
   }
 
-  if (data.nominalDenda !== undefined) {
-    const errDenda = validasiRentangAngka(
-      data.nominalDenda,
-      'Nominal denda',
-      NOMINAL_DENDA_MAKS_RUPIAH,
-    );
-    if (errDenda) {
-      return gagal('INPUT_TIDAK_VALID', errDenda);
-    }
-    payload.nominalDenda = data.nominalDenda;
-  }
-
   if (data.diarsipkan !== undefined) {
     if (!data.diarsipkan) {
       return gagal(
@@ -325,6 +316,7 @@ export async function ubahKelasAslab(
     return gagal('INPUT_TIDAK_VALID', 'Tidak ada perubahan data kelas.');
   }
 
+  payload.nominalDenda = NOMINAL_DENDA_TETAP_RUPIAH;
   payload.diperbaruiPada = serverTimestamp();
 
   try {
@@ -359,6 +351,107 @@ export async function arsipkanKelasAslab(idKelas: string): Promise<Hasil> {
   return ubahKelasAslab(idKelas, { diarsipkan: true });
 }
 
+export async function pulihkanKelasAslab(idKelas: string): Promise<Hasil> {
+  if (!isFirebaseAvailable) {
+    return gagal(
+      'TIDAK_DIKENAL',
+      'Firebase Hadir.in saat ini hanya tersedia di Android.',
+    );
+  }
+
+  const { auth, db } = getFirebaseServices();
+  if (!auth.currentUser) {
+    return gagal(
+      'AUTENTIKASI_GAGAL',
+      'Anda harus login terlebih dahulu untuk memulihkan kelas.',
+    );
+  }
+  const akses = await pastikanAslabAktif(db, auth.currentUser.uid);
+  if (akses) return akses;
+
+  const id = idKelas.trim();
+  if (!id) {
+    return gagal('INPUT_TIDAK_VALID', 'ID kelas tidak valid.');
+  }
+
+  try {
+    const kelasRef = doc(db, 'kelas', id);
+    const snap = await getDoc(kelasRef);
+    if (!snap.exists()) {
+      return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
+    }
+    if (snap.data()?.diarsipkan !== true) {
+      return gagal('INPUT_TIDAK_VALID', 'Kelas ini tidak sedang diarsipkan.');
+    }
+
+    await updateDoc(kelasRef, {
+      diarsipkan: false,
+      diperbaruiPada: serverTimestamp(),
+    });
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return petakanError(error);
+  }
+}
+
+/**
+ * Memulihkan kelas milik asisten pengampu.
+ * Otoritas Firestore tetap menjadi otoritas akhir.
+ */
+export async function pulihkanKelasAsisten(idKelas: string): Promise<Hasil> {
+  if (!isFirebaseAvailable) {
+    return gagal(
+      'TIDAK_DIKENAL',
+      'Firebase Hadir.in saat ini hanya tersedia di Android.',
+    );
+  }
+
+  const { auth, db } = getFirebaseServices();
+  const user = auth.currentUser;
+  if (!user) {
+    return gagal(
+      'AUTENTIKASI_GAGAL',
+      'Anda harus login terlebih dahulu untuk memulihkan kelas.',
+    );
+  }
+
+  const id = idKelas.trim();
+  if (!id) {
+    return gagal('INPUT_TIDAK_VALID', 'ID kelas tidak valid.');
+  }
+
+  try {
+    const kelasRef = doc(db, 'kelas', id);
+    const snap = await getDoc(kelasRef);
+    if (!snap.exists()) {
+      return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
+    }
+
+    const data = snap.data();
+    if (data?.diarsipkan !== true) {
+      return gagal('INPUT_TIDAK_VALID', 'Kelas ini tidak sedang diarsipkan.');
+    }
+
+    const asistenUids = Array.isArray(data.asistenUids)
+      ? (data.asistenUids as unknown[])
+      : [];
+    if (data.asistenUid !== user.uid && !asistenUids.includes(user.uid)) {
+      return gagal(
+        'TIDAK_BERWENANG',
+        'Anda tidak berwenang memulihkan kelas ini.',
+      );
+    }
+
+    await updateDoc(kelasRef, {
+      diarsipkan: false,
+      diperbaruiPada: serverTimestamp(),
+    });
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return petakanError(error);
+  }
+}
+
 /**
  * Menghapus permanen kelas oleh ASLAB jika belum memiliki sesi, anggota, presensi, maupun izin.
  */
@@ -378,6 +471,8 @@ export async function hapusKelasAslab(idKelas: string): Promise<Hasil> {
       'Anda harus login terlebih dahulu untuk menghapus kelas.',
     );
   }
+  const akses = await pastikanAslabAktif(db, user.uid);
+  if (akses) return akses;
 
   const id = idKelas.trim();
   if (!id) {
@@ -394,7 +489,13 @@ export async function hapusKelasAslab(idKelas: string): Promise<Hasil> {
 
     const [sesiSnap, anggotaSnap, presensiSnap, izinSnap] = await Promise.all([
       getDocs(query(collection(db, 'sesi'), where('kelasId', '==', id), limit(1))),
-      getDocs(query(collection(db, 'keanggotaan'), where('kelasId', '==', id), limit(1))),
+      getDocs(
+        query(
+          collection(db, 'keanggotaan'),
+          where('kelasId', '==', id),
+          where('status', '==', 'AKTIF'),
+        ),
+      ),
       getDocs(query(collection(db, 'presensi'), where('kelasId', '==', id), limit(1))),
       getDocs(query(collection(db, 'izin'), where('kelasId', '==', id), limit(1))),
     ]);
@@ -406,10 +507,16 @@ export async function hapusKelasAslab(idKelas: string): Promise<Hasil> {
       );
     }
 
-    if (!anggotaSnap.empty) {
+    const adaPraktikanAktif = anggotaSnap.docs.some((d) => {
+      const data = d.data();
+      const peran = String(data?.peran ?? 'PRAKTIKAN').toUpperCase();
+      return data?.status === 'AKTIF' && peran === 'PRAKTIKAN';
+    });
+
+    if (adaPraktikanAktif) {
       return gagal(
         'INPUT_TIDAK_VALID',
-        'Kelas masih memiliki data praktikan terdaftar sehingga tidak dapat dihapus. Gunakan fitur Arsipkan.',
+        'Kelas masih memiliki praktikan aktif sehingga tidak dapat dihapus permanen. Gunakan fitur Arsipkan.',
       );
     }
 
@@ -461,7 +568,13 @@ export async function arsipkanKelas(idKelas: string): Promise<Hasil> {
     }
 
     const kelasSaatIni = snap.data();
-    if (!kelasSaatIni || kelasSaatIni.asistenUid !== user.uid) {
+    const asistenUids = Array.isArray(kelasSaatIni?.asistenUids)
+      ? kelasSaatIni.asistenUids
+      : [];
+    if (
+      !kelasSaatIni ||
+      (kelasSaatIni.asistenUid !== user.uid && !asistenUids.includes(user.uid))
+    ) {
       return gagal(
         'TIDAK_BERWENANG',
         'Anda tidak berwenang mengarsipkan kelas ini.',
@@ -552,34 +665,70 @@ export function listenKelasAsisten(
   }
 
   const { db } = getFirebaseServices();
-  const q = sertakanArsip
-    ? query(
-        collection(db, 'kelas'),
-        where('asistenUid', '==', uidBersih),
-      )
-    : query(
-        collection(db, 'kelas'),
-        where('asistenUid', '==', uidBersih),
-        where('diarsipkan', '==', false),
-      );
+  const syaratArsip = sertakanArsip
+    ? []
+    : [where('diarsipkan', '==', false)];
+  const kueriUtama = query(
+    collection(db, 'kelas'),
+    where('asistenUid', '==', uidBersih),
+    ...syaratArsip,
+  );
+  const kueriTambahan = query(
+    collection(db, 'kelas'),
+    where('asistenUids', 'array-contains', uidBersih),
+    ...syaratArsip,
+  );
 
-  return onSnapshot(
-    q,
+  let kelasUtama: Kelas[] = [];
+  let kelasTambahan: Kelas[] = [];
+  let berhenti = false;
+  const kirimGabungan = () => {
+    if (berhenti) return;
+    const gabungan = new Map<string, Kelas>();
+    for (const kelas of [...kelasUtama, ...kelasTambahan]) {
+      gabungan.set(kelas.idKelas, kelas);
+    }
+    const daftarKelas = [...gabungan.values()];
+    daftarKelas.sort((a, b) => {
+      const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return waktuB - waktuA;
+    });
+    callback(daftarKelas);
+  };
+  const tanganiError = (error: Error) => {
+    if (berhenti) return;
+    berhenti = true;
+    unsubscribeUtama();
+    unsubscribeTambahan();
+    onError(error);
+  };
+  let unsubscribeUtama = () => {};
+  let unsubscribeTambahan = () => {};
+  unsubscribeUtama = onSnapshot(
+    kueriUtama,
     (snapshot) => {
-      const daftarKelas: Kelas[] = snapshot.docs.map((docSnap) =>
+      kelasUtama = snapshot.docs.map((docSnap) =>
         petakanDokumenKelas(docSnap.id, docSnap.data()),
       );
-
-      daftarKelas.sort((a, b) => {
-        const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
-        const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
-        return waktuB - waktuA;
-      });
-
-      callback(daftarKelas);
+      kirimGabungan();
     },
-    (error) => {
-      onError(error);
-    },
+    tanganiError,
   );
+  unsubscribeTambahan = onSnapshot(
+    kueriTambahan,
+    (snapshot) => {
+      kelasTambahan = snapshot.docs.map((docSnap) =>
+        petakanDokumenKelas(docSnap.id, docSnap.data()),
+      );
+      kirimGabungan();
+    },
+    tanganiError,
+  );
+
+  return () => {
+    berhenti = true;
+    unsubscribeUtama();
+    unsubscribeTambahan();
+  };
 }

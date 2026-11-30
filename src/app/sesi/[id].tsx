@@ -132,7 +132,12 @@ export default function DetailSesiScreen() {
       ) : null}
 
       <EnterView delay={0}>
-        <DetailSesi sesi={sesi} namaPraktikum={kelas?.namaPraktikum} />
+        <DetailSesi
+          sesi={sesi}
+          namaPraktikum={kelas?.namaPraktikum}
+          gracePeriodMenit={kelas?.gracePeriodMenit}
+          nominalDenda={kelas?.nominalDenda}
+        />
       </EnterView>
 
       {peran === 'ASISTEN' && (

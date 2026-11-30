@@ -8,7 +8,7 @@ import {
   where,
 } from '@react-native-firebase/firestore';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { PresensiBerhasilSheet } from '@/components/praktikan/presensi-berhasil-sheet';
@@ -154,6 +154,7 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
   const [errorMuatLab, setErrorMuatLab] = useState<string | null>(null);
   const [waktuSekarangMs, setWaktuSekarangMs] = useState(() => Date.now());
   const [permission, requestPermission] = useCameraPermissions();
+  const prosesScanRef = useRef(false);
 
   const lokasi = useUserLocation({ watch: true });
 
@@ -331,7 +332,8 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
     !diLuarRadiusLokal;
 
   async function prosesScan(payloadQr: string) {
-    if (sedangMemproses || sudahDipindai) return;
+    if (prosesScanRef.current || sedangMemproses || sudahDipindai) return;
+    prosesScanRef.current = true;
 
     const staleSaatScan =
       lokasi.isStale ||
@@ -355,6 +357,7 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
               'Pastikan GPS aktif, akurasi stabil, dan izin lokasi diberikan sebelum memindai QR.',
       });
       setSheetTerbuka(true);
+      prosesScanRef.current = false;
       return;
     }
 
@@ -367,6 +370,7 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
         pesan: 'QR bukan untuk sesi praktikum ini.',
       });
       setSheetTerbuka(true);
+      prosesScanRef.current = false;
       return;
     }
 
@@ -384,6 +388,7 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
       });
     } finally {
       setSedangMemproses(false);
+      prosesScanRef.current = false;
       setSheetTerbuka(true);
     }
   }

@@ -13,19 +13,18 @@ import {
   DropdownSelect,
   type DropdownOption,
 } from '@/components/ui/dropdown-select';
+import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type { Kelas, Laboratorium, Pengguna } from '@/types';
 
 const MAKS_NAMA = 80;
 const GRACE_PERIOD_MAKS_MENIT = 120;
-const NOMINAL_DENDA_MAKS_RUPIAH = 1_000_000;
 
 export type NilaiFormKelas = {
   namaPraktikum: string;
   asistenUid: string;
   labId: string;
   gracePeriodMenit: number;
-  nominalDenda: number;
 };
 
 type KelasFormSheetProps = {
@@ -40,7 +39,7 @@ type KelasFormSheetProps = {
   onTutup: () => void;
 };
 
-type FieldFokus = 'nama' | 'kelas' | 'tahun' | 'grace' | 'denda' | null;
+type FieldFokus = 'nama' | 'kelas' | 'tahun' | 'grace' | null;
 
 function pecahNamaPraktikum(namaLengkap: string, tahunSekarang: number) {
   const match = /^(.+?)\s+([A-Za-z0-9]{2})\s*-\s*(\d{4})$/.exec(
@@ -87,9 +86,6 @@ export function KelasFormSheet({
   const [graceTeks, setGraceTeks] = useState(
     String(kelasAwal?.gracePeriodMenit ?? 15),
   );
-  const [dendaTeks, setDendaTeks] = useState(
-    String(kelasAwal?.nominalDenda ?? 0),
-  );
   const [errorLokal, setErrorLokal] = useState<string | null>(null);
   const [fieldFokus, setFieldFokus] = useState<FieldFokus>(null);
 
@@ -97,8 +93,6 @@ export function KelasFormSheet({
   const inputKelasRef = useRef<ComponentRef<typeof TextInput>>(null);
   const inputTahunRef = useRef<ComponentRef<typeof TextInput>>(null);
   const inputGraceRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const inputDendaRef = useRef<ComponentRef<typeof TextInput>>(null);
-
   const [prevVisible, setPrevVisible] = useState(visible);
   const [prevKelasAwal, setPrevKelasAwal] = useState(kelasAwal);
 
@@ -116,7 +110,6 @@ export function KelasFormSheet({
       setAsistenUid(kelasAwal?.asistenUid ?? '');
       setLabId(kelasAwal?.labId ?? '');
       setGraceTeks(String(kelasAwal?.gracePeriodMenit ?? 15));
-      setDendaTeks(String(kelasAwal?.nominalDenda ?? 0));
       setErrorLokal(null);
       setFieldFokus(null);
     }
@@ -138,7 +131,7 @@ export function KelasFormSheet({
         .filter((lab) => lab.aktif)
         .map((lab) => ({
           value: lab.idLab,
-          label: lab.nama,
+          label: lab.namaLab?.trim() || lab.nama,
           subtitle: lab.lokasiGedung,
         })),
     [daftarLab],
@@ -150,8 +143,6 @@ export function KelasFormSheet({
   const namaGabungan = `${namaBersih} ${kelasBersih} - ${tahunAngka}`;
 
   const graceAngka = graceTeks.trim() === '' ? 0 : Number(graceTeks.trim());
-  const dendaAngka = dendaTeks.trim() === '' ? 0 : Number(dendaTeks.trim());
-
   const tidakBerubah =
     mode === 'ubah' &&
     kelasAwal !== null &&
@@ -159,10 +150,7 @@ export function KelasFormSheet({
     asistenUid === (kelasAwal.asistenUid ?? '') &&
     labId === (kelasAwal.labId ?? '') &&
     Number.isInteger(graceAngka) &&
-    graceAngka === kelasAwal.gracePeriodMenit &&
-    Number.isInteger(dendaAngka) &&
-    dendaAngka === kelasAwal.nominalDenda;
-
+    graceAngka === kelasAwal.gracePeriodMenit;
   const tombolNonaktif = loading || tidakBerubah;
   const pesanError = errorLokal ?? errorPesan;
 
@@ -206,17 +194,6 @@ export function KelasFormSheet({
       return;
     }
 
-    if (
-      !Number.isInteger(dendaAngka) ||
-      dendaAngka < 0 ||
-      dendaAngka > NOMINAL_DENDA_MAKS_RUPIAH
-    ) {
-      setErrorLokal(
-        `Nominal denda harus antara Rp0 hingga Rp${NOMINAL_DENDA_MAKS_RUPIAH.toLocaleString('id-ID')}.`,
-      );
-      return;
-    }
-
     if (tidakBerubah) return;
 
     setErrorLokal(null);
@@ -225,7 +202,6 @@ export function KelasFormSheet({
       asistenUid,
       labId,
       gracePeriodMenit: graceAngka,
-      nominalDenda: dendaAngka,
     });
   };
 
@@ -379,7 +355,7 @@ export function KelasFormSheet({
               }}
               onFocus={() => setFieldFokus('grace')}
               onBlur={() => setFieldFokus(null)}
-              onSubmitEditing={() => inputDendaRef.current?.focus()}
+              onSubmitEditing={kirim}
               editable={!loading}
               keyboardType="number-pad"
               maxLength={3}
@@ -396,34 +372,11 @@ export function KelasFormSheet({
             <Text style={styles.bantuan}>0–{GRACE_PERIOD_MAKS_MENIT} menit</Text>
           </View>
 
-          <View style={styles.kolom}>
-            <Text style={styles.label}>Denda tetap (Rp)</Text>
-            <TextInput
-              ref={inputDendaRef}
-              value={dendaTeks}
-              onChangeText={(teks) => {
-                setDendaTeks(teks.replace(/[^0-9]/g, ''));
-                if (errorLokal) setErrorLokal(null);
-              }}
-              onFocus={() => setFieldFokus('denda')}
-              onBlur={() => setFieldFokus(null)}
-              onSubmitEditing={kirim}
-              editable={!loading}
-              keyboardType="number-pad"
-              maxLength={7}
-              placeholder="5000"
-              placeholderTextColor={Colors.light.textSecondary}
-              returnKeyType="done"
-              accessibilityLabel="Nominal denda tetap dalam Rupiah"
-              style={[
-                styles.input,
-                fieldFokus === 'denda' && styles.inputFokus,
-                loading && styles.inputNonaktif,
-              ]}
-            />
-            <Text style={styles.bantuan}>0 jika tanpa denda</Text>
-          </View>
         </View>
+        <Text style={styles.bantuan}>
+          Denda keterlambatan ditetapkan Rp
+          {NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} untuk semua kelas.
+        </Text>
 
         {pesanError ? (
           <Text

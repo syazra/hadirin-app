@@ -5,6 +5,7 @@ import {
     getFirebaseServices,
     isFirebaseAvailable,
 } from '@/lib/firebase';
+import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import { listenSesiById } from '@/services/sesi-service';
 import type { Kelas, Sesi } from '@/types';
 
@@ -177,10 +178,7 @@ export function useSesiDetail(
                                               ? kelasData.gracePeriodMenit
                                               : 0,
                                       nominalDenda:
-                                          typeof kelasData.nominalDenda ===
-                                          'number'
-                                              ? kelasData.nominalDenda
-                                              : 0,
+                                          NOMINAL_DENDA_TETAP_RUPIAH,
                                       diarsipkan: Boolean(kelasData.diarsipkan),
                                       dibuatPada: konversiKeDate(
                                           kelasData.dibuatPada,

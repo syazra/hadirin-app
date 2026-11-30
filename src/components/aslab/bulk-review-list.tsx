@@ -2,6 +2,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { IconCheck, IconEdit, IconTrash } from '@/components/ui/icons';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import type {
     BarisBulkBase,
     InputBulkAsisten,
@@ -35,16 +36,10 @@ function ringkasanUtamaBaris(
         ? formatNamaPraktikum(d.mataKuliah, d.kodeKelas, d.tahun)
         : d.namaPraktikum || '(Data kelas belum lengkap)';
     const subjudul = [
-      d.kodeLab ? `Lab ${d.kodeLab}` : 'Lab belum diisi',
-      typeof d.gracePeriodMenit === 'number'
-        ? `Grace ${d.gracePeriodMenit} mnt`
-        : null,
-      typeof d.nominalDenda === 'number'
-        ? `Denda Rp${d.nominalDenda.toLocaleString('id-ID')}`
-        : null,
-    ]
-      .filter(Boolean)
-      .join(' • ');
+      d.kodeKelas ? `Kelas ${d.kodeKelas}` : 'Kode kelas belum diisi',
+      d.namaLab?.trim() ||
+        (d.kodeLab ? `Lab ${d.kodeLab}` : 'Nama lab belum diisi'),
+    ].join(' • ');
 
     return { judul, subjudul };
   }
@@ -71,18 +66,28 @@ export function BulkReviewList({
   }
 
   const jumlahAccepted = daftarBaris.filter((b) => b.status === 'ACCEPTED').length;
+  const jumlahDenied = daftarBaris.filter((b) => b.status === 'DENIED').length;
+  const jumlahIncomplete = daftarBaris.filter((b) => !b.lengkap).length;
   const jumlahValid = daftarBaris.filter((b) => b.lengkap).length;
 
   return (
     <View style={styles.container}>
       <View style={styles.summaryHeader}>
-        <View>
-          <Text style={styles.sectionTitle}>
-            Review Data ({daftarBaris.length} Baris)
-          </Text>
-          <Text style={styles.sectionSub}>
-            {jumlahAccepted} diterima • {jumlahValid} siap simpan
-          </Text>
+        <Text style={styles.sectionTitle}>Ringkasan Review</Text>
+        <View style={styles.counterGrid}>
+          {[
+            ['Total', daftarBaris.length, Colors.light.text],
+            ['Accepted', jumlahAccepted, Colors.light.success],
+            ['Denied', jumlahDenied, Colors.light.danger],
+            ['Perlu Dilengkapi', jumlahIncomplete, Colors.light.warning],
+          ].map(([label, jumlah, warna]) => (
+            <View key={String(label)} style={styles.counterCard}>
+              <Text style={[styles.counterValue, { color: String(warna) }]}>
+                {jumlah}
+              </Text>
+              <Text style={styles.counterLabel}>{label}</Text>
+            </View>
+          ))}
         </View>
 
         {jumlahValid > 0 ? (
@@ -106,6 +111,10 @@ export function BulkReviewList({
           const { judul, subjudul } = ringkasanUtamaBaris(jenis, baris);
           const isAccepted = baris.status === 'ACCEPTED';
           const isDenied = baris.status === 'DENIED';
+          const dataKelas =
+            jenis === 'KELAS_LAB'
+              ? (baris.data as Partial<InputBulkKelasLab>)
+              : null;
 
           return (
             <View
@@ -125,9 +134,25 @@ export function BulkReviewList({
                   <Text style={styles.rowTitle} numberOfLines={2}>
                     {judul}
                   </Text>
-                  <Text style={styles.rowSub} numberOfLines={2}>
+                  <Text style={styles.rowSub} numberOfLines={1}>
                     {subjudul}
                   </Text>
+                  {dataKelas ? (
+                    <View style={styles.compactBadgeRow}>
+                      <View style={styles.compactBadge}>
+                        <Text style={styles.compactBadgeText}>
+                          Toleransi {typeof dataKelas.gracePeriodMenit === 'number'
+                            ? `${dataKelas.gracePeriodMenit} mnt`
+                            : 'Belum diisi'}
+                        </Text>
+                      </View>
+                      <View style={styles.compactBadge}>
+                        <Text style={styles.compactBadgeText}>
+                          Denda Rp{NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
 
                 <View
@@ -215,9 +240,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   summaryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 8,
   },
   sectionTitle: {
@@ -228,6 +250,30 @@ const styles = StyleSheet.create({
   sectionSub: {
     fontFamily: Fonts.sans,
     fontSize: 12,
+    color: Colors.light.textSecondary,
+  },
+  counterGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  counterCard: {
+    flexGrow: 1,
+    minWidth: 78,
+    alignItems: 'center',
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.card,
+    paddingVertical: 8,
+  },
+  counterValue: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 16,
+  },
+  counterLabel: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 10.5,
     color: Colors.light.textSecondary,
   },
   acceptAllBtn: {
@@ -245,7 +291,7 @@ const styles = StyleSheet.create({
     color: Colors.light.primary,
   },
   scrollArea: {
-    maxHeight: 380,
+    maxHeight: 300,
   },
   scrollContent: {
     gap: 10,
@@ -256,8 +302,8 @@ const styles = StyleSheet.create({
     borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    padding: 12,
-    gap: 10,
+    padding: 9,
+    gap: 7,
     ...Shadows.subtle,
   },
   rowAccepted: {
@@ -295,6 +341,23 @@ const styles = StyleSheet.create({
   rowSub: {
     fontFamily: Fonts.sans,
     fontSize: 12,
+    color: Colors.light.textSecondary,
+  },
+  compactBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 3,
+  },
+  compactBadge: {
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.light.backgroundElement,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  compactBadgeText: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 10.5,
     color: Colors.light.textSecondary,
   },
   statusPill: {

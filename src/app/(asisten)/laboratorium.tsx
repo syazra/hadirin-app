@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Redirect } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
@@ -30,13 +31,13 @@ import {
 import { LoadingState } from '@/components/ui/loading-state';
 import {
   EnterView,
-  LivePulseDot,
   PressableScale,
 } from '@/components/ui/motion';
 import { TextField } from '@/components/ui/text-field';
 import { getStaggerDelay } from '@/constants/motion';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
+import { useAuth } from '@/hooks/use-auth';
 import type { KodeLab, Laboratorium } from '@/types';
 import { isKodeLabValid } from '@/utils/bulk-parser';
 
@@ -55,6 +56,7 @@ function parseAngkaDesimal(teks: string): number {
 }
 
 export default function LaboratoriumScreen() {
+  const { pengguna, loading: loadingAuth, profilBelumLengkap } = useAuth();
   const {
     daftarLaboratorium,
     loading,
@@ -78,6 +80,14 @@ export default function LaboratoriumScreen() {
   const [labDihapus, setLabDihapus] = useState<Laboratorium | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  if (loadingAuth) {
+    return <LoadingState pesan="Memeriksa akses..." />;
+  }
+
+  if (!pengguna || profilBelumLengkap || pengguna.peran !== 'ASLAB') {
+    return <Redirect href="/" />;
+  }
 
   const jumlahAktif = daftarLaboratorium.filter((item) => item.aktif).length;
 
@@ -298,16 +308,6 @@ export default function LaboratoriumScreen() {
                         lab.aktif ? styles.statusActive : styles.statusInactive,
                       ]}
                     >
-                      {lab.aktif ? (
-                        <LivePulseDot color={Colors.light.success} size={6} />
-                      ) : (
-                        <View
-                          style={[
-                            styles.statusDot,
-                            { backgroundColor: Colors.light.warning },
-                          ]}
-                        />
-                      )}
                       <Text
                         style={[
                           styles.statusText,

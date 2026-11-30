@@ -44,6 +44,15 @@ export type InputUbahSesi = Partial<Pick<Sesi, 'judul' | 'labId' | 'waktuMulai' 
 const PANJANG_MAKS_TEKS = 100;
 const STATUS_SESI_VALID: readonly StatusSesi[] = ['BELUM_DIBUKA', 'DIBUKA', 'DITUTUP'];
 
+function asistenDitugaskanPadaKelas(
+    kelasData: Record<string, unknown>,
+    uid: string,
+): boolean {
+    if (kelasData.asistenUid === uid) return true;
+    return Array.isArray(kelasData.asistenUids)
+        && kelasData.asistenUids.includes(uid);
+}
+
 function gagal(alasan: AlasanGagal, pesan: string): Hasil<never> {
     return { ok: false, alasan, pesan };
 }
@@ -354,7 +363,7 @@ export async function buatSesi(
             return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
         }
 
-        if (kelasData.asistenUid !== uid) {
+        if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
             return gagal(
                 'TIDAK_BERWENANG',
                 'Anda bukan asisten pemilik kelas ini.',
@@ -483,7 +492,7 @@ export async function ubahSesi(
                 return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
             }
 
-            if (kelasData.asistenUid !== uid) {
+            if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
                 return gagal(
                     'TIDAK_BERWENANG',
                     'Anda bukan asisten pemilik kelas ini.',
@@ -608,7 +617,7 @@ export async function arsipkanSesi(
                 return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
             }
 
-            if (kelasData.asistenUid !== uid) {
+            if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
                 return gagal(
                     'TIDAK_BERWENANG',
                     'Anda bukan asisten pemilik kelas ini.',
@@ -675,7 +684,7 @@ export async function bukaSesi(
                 return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
             }
 
-            if (kelasData.asistenUid !== uid) {
+            if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
                 return gagal(
                     'TIDAK_BERWENANG',
                     'Anda bukan asisten pemilik kelas ini.',
@@ -752,7 +761,7 @@ export async function tutupSesi(
                 return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
             }
 
-            if (kelasData.asistenUid !== uid) {
+            if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
                 return gagal(
                     'TIDAK_BERWENANG',
                     'Anda bukan asisten pemilik kelas ini.',
@@ -921,7 +930,7 @@ export async function ambilKodeQr(
             return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
         }
 
-        if (kelasData.asistenUid !== uid) {
+        if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
             return gagal(
                 'TIDAK_BERWENANG',
                 'Hanya asisten pemilik kelas yang dapat mengakses kode QR sesi ini.',

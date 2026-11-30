@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BrandGradient } from '@/components/ui/brand-gradient';
-import { IconClock, IconMapPin } from '@/components/ui/icons';
+import { IconAlertCircle, IconClock, IconMapPin } from '@/components/ui/icons';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type { Sesi } from '@/types';
@@ -9,6 +9,8 @@ import type { Sesi } from '@/types';
 type DetailSesiProps = {
   sesi: Sesi;
   namaPraktikum?: string;
+  gracePeriodMenit?: number;
+  nominalDenda?: number;
 };
 
 function formatJam(tanggal: Date): string {
@@ -33,12 +35,22 @@ function formatRentangWaktu(waktuMulai: Date, waktuSelesai: Date | null): string
   return `${tanggal} · ${jamMulai}–${formatJam(waktuSelesai)} WIB`;
 }
 
-export function DetailSesi({ sesi, namaPraktikum }: DetailSesiProps) {
+export function DetailSesi({
+  sesi,
+  namaPraktikum,
+  gracePeriodMenit,
+  nominalDenda,
+}: DetailSesiProps) {
   const waktuTampil = formatRentangWaktu(sesi.waktuMulai, sesi.waktuSelesai);
   const sedangDibuka = sesi.statusSesi === 'DIBUKA' && !sesi.diarsipkan;
+  const kebijakanTeks =
+    gracePeriodMenit !== undefined
+      ? nominalDenda && nominalDenda > 0
+        ? `Toleransi keterlambatan ${gracePeriodMenit} menit. Presensi melewati batas toleransi dikenakan denda Rp${nominalDenda.toLocaleString('id-ID')}.`
+        : `Toleransi keterlambatan ${gracePeriodMenit} menit tanpa denda keterlambatan.`
+      : null;
 
-  if (sedangDibuka) {
-    return (
+  const card = sedangDibuka ? (
       <BrandGradient variant="indigo" style={[styles.heroCard, Shadows.primaryGlow]}>
         <View style={styles.topRow}>
           {namaPraktikum ? (
@@ -52,7 +64,6 @@ export function DetailSesi({ sesi, namaPraktikum }: DetailSesiProps) {
           )}
 
           <View style={styles.frostedLivePill}>
-            <View style={styles.liveDot} />
             <Text style={styles.frostedLiveText}>Dibuka</Text>
           </View>
         </View>
@@ -70,10 +81,7 @@ export function DetailSesi({ sesi, namaPraktikum }: DetailSesiProps) {
           </View>
         </View>
       </BrandGradient>
-    );
-  }
-
-  return (
+  ) : (
     <View style={styles.card}>
       <BrandGradient variant="warm" decorative={false} style={styles.warmBand}>
         <View style={styles.topRow}>
@@ -110,9 +118,57 @@ export function DetailSesi({ sesi, namaPraktikum }: DetailSesiProps) {
       </View>
     </View>
   );
+
+  return (
+    <View style={styles.wrapper}>
+      {card}
+      {kebijakanTeks ? (
+        <View style={styles.policyBanner}>
+          <View style={styles.policyIcon}>
+            <IconAlertCircle
+              size={17}
+              color={Colors.light.accent}
+              strokeWidth={2.2}
+            />
+          </View>
+          <Text style={styles.policyText}>{kebijakanTeks}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    gap: 12,
+  },
+  policyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: '#FAD2E3',
+    backgroundColor: Colors.light.accentSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    ...Shadows.subtle,
+  },
+  policyIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  policyText: {
+    flex: 1,
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Colors.light.accent,
+  },
   heroCard: {
     borderRadius: Radii.xl,
     padding: 20,
@@ -145,12 +201,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: Radii.pill,
-  },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#73F2B3',
   },
   frostedLiveText: {
     fontFamily: Fonts.sansSemiBold,

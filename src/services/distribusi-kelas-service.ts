@@ -3,6 +3,7 @@ import {
     arrayUnion,
     collection,
     doc,
+    getDoc,
     getDocs,
     query,
     runTransaction,
@@ -142,6 +143,15 @@ export async function pindahkanAnggotaKelas(
       };
     }
 
+    const profil = await getDoc(doc(db, 'pengguna', auth.currentUser.uid));
+    if (!profil.exists() || profil.data()?.peran !== 'ASLAB') {
+      return {
+        ok: false,
+        alasan: 'TIDAK_BERWENANG',
+        pesan: 'Hanya Asisten Laboratorium (Aslab) yang dapat memindahkan anggota antar-kelas.',
+      };
+    }
+
     // Cek terlebih dahulu apakah pengguna sudah aktif di kelas tujuan
     const snapDuplikatTujuan = await getDocs(
       query(
@@ -161,15 +171,25 @@ export async function pindahkanAnggotaKelas(
     }
 
     const refKeanggotaanLama = doc(db, 'keanggotaan', input.idKeanggotaan);
-    const refKeanggotaanBaru = doc(collection(db, 'keanggotaan'));
+    const refKeanggotaanBaru = doc(
+      db,
+      'keanggotaan',
+      `${input.kelasIdTujuan}_${input.uidPengguna}`,
+    );
     const refKelasAsal = doc(db, 'kelas', input.kelasIdAsal);
     const refKelasTujuan = doc(db, 'kelas', input.kelasIdTujuan);
 
     await runTransaction(db, async (tx) => {
-      const [snapAnggotaLama, snapKelasAsal, snapKelasTujuan] = await Promise.all([
+      const [
+        snapAnggotaLama,
+        snapKelasAsal,
+        snapKelasTujuan,
+        snapAnggotaTujuan,
+      ] = await Promise.all([
         tx.get(refKeanggotaanLama),
         tx.get(refKelasAsal),
         tx.get(refKelasTujuan),
+        tx.get(refKeanggotaanBaru),
       ]);
 
       if (!snapAnggotaLama.exists()) {
@@ -192,6 +212,15 @@ export async function pindahkanAnggotaKelas(
       if (dataKelasTujuan.diarsipkan === true) {
         throw new Error('Kelas tujuan sudah diarsipkan dan tidak menerima perpindahan.');
       }
+      if (snapAnggotaTujuan.exists()) {
+        const dataTujuan = snapAnggotaTujuan.data() ?? {};
+        if (dataTujuan.status === 'AKTIF') {
+          throw new Error('Pengguna tersebut sudah terdaftar aktif pada kelas tujuan.');
+        }
+        if (dataTujuan.peran && dataTujuan.peran !== input.peran) {
+          throw new Error('Peran anggota pada kelas tujuan tidak sesuai.');
+        }
+      }
 
       // 1. Nonaktifkan keanggotaan lama (menjaga integritas histori presensi/sesi lama)
       tx.update(refKeanggotaanLama, {
@@ -199,14 +228,18 @@ export async function pindahkanAnggotaKelas(
       });
 
       // 2. Buat keanggotaan baru pada kelas tujuan
-      tx.set(refKeanggotaanBaru, {
-        kelasId: input.kelasIdTujuan,
-        uid: input.uidPengguna,
-        nama: String(dataAnggotaLama.nama ?? ''),
-        nim: String(dataAnggotaLama.nim ?? ''),
-        peran: input.peran,
-        status: 'AKTIF',
-      });
+      if (snapAnggotaTujuan.exists()) {
+        tx.update(refKeanggotaanBaru, { status: 'AKTIF' });
+      } else {
+        tx.set(refKeanggotaanBaru, {
+          kelasId: input.kelasIdTujuan,
+          uid: input.uidPengguna,
+          nama: String(dataAnggotaLama.nama ?? ''),
+          nim: String(dataAnggotaLama.nim ?? ''),
+          peran: input.peran,
+          status: 'AKTIF',
+        });
+      }
 
       // 3. Jika peran ASISTEN, perbarui daftar asisten pada kelas asal & tujuan
       if (input.peran === 'ASISTEN') {

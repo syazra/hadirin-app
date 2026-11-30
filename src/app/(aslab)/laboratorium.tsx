@@ -30,7 +30,6 @@ import {
 import { LoadingState } from '@/components/ui/loading-state';
 import {
   EnterView,
-  LivePulseDot,
   PressableScale,
 } from '@/components/ui/motion';
 import { TextField } from '@/components/ui/text-field';
@@ -304,16 +303,6 @@ export default function LaboratoriumScreen() {
                         lab.aktif ? styles.statusActive : styles.statusInactive,
                       ]}
                     >
-                      {lab.aktif ? (
-                        <LivePulseDot color={Colors.light.success} size={6} />
-                      ) : (
-                        <View
-                          style={[
-                            styles.statusDot,
-                            { backgroundColor: Colors.light.warning },
-                          ]}
-                        />
-                      )}
                       <Text
                         style={[
                           styles.statusText,

@@ -28,6 +28,7 @@ import { useKelasAslab } from '@/hooks/use-kelas-aslab';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
 import {
   hapusKelasAslab,
+  pulihkanKelasAslab,
   tambahKelasAslab,
   ubahKelasAslab,
 } from '@/services/kelas-service';
@@ -54,6 +55,8 @@ export default function KelasAslabScreen() {
 
   const [kelasDihapus, setKelasDihapus] = useState<Kelas | null>(null);
   const [loadingHapus, setLoadingHapus] = useState(false);
+  const [kelasDipulihkan, setKelasDipulihkan] = useState<Kelas | null>(null);
+  const [loadingPulihkan, setLoadingPulihkan] = useState(false);
 
   const laboratoriumAktif = useMemo(
     () => daftarLaboratorium.filter((item) => item.aktif),
@@ -63,7 +66,7 @@ export default function KelasAslabScreen() {
   const labelLabPerId = useMemo(() => {
     const peta: Record<string, string> = {};
     for (const lab of daftarLaboratorium) {
-      peta[lab.idLab] = `${lab.kodeLab} · ${lab.nama}`;
+      peta[lab.idLab] = lab.namaLab?.trim() || lab.nama.trim() || lab.kodeLab;
     }
     return peta;
   }, [daftarLaboratorium]);
@@ -118,14 +121,12 @@ export default function KelasAslabScreen() {
           asistenUid: nilai.asistenUid,
           labId: nilai.labId,
           gracePeriodMenit: nilai.gracePeriodMenit,
-          nominalDenda: nilai.nominalDenda,
         })
       : await tambahKelasAslab({
           namaPraktikum: nilai.namaPraktikum,
           asistenUid: nilai.asistenUid,
           labId: nilai.labId,
           gracePeriodMenit: nilai.gracePeriodMenit,
-          nominalDenda: nilai.nominalDenda,
         });
 
     setLoadingForm(false);
@@ -153,6 +154,21 @@ export default function KelasAslabScreen() {
     }
 
     setKelasDihapus(null);
+  };
+
+  const handleKonfirmasiPulihkan = async () => {
+    if (!kelasDipulihkan || loadingPulihkan) return;
+
+    setLoadingPulihkan(true);
+    const hasil = await pulihkanKelasAslab(kelasDipulihkan.idKelas);
+    setLoadingPulihkan(false);
+
+    if (!hasil.ok) {
+      Alert.alert('Gagal memulihkan kelas', hasil.pesan);
+      return;
+    }
+
+    setKelasDipulihkan(null);
   };
 
   if (loading) {
@@ -242,6 +258,7 @@ export default function KelasAslabScreen() {
                 }
                 onEdit={() => bukaFormEdit(item)}
                 onHapus={() => setKelasDihapus(item)}
+                onRestore={() => setKelasDipulihkan(item)}
               />
             </EnterView>
           )}
@@ -265,7 +282,7 @@ export default function KelasAslabScreen() {
         judul="Hapus kelas permanen?"
         pesan={
           kelasDihapus
-            ? `Kelas "${kelasDihapus.namaPraktikum}" akan dihapus permanen jika belum memiliki sesi, praktikan, maupun riwayat presensi/izin.`
+            ? `Kelas "${kelasDihapus.namaPraktikum}" hanya dapat dihapus permanen jika jumlahSesi = 0 dan praktikanAktif = 0 serta tidak memiliki riwayat presensi/izin. Jika tidak memenuhi syarat, gunakan Arsip.`
             : ''
         }
         labelKonfirmasi="Hapus"
@@ -275,6 +292,23 @@ export default function KelasAslabScreen() {
         onKonfirmasi={handleKonfirmasiHapus}
         onBatal={() => {
           if (!loadingHapus) setKelasDihapus(null);
+        }}
+      />
+
+      <ConfirmSheet
+        visible={kelasDipulihkan !== null}
+        judul="Pulihkan kelas?"
+        pesan={
+          kelasDipulihkan
+            ? `Kelas "${kelasDipulihkan.namaPraktikum}" akan kembali aktif dan dapat digunakan untuk sesi serta anggota baru.`
+            : ''
+        }
+        labelKonfirmasi="Pulihkan"
+        labelLoading="Memulihkan…"
+        loading={loadingPulihkan}
+        onKonfirmasi={handleKonfirmasiPulihkan}
+        onBatal={() => {
+          if (!loadingPulihkan) setKelasDipulihkan(null);
         }}
       />
     </SafeAreaView>

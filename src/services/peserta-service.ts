@@ -22,6 +22,22 @@ function gagal(alasan: AlasanGagal, pesan: string): Hasil {
     return { ok: false, alasan, pesan };
 }
 
+async function bolehKelolaPeserta(
+    db: ReturnType<typeof getFirebaseServices>['db'],
+    uid: string,
+    kelasData: Record<string, unknown>,
+): Promise<boolean> {
+    const profil = await getDoc(doc(db, 'pengguna', uid));
+    const peran = profil.data()?.peran;
+    if (peran === 'ASLAB') return true;
+    if (peran !== 'ASISTEN') return false;
+
+    const asistenUids = Array.isArray(kelasData.asistenUids)
+        ? kelasData.asistenUids
+        : [];
+    return kelasData.asistenUid === uid || asistenUids.includes(uid);
+}
+
 /**
  * Memetakan error Firebase/jaringan ke tipe Hasil sesuai Kontrak Data v1.1.
  */
@@ -110,7 +126,7 @@ export async function tambahPesertaByKode(
         }
 
         const kelasData = kelasSnap.data();
-        if (!kelasData || kelasData.asistenUid !== user.uid) {
+        if (!kelasData || !(await bolehKelolaPeserta(db, user.uid, kelasData))) {
             return gagal(
                 'TIDAK_BERWENANG',
                 'Anda tidak berwenang menambahkan peserta ke kelas ini.',
@@ -140,6 +156,17 @@ export async function tambahPesertaByKode(
             return gagal(
                 'DATA_TIDAK_DITEMUKAN',
                 'Data profil untuk kode peserta ini belum lengkap.',
+            );
+        }
+
+        const profilTarget = await getDoc(doc(db, 'pengguna', targetUid));
+        if (
+            !profilTarget.exists()
+            || profilTarget.data()?.peran !== 'PRAKTIKAN'
+        ) {
+            return gagal(
+                'PERAN_TIDAK_SESUAI',
+                'Kode ini bukan milik akun praktikan aktif.',
             );
         }
 
@@ -230,7 +257,7 @@ export async function ubahStatusPeserta(
         }
 
         const kelasData = kelasSnap.data();
-        if (!kelasData || kelasData.asistenUid !== user.uid) {
+        if (!kelasData || !(await bolehKelolaPeserta(db, user.uid, kelasData))) {
             return gagal(
                 'TIDAK_BERWENANG',
                 'Anda tidak berwenang mengubah status peserta di kelas ini.',
@@ -261,6 +288,16 @@ export async function nonaktifkanPeserta(
     idKeanggotaan: string,
 ): Promise<Hasil> {
     return ubahStatusPeserta(idKeanggotaan, 'NONAKTIF');
+}
+
+/**
+ * Mengaktifkan kembali praktikan yang sebelumnya dinonaktifkan.
+ * Dokumen keanggotaan lama dan riwayat presensi tidak dihapus.
+ */
+export async function aktifkanPeserta(
+    idKeanggotaan: string,
+): Promise<Hasil> {
+    return ubahStatusPeserta(idKeanggotaan, 'AKTIF');
 }
 
 /**

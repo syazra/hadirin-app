@@ -79,10 +79,14 @@ export function useRiwayatKehadiran(uid: string) {
           const riwayat = [...hasilSesi.values()]
             .map((item) => {
               const namaDariKelas = namaKelasMap.get(item.sesi.kelasId);
+              const namaSesi =
+                typeof item.sesi.namaPraktikum === 'string'
+                  ? item.sesi.namaPraktikum.trim()
+                  : '';
               const namaPraktikum =
-                namaDariKelas !== undefined
-                  ? namaDariKelas
-                  : (item.sesi.namaPraktikum ?? '');
+                namaDariKelas?.trim() ||
+                namaSesi ||
+                'Mata Kuliah Tidak Diketahui';
 
               return {
                 ...item,

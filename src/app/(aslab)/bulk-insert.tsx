@@ -21,6 +21,7 @@ import { IconCheck, IconCopy, IconPlus } from '@/components/ui/icons';
 import { TextField } from '@/components/ui/text-field';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useKelasAslab } from '@/hooks/use-kelas-aslab';
+import { useLaboratorium } from '@/hooks/use-laboratorium';
 import {
   simpanBulkAsisten,
   simpanBulkKelasLab,
@@ -30,7 +31,6 @@ import {
   simpanSinglePraktikan,
 } from '@/services/bulk-insert-service';
 import {
-  DAFTAR_KODE_LAB,
   type BarisBulkAsisten,
   type BarisBulkBase,
   type BarisBulkKelasLab,
@@ -64,6 +64,7 @@ const TAB_JENIS: { key: JenisBulkInsert; label: string }[] = [
 
 export default function BulkInsertScreen() {
   const { kelas: daftarKelas, cobaLagi: muatUlangKelas } = useKelasAslab();
+  const { daftarLaboratorium } = useLaboratorium();
 
   const [jenisAktif, setJenisAktif] = useState<JenisBulkInsert>('KELAS_LAB');
   const [modeInput, setModeInput] = useState<ModeInput>('BULK');
@@ -82,13 +83,17 @@ export default function BulkInsertScreen() {
   const [singleTahun, setSingleTahun] = useState('2026');
   const [singleKodeLab, setSingleKodeLab] = useState<KodeLab>('B');
   const [singleGrace, setSingleGrace] = useState('15');
-  const [singleDenda, setSingleDenda] = useState('10000');
 
   // State Single Insert: Praktikan / Asisten
   const [singleNim, setSingleNim] = useState('');
   const [singleNama, setSingleNama] = useState('');
   const [singleEmail, setSingleEmail] = useState('');
   const [singleKodePeserta, setSingleKodePeserta] = useState('');
+
+  const laboratoriumAktif = useMemo(
+    () => daftarLaboratorium.filter((lab) => lab.aktif),
+    [daftarLaboratorium],
+  );
 
   const kelasAktifList = useMemo(
     () => daftarKelas.filter((k) => !k.diarsipkan),
@@ -240,14 +245,19 @@ export default function BulkInsertScreen() {
       if (jenisAktif === 'KELAS_LAB') {
         const tahunAngka = Number(singleTahun.trim());
         const graceAngka = Number(singleGrace.trim());
-        const dendaAngka = Number(singleDenda.trim());
-
         if (!singleMk.trim() || !singleKodeKelas.trim() || !Number.isInteger(tahunAngka)) {
           Alert.alert('Input tidak lengkap', 'Isi mata kuliah, kode kelas, dan tahun.');
           return;
         }
         if (!isKodeLabValid(singleKodeLab)) {
           Alert.alert('Kode lab tidak valid', 'Pilih lab B, C, D, atau AP.');
+          return;
+        }
+        if (!laboratoriumAktif.some((lab) => lab.kodeLab === singleKodeLab)) {
+          Alert.alert(
+            'Laboratorium belum aktif',
+            'Pilih laboratorium aktif yang sudah terdaftar.',
+          );
           return;
         }
 
@@ -258,7 +268,6 @@ export default function BulkInsertScreen() {
           namaPraktikum: formatNamaPraktikum(singleMk, singleKodeKelas, tahunAngka),
           kodeLab: singleKodeLab,
           gracePeriodMenit: Number.isFinite(graceAngka) ? graceAngka : 15,
-          nominalDenda: Number.isFinite(dendaAngka) ? dendaAngka : 10000,
         });
 
         if (!hasil.ok) {
@@ -387,10 +396,15 @@ export default function BulkInsertScreen() {
                   numberOfLines={1}
                 >
                   {kelasTerpilihObj
-                    ? `${kelasTerpilihObj.namaPraktikum}${
-                        kelasTerpilihObj.kodeLab
-                          ? ` • Lab ${kelasTerpilihObj.kodeLab}`
-                          : ''
+                    ? `${kelasTerpilihObj.namaPraktikum} • ${
+                        daftarLaboratorium.find(
+                          (lab) => lab.idLab === kelasTerpilihObj.labId,
+                        )?.namaLab?.trim() ||
+                        daftarLaboratorium.find(
+                          (lab) => lab.idLab === kelasTerpilihObj.labId,
+                        )?.nama ||
+                        kelasTerpilihObj.kodeLab ||
+                        'Laboratorium'
                       }`
                     : 'Pilih kelas praktikum…'}
                 </Text>
@@ -493,32 +507,9 @@ export default function BulkInsertScreen() {
                 onTerimaSemuaValid={terimaSemuaValid}
               />
 
-              {daftarBaris.length > 0 ? (
-                <Pressable
-                  disabled={menyimpan || jumlahAccepted === 0}
-                  onPress={() => void eksekusiSimpanBulk()}
-                  style={({ pressed }) => [
-                    styles.submitBtn,
-                    (menyimpan || jumlahAccepted === 0) && styles.disabledBtn,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  {menyimpan ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
-                  ) : (
-                    <Text style={styles.submitBtnText}>
-                      Simpan {jumlahAccepted} Baris Diterima
-                    </Text>
-                  )}
-                </Pressable>
-              ) : null}
             </>
           ) : (
             <View style={styles.singleCard}>
-              <Text style={styles.singleTitle}>
-                Input Satuan ({TAB_JENIS.find((t) => t.key === jenisAktif)?.label})
-              </Text>
-
               {jenisAktif === 'KELAS_LAB' ? (
                 <View style={styles.singleFields}>
                   <TextField
@@ -547,52 +538,51 @@ export default function BulkInsertScreen() {
                       />
                     </View>
                   </View>
-
-                  <View style={styles.fieldGroup}>
-                    <Text style={styles.label}>Kode Laboratorium</Text>
-                    <View style={styles.chipRow}>
-                      {DAFTAR_KODE_LAB.map((kode) => {
-                        const aktif = singleKodeLab === kode;
-                        return (
-                          <Pressable
-                            key={kode}
-                            onPress={() => setSingleKodeLab(kode)}
-                            style={[styles.chip, aktif && styles.chipActive]}
-                          >
-                            <Text
-                              style={[
-                                styles.chipText,
-                                aktif && styles.chipTextActive,
-                              ]}
-                            >
-                              {kode}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-
                   <View style={styles.rowTwo}>
+                    <View style={[styles.col, styles.labCompact]}>
+                      <Text style={styles.label}>Laboratorium</Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.chipRow}
+                      >
+                        {laboratoriumAktif.map((lab) => {
+                          const aktif = singleKodeLab === lab.kodeLab;
+                          return (
+                            <Pressable
+                              key={lab.idLab}
+                              onPress={() => setSingleKodeLab(lab.kodeLab)}
+                              style={[styles.chip, aktif && styles.chipActive]}
+                            >
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.chipText,
+                                  aktif && styles.chipTextActive,
+                                ]}
+                              >
+                                {lab.namaLab?.trim() || lab.nama || lab.kodeLab}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
                     <View style={styles.col}>
                       <TextField
-                        label="Grace Period (menit)"
+                        label="Toleransi"
                         value={singleGrace}
                         keyboardType="number-pad"
-                        placeholder="15"
+                        placeholder="15 mnt"
                         onChangeText={setSingleGrace}
                       />
                     </View>
-                    <View style={styles.col}>
-                      <TextField
-                        label="Nominal Denda (Rp)"
-                        value={singleDenda}
-                        keyboardType="number-pad"
-                        placeholder="10000"
-                        onChangeText={setSingleDenda}
-                      />
-                    </View>
                   </View>
+                  {laboratoriumAktif.length === 0 ? (
+                    <Text style={styles.helpText}>
+                      Belum ada laboratorium aktif.
+                    </Text>
+                  ) : null}
                 </View>
               ) : (
                 <View style={styles.singleFields}>
@@ -637,6 +627,28 @@ export default function BulkInsertScreen() {
             </View>
           )}
         </ScrollView>
+
+        {modeInput === 'BULK' && daftarBaris.length > 0 ? (
+          <View style={styles.stickyFooter}>
+            <Pressable
+              disabled={menyimpan || jumlahAccepted === 0}
+              onPress={() => void eksekusiSimpanBulk()}
+              style={({ pressed }) => [
+                styles.submitBtn,
+                (menyimpan || jumlahAccepted === 0) && styles.disabledBtn,
+                pressed && !menyimpan && jumlahAccepted > 0 && styles.pressed,
+              ]}
+            >
+              {menyimpan ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.submitBtnText}>
+                  Simpan {jumlahAccepted} Baris Diterima
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        ) : null}
       </SafeAreaView>
 
       <BottomSheet
@@ -672,7 +684,10 @@ export default function BulkInsertScreen() {
                       </Text>
                       {item.kodeLab ? (
                         <Text style={styles.pickerItemSub}>
-                          Lab {item.kodeLab}
+                          {daftarLaboratorium.find((lab) => lab.idLab === item.labId)?.namaLab?.trim() ||
+                            daftarLaboratorium.find((lab) => lab.idLab === item.labId)?.nama ||
+                            item.kodeLab ||
+                            'Laboratorium'}
                         </Text>
                       ) : null}
                     </View>
@@ -708,16 +723,25 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 20,
-    paddingBottom: 36,
-    gap: 14,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 24,
+    gap: 9,
+  },
+  stickyFooter: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+    backgroundColor: Colors.light.background,
+    paddingHorizontal: 14,
+    paddingTop: 7,
+    paddingBottom: 7,
   },
   segmentRow: {
     flexDirection: 'row',
     backgroundColor: Colors.light.backgroundElement,
     borderRadius: Radii.lg,
-    padding: 4,
-    gap: 4,
+    padding: 3,
+    gap: 3,
   },
   segmentBtn: {
     flex: 1,
@@ -778,7 +802,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 40,
+    minHeight: 38,
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: Colors.light.border,
@@ -801,8 +825,8 @@ const styles = StyleSheet.create({
     borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    padding: 14,
-    gap: 8,
+    padding: 10,
+    gap: 6,
     ...Shadows.subtle,
   },
   csvHeaderRow: {
@@ -830,7 +854,7 @@ const styles = StyleSheet.create({
     color: Colors.light.primary,
   },
   csvTextArea: {
-    minHeight: 110,
+    minHeight: 82,
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: Colors.light.border,
@@ -858,17 +882,18 @@ const styles = StyleSheet.create({
     borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    padding: 16,
-    gap: 14,
+    padding: 12,
+    gap: 10,
     ...Shadows.card,
   },
-  singleTitle: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 15,
-    color: Colors.light.text,
-  },
   singleFields: {
-    gap: 12,
+    gap: 8,
+  },
+  helpText: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Colors.light.textSecondary,
   },
   rowTwo: {
     flexDirection: 'row',
@@ -876,6 +901,9 @@ const styles = StyleSheet.create({
   },
   col: {
     flex: 1,
+  },
+  labCompact: {
+    maxWidth: '66%',
   },
   fieldGroup: {
     gap: 6,
@@ -888,10 +916,13 @@ const styles = StyleSheet.create({
   chipRow: {
     flexDirection: 'row',
     gap: 8,
+    paddingVertical: 4,
   },
   chip: {
-    flex: 1,
-    minHeight: 40,
+    height: 38,
+    maxWidth: 150,
+    minWidth: 72,
+    paddingHorizontal: 10,
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: Colors.light.border,

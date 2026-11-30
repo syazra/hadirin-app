@@ -7,10 +7,12 @@ import {
     getDocs,
     query,
     serverTimestamp,
+    setDoc,
     updateDoc,
     where,
 } from '@react-native-firebase/firestore';
 
+import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import type {
     AlasanGagal,
@@ -78,6 +80,29 @@ interface DokumenPengguna {
   kodePeserta?: string;
 }
 
+async function pastikanPenggunaAslab(): Promise<Hasil<never> | null> {
+  const { auth, db } = getFirebaseServices();
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    return {
+      ok: false,
+      alasan: 'AUTENTIKASI_GAGAL',
+      pesan: 'Sesi login Anda telah berakhir. Silakan masuk kembali.',
+    };
+  }
+
+  const profil = await getDoc(doc(db, 'pengguna', uid));
+  if (!profil.exists() || profil.data()?.peran !== 'ASLAB') {
+    return {
+      ok: false,
+      alasan: 'TIDAK_BERWENANG',
+      pesan: 'Hanya Asisten Laboratorium (Aslab) yang dapat melakukan bulk insert.',
+    };
+  }
+
+  return null;
+}
+
 async function cariPenggunaByNimAtauEmail(
   nim: string,
   email: string,
@@ -127,33 +152,13 @@ async function cariAtauBuatLabId(input: InputBulkKelasLab): Promise<string> {
     query(collection(db, 'laboratorium'), where('kodeLab', '==', kodeLab)),
   );
 
-  if (!snapLab.empty) {
-    return snapLab.docs[0].id;
+  const labAktif = snapLab.docs.find((item) => item.data()?.aktif !== false);
+  if (labAktif) {
+    return labAktif.id;
   }
-
-  if (
-    !input.namaLab ||
-    !input.lokasiGedung ||
-    typeof input.latitude !== 'number' ||
-    typeof input.longitude !== 'number' ||
-    typeof input.radiusPresensi !== 'number'
-  ) {
-    throw new Error(
-      `Master ruang lab "${kodeLab}" belum terdaftar. Lengkapi namaLab, lokasiGedung, latitude, longitude, dan radiusPresensi.`,
-    );
-  }
-
-  const refLab = await addDoc(collection(db, 'laboratorium'), {
-    kodeLab,
-    nama: input.namaLab.trim(),
-    lokasiGedung: input.lokasiGedung.trim(),
-    latitude: input.latitude,
-    longitude: input.longitude,
-    radiusPresensi: input.radiusPresensi,
-    aktif: true,
-  });
-
-  return refLab.id;
+  throw new Error(
+    `Master ruang lab "${kodeLab}" belum terdaftar atau belum aktif. Buat atau aktifkan laboratorium melalui menu Laboratorium Aslab.`,
+  );
 }
 
 /**
@@ -176,6 +181,8 @@ export async function simpanBulkKelasLab(
   }
 
   try {
+    const akses = await pastikanPenggunaAslab();
+    if (akses) return akses;
     const { auth, db } = getFirebaseServices();
     const uidAslab = auth.currentUser?.uid;
     if (!uidAslab) {
@@ -217,7 +224,6 @@ export async function simpanBulkKelasLab(
         longitude: raw.longitude,
         radiusPresensi: raw.radiusPresensi,
         gracePeriodMenit: Number(raw.gracePeriodMenit),
-        nominalDenda: Number(raw.nominalDenda),
       };
 
       const namaPraktikum = formatNamaPraktikum(
@@ -255,7 +261,7 @@ export async function simpanBulkKelasLab(
           labId,
           kodeLab: inputLengkap.kodeLab,
           gracePeriodMenit: inputLengkap.gracePeriodMenit,
-          nominalDenda: inputLengkap.nominalDenda,
+          nominalDenda: NOMINAL_DENDA_TETAP_RUPIAH,
           diarsipkan: false,
           dibuatPada: serverTimestamp(),
           diperbaruiPada: serverTimestamp(),
@@ -322,6 +328,8 @@ export async function simpanBulkPraktikan(
   }
 
   try {
+    const akses = await pastikanPenggunaAslab();
+    if (akses) return akses;
     const { db } = getFirebaseServices();
     const snapKelas = await getDoc(doc(db, 'kelas', kelasId));
     if (!snapKelas.exists()) {
@@ -329,6 +337,13 @@ export async function simpanBulkPraktikan(
         ok: false,
         alasan: 'DATA_TIDAK_DITEMUKAN',
         pesan: 'Kelas praktikum tujuan tidak ditemukan.',
+      };
+    }
+    if (snapKelas.data()?.diarsipkan === true) {
+      return {
+        ok: false,
+        alasan: 'DATA_DIARSIPKAN',
+        pesan: 'Kelas sudah diarsipkan dan tidak menerima praktikan baru.',
       };
     }
 
@@ -364,7 +379,7 @@ export async function simpanBulkPraktikan(
           continue;
         }
 
-        const snapAnggota = await getDocs(
+        const anggotaAktif = await getDocs(
           query(
             collection(db, 'keanggotaan'),
             where('kelasId', '==', kelasId),
@@ -372,8 +387,7 @@ export async function simpanBulkPraktikan(
             where('status', '==', 'AKTIF'),
           ),
         );
-
-        if (!snapAnggota.empty) {
+        if (!anggotaAktif.empty) {
           detailGagal.push({
             nomorBaris: baris.nomorBaris,
             pesan: `Praktikan ${nama} (${nim}) sudah terdaftar aktif di kelas ini.`,
@@ -381,14 +395,24 @@ export async function simpanBulkPraktikan(
           continue;
         }
 
-        await addDoc(collection(db, 'keanggotaan'), {
-          kelasId,
-          uid: pengguna.uid,
-          nama: pengguna.nama || nama,
-          nim: pengguna.nim || nim,
-          peran: 'PRAKTIKAN',
-          status: 'AKTIF',
-        });
+        const refAnggota = doc(
+          db,
+          'keanggotaan',
+          `${kelasId}_${pengguna.uid}`,
+        );
+        const snapAnggota = await getDoc(refAnggota);
+        if (snapAnggota.exists()) {
+          await updateDoc(refAnggota, { status: 'AKTIF' });
+        } else {
+          await setDoc(refAnggota, {
+            kelasId,
+            uid: pengguna.uid,
+            nama: pengguna.nama || nama,
+            nim: pengguna.nim || nim,
+            peran: 'PRAKTIKAN',
+            status: 'AKTIF',
+          });
+        }
 
         berhasil += 1;
       } catch (errBaris) {
@@ -453,6 +477,8 @@ export async function simpanBulkAsisten(
   }
 
   try {
+    const akses = await pastikanPenggunaAslab();
+    if (akses) return akses;
     const { db } = getFirebaseServices();
     const refKelas = doc(db, 'kelas', kelasId);
     const snapKelas = await getDoc(refKelas);
@@ -465,6 +491,13 @@ export async function simpanBulkAsisten(
     }
 
     const dataKelas = snapKelas.data() ?? {};
+    if (dataKelas.diarsipkan === true) {
+      return {
+        ok: false,
+        alasan: 'DATA_DIARSIPKAN',
+        pesan: 'Kelas sudah diarsipkan dan tidak menerima Asisten baru.',
+      };
+    }
     let asistenUtamaSaatIni = String(dataKelas.asistenUid ?? '').trim();
 
     let berhasil = 0;
@@ -507,7 +540,7 @@ export async function simpanBulkAsisten(
           continue;
         }
 
-        const snapAnggota = await getDocs(
+        const anggotaAktif = await getDocs(
           query(
             collection(db, 'keanggotaan'),
             where('kelasId', '==', kelasId),
@@ -515,8 +548,7 @@ export async function simpanBulkAsisten(
             where('status', '==', 'AKTIF'),
           ),
         );
-
-        if (!snapAnggota.empty) {
+        if (!anggotaAktif.empty) {
           detailGagal.push({
             nomorBaris: baris.nomorBaris,
             pesan: `Asisten ${nama} (${nim}) sudah ditugaskan pada kelas ini.`,
@@ -524,14 +556,24 @@ export async function simpanBulkAsisten(
           continue;
         }
 
-        await addDoc(collection(db, 'keanggotaan'), {
-          kelasId,
-          uid: pengguna.uid,
-          nama: pengguna.nama || nama,
-          nim: pengguna.nim || nim,
-          peran: 'ASISTEN',
-          status: 'AKTIF',
-        });
+        const refAnggota = doc(
+          db,
+          'keanggotaan',
+          `${kelasId}_${pengguna.uid}`,
+        );
+        const snapAnggota = await getDoc(refAnggota);
+        if (snapAnggota.exists()) {
+          await updateDoc(refAnggota, { status: 'AKTIF' });
+        } else {
+          await setDoc(refAnggota, {
+            kelasId,
+            uid: pengguna.uid,
+            nama: pengguna.nama || nama,
+            nim: pengguna.nim || nim,
+            peran: 'ASISTEN',
+            status: 'AKTIF',
+          });
+        }
 
         if (!asistenUtamaSaatIni) {
           asistenUtamaSaatIni = pengguna.uid;
@@ -542,7 +584,7 @@ export async function simpanBulkAsisten(
           });
         } else {
           await updateDoc(refKelas, {
-            asistenUids: arrayUnion(pengguna.uid),
+            asistenUids: arrayUnion(asistenUtamaSaatIni, pengguna.uid),
             diperbaruiPada: serverTimestamp(),
           });
         }

@@ -12,6 +12,7 @@ export type HasilCekKesiapanLokasi =
     };
 
 let activeSubscription: Location.LocationSubscription | null = null;
+let lokasiWatcherGeneration = 0;
 
 export function petakanLokasiKeKoordinat(
   lokasi: Location.LocationObject,
@@ -88,6 +89,7 @@ export async function ambilPosisiSekarang(): Promise<KoordinatPengguna> {
  * Menghentikan pemantauan lokasi yang sedang aktif (jika ada).
  */
 export function hentikanSemuaPantauanLokasi(): void {
+  lokasiWatcherGeneration += 1;
   if (activeSubscription) {
     try {
       activeSubscription.remove();
@@ -106,6 +108,7 @@ export async function mulaiPantauLokasi(
   onUpdate: (posisi: KoordinatPengguna) => void,
 ): Promise<() => void> {
   hentikanSemuaPantauanLokasi();
+  const generation = lokasiWatcherGeneration;
 
   const subscription = await Location.watchPositionAsync(
     {
@@ -117,6 +120,15 @@ export async function mulaiPantauLokasi(
       onUpdate(petakanLokasiKeKoordinat(lokasi));
     },
   );
+
+  if (generation !== lokasiWatcherGeneration) {
+    try {
+      subscription.remove();
+    } catch {
+      // Abaikan error teardown subscription yang sudah tidak aktif.
+    }
+    return () => {};
+  }
 
   activeSubscription = subscription;
   let sudahDibersihkan = false;

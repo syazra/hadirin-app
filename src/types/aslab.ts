@@ -34,7 +34,6 @@ export interface InputBulkKelasLab {
   longitude?: number;
   radiusPresensi?: number;
   gracePeriodMenit: number;
-  nominalDenda: number;
 }
 
 export interface InputBulkPraktikan {

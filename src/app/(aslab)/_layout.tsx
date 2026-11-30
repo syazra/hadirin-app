@@ -1,14 +1,16 @@
-import { Tabs, useRouter } from 'expo-router';
+import { Redirect, Tabs, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { IconMapPin, IconPlus, IconUsers } from '@/components/ui/icons';
 import { Colors, Fonts } from '@/constants/theme';
+import { useAuth } from '@/hooks/use-auth';
 import { keluar } from '@/services/auth-service';
 
 export default function AslabLayout() {
   const router = useRouter();
+  const { pengguna, loading, profilBelumLengkap } = useAuth();
   const [konfirmasiKeluarTerbuka, setKonfirmasiKeluarTerbuka] = useState(false);
   const [keluarMemuat, setKeluarMemuat] = useState(false);
   const mountedRef = useRef(true);
@@ -35,6 +37,18 @@ export default function AslabLayout() {
 
     router.replace('/(auth)/login');
   };
+
+  if (loading) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator color={Colors.light.primary} />
+      </View>
+    );
+  }
+
+  if (!pengguna || profilBelumLengkap || pengguna.peran !== 'ASLAB') {
+    return <Redirect href="/" />;
+  }
 
   return (
     <>
