@@ -337,6 +337,7 @@ export default function DetailKelasScreen() {
 
   const { pengguna } = useAuth();
   const adalahAslab = pengguna?.peran === 'ASLAB';
+  const adalahAsisten = pengguna?.peran === 'ASISTEN';
 
   const stateAslab = useKelasAslab({
     sertakanArsip: true,
@@ -822,7 +823,11 @@ export default function DetailKelasScreen() {
             jumlahSesi={jumlahSesiAktif}
             jumlahPraktikan={jumlahPesertaAktif}
             onGanti={setFilter}
-            onTambah={kelasAktif.diarsipkan ? undefined : handleTekanTambah}
+            onTambah={
+              kelasAktif.diarsipkan || (filter === 'praktikan' && !adalahAslab)
+                ? undefined
+                : handleTekanTambah
+            }
           />
         </View>
 
@@ -1117,7 +1122,7 @@ export default function DetailKelasScreen() {
                                   Nonaktif
                                 </Text>
                               </View>
-                            ) : !kelasAktif.diarsipkan ? (
+                            ) : !kelasAktif.diarsipkan && !adalahAsisten ? (
                               <Pressable
                                 disabled={loadingStatusPeserta}
                                 onPress={() => setPesertaDinonaktifkan(item)}
@@ -1223,18 +1228,20 @@ export default function DetailKelasScreen() {
         />
       ) : null}
 
-      <TambahPesertaSheet
-        visible={tambahPesertaTerbuka}
-        loading={loadingTambahPeserta}
-        errorPesan={errorTambahPeserta}
-        onSubmit={handleTambahPeserta}
-        onTutup={() => {
-          if (!loadingTambahPeserta) setTambahPesertaTerbuka(false);
-        }}
-      />
+      {adalahAslab ? (
+        <TambahPesertaSheet
+          visible={tambahPesertaTerbuka}
+          loading={loadingTambahPeserta}
+          errorPesan={errorTambahPeserta}
+          onSubmit={handleTambahPeserta}
+          onTutup={() => {
+            if (!loadingTambahPeserta) setTambahPesertaTerbuka(false);
+          }}
+        />
+      ) : null}
 
       <ConfirmSheet
-        visible={pesertaDinonaktifkan !== null}
+        visible={adalahAslab && pesertaDinonaktifkan !== null}
         judul="Nonaktifkan peserta?"
         pesan={
           pesertaDinonaktifkan
