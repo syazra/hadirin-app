@@ -20,7 +20,6 @@ import {
   SesiFormSheet,
   type NilaiFormSesi,
 } from '@/components/asisten/sesi-form-sheet';
-import { TambahPesertaSheet } from '@/components/asisten/tambah-peserta-sheet';
 import {
   KelasFormSheet,
   type NilaiFormKelas,
@@ -59,7 +58,6 @@ import {
 import {
   aktifkanPeserta,
   nonaktifkanPeserta,
-  tambahPesertaByKode,
 } from '@/services/peserta-service';
 import {
   arsipkanSesi,
@@ -76,7 +74,7 @@ type FilterKelasBarProps = {
   jumlahSesi: number;
   jumlahPraktikan: number;
   onGanti: (filter: FilterKelas) => void;
-  /** Dipanggil saat tombol + ditekan. Tombol disembunyikan jika tidak diberikan (mis. kelas diarsipkan). */
+  /** Dipanggil saat tombol + ditekan. Hanya tampil di tab Sesi untuk Asisten. */
   onTambah?: () => void;
 };
 
@@ -189,9 +187,7 @@ function FilterKelasBar({
           onPress={onTambah}
           scaleTo={0.9}
           accessibilityRole="button"
-          accessibilityLabel={
-            aktif === 'sesi' ? 'Tambah sesi' : 'Tambah praktikan'
-          }
+          accessibilityLabel="Tambah sesi"
           hitSlop={6}
           style={stylesFilter.tombolTambah}
         >
@@ -451,12 +447,6 @@ export default function DetailKelasScreen() {
   const [hapusTerbuka, setHapusTerbuka] = useState(false);
   const [loadingHapus, setLoadingHapus] = useState(false);
 
-  const [tambahPesertaTerbuka, setTambahPesertaTerbuka] = useState(false);
-  const [loadingTambahPeserta, setLoadingTambahPeserta] = useState(false);
-  const [errorTambahPeserta, setErrorTambahPeserta] = useState<string | null>(
-    null,
-  );
-
   const [pesertaStatusDiubah, setPesertaStatusDiubah] = useState<{
     peserta: Keanggotaan;
     status: 'AKTIF' | 'NONAKTIF';
@@ -528,21 +518,9 @@ export default function DetailKelasScreen() {
     router.back();
   };
 
-  const handleTambahPeserta = async (kodePeserta: string) => {
-    if (!kelasAktif || kelasAktif.diarsipkan) return;
-    setLoadingTambahPeserta(true);
-    setErrorTambahPeserta(null);
-    const hasil = await tambahPesertaByKode(kelasAktif.idKelas, kodePeserta);
-    setLoadingTambahPeserta(false);
-    if (!hasil.ok) {
-      setErrorTambahPeserta(hasil.pesan);
-      return;
-    }
-    setTambahPesertaTerbuka(false);
-  };
-
   const handleKonfirmasiStatusPeserta = async () => {
     if (
+      !adalahAslab ||
       !kelasAktif ||
       kelasAktif.diarsipkan ||
       !pesertaStatusDiubah ||
@@ -638,18 +616,12 @@ export default function DetailKelasScreen() {
     setSesiDiarsipkan(null);
   };
 
-  const handleTekanTambah = () => {
-    if (!kelasAktif || kelasAktif.diarsipkan) return;
-    if (filter === 'sesi') {
-      if (!adalahAsisten) return;
-      setModeFormSesi('tambah');
-      setSesiDiedit(null);
-      setErrorFormSesi(null);
-      setFormSesiTerbuka(true);
-    } else if (adalahAsisten) {
-      setErrorTambahPeserta(null);
-      setTambahPesertaTerbuka(true);
-    }
+  const handleTambahSesi = () => {
+    if (!kelasAktif || kelasAktif.diarsipkan || !adalahAsisten) return;
+    setModeFormSesi('tambah');
+    setSesiDiedit(null);
+    setErrorFormSesi(null);
+    setFormSesiTerbuka(true);
   };
 
   if (loadingKelas) {
@@ -709,7 +681,6 @@ export default function DetailKelasScreen() {
         options={{ title: kelasAktif.namaPraktikum || 'Detail Kelas' }}
       />
       <View style={styles.container}>
-        {/* Bagian atas: hero + keterangan toleransi/denda + segment bar */}
         <View style={styles.headerTetap}>
           <EnterView delay={0}>
             <BrandGradient
@@ -834,10 +805,9 @@ export default function DetailKelasScreen() {
             jumlahPraktikan={jumlahPesertaAktif}
             onGanti={setFilter}
             onTambah={
-              kelasAktif.diarsipkan ||
-              (filter === 'sesi' ? !adalahAsisten : !adalahAsisten)
-                ? undefined
-                : handleTekanTambah
+              !kelasAktif.diarsipkan && filter === 'sesi' && adalahAsisten
+                ? handleTambahSesi
+                : undefined
             }
           />
         </View>
@@ -874,7 +844,9 @@ export default function DetailKelasScreen() {
                     pesan={
                       kelasAktif.diarsipkan
                         ? 'Tidak ada sesi pada kelas arsip ini.'
-                        : 'Tekan tombol + untuk menambah sesi praktikum.'
+                        : adalahAsisten
+                          ? 'Tekan tombol + untuk menambah sesi praktikum.'
+                          : 'Belum ada sesi praktikum pada kelas ini.'
                     }
                   />
                 ) : (
@@ -1085,7 +1057,9 @@ export default function DetailKelasScreen() {
                     pesan={
                       kelasAktif.diarsipkan
                         ? 'Tidak ada praktikan pada kelas arsip ini.'
-                        : 'Tambahkan praktikan dengan 8 karakter kode peserta.'
+                        : adalahAslab
+                          ? 'Kelola penambahan atau pemindahan praktikan melalui menu Kelola Praktikan Aslab.'
+                          : 'Belum ada praktikan yang terdaftar pada kelas ini.'
                     }
                   />
                 ) : (
@@ -1129,44 +1103,46 @@ export default function DetailKelasScreen() {
                               <Text style={styles.nimMono}>{item.nim}</Text>
                             </View>
 
-                            {isNonaktif ? (
-                              <Pressable
-                                disabled={loadingStatusPeserta}
-                                onPress={() =>
-                                  setPesertaStatusDiubah({
-                                    peserta: item,
-                                    status: 'AKTIF',
-                                  })
-                                }
-                                accessibilityRole="button"
-                                style={({ pressed }) => [
-                                  styles.tombolSekunder,
-                                  pressed && styles.ditekan,
-                                ]}
-                              >
-                                <Text style={styles.tombolSekunderTeks}>
-                                  Aktifkan
-                                </Text>
-                              </Pressable>
-                            ) : !kelasAktif.diarsipkan ? (
-                              <Pressable
-                                disabled={loadingStatusPeserta}
-                                onPress={() =>
-                                  setPesertaStatusDiubah({
-                                    peserta: item,
-                                    status: 'NONAKTIF',
-                                  })
-                                }
-                                accessibilityRole="button"
-                                style={({ pressed }) => [
-                                  styles.tombolBahaya,
-                                  pressed && styles.ditekan,
-                                ]}
-                              >
-                                <Text style={styles.tombolBahayaTeks}>
-                                  Nonaktifkan
-                                </Text>
-                              </Pressable>
+                            {!kelasAktif.diarsipkan && adalahAslab ? (
+                              isNonaktif ? (
+                                <Pressable
+                                  disabled={loadingStatusPeserta}
+                                  onPress={() =>
+                                    setPesertaStatusDiubah({
+                                      peserta: item,
+                                      status: 'AKTIF',
+                                    })
+                                  }
+                                  accessibilityRole="button"
+                                  style={({ pressed }) => [
+                                    styles.tombolSekunder,
+                                    pressed && styles.ditekan,
+                                  ]}
+                                >
+                                  <Text style={styles.tombolSekunderTeks}>
+                                    Aktifkan
+                                  </Text>
+                                </Pressable>
+                              ) : (
+                                <Pressable
+                                  disabled={loadingStatusPeserta}
+                                  onPress={() =>
+                                    setPesertaStatusDiubah({
+                                      peserta: item,
+                                      status: 'NONAKTIF',
+                                    })
+                                  }
+                                  accessibilityRole="button"
+                                  style={({ pressed }) => [
+                                    styles.tombolBahaya,
+                                    pressed && styles.ditekan,
+                                  ]}
+                                >
+                                  <Text style={styles.tombolBahayaTeks}>
+                                    Nonaktifkan
+                                  </Text>
+                                </Pressable>
+                              )
                             ) : null}
                           </View>
                         </EnterView>
@@ -1196,38 +1172,42 @@ export default function DetailKelasScreen() {
         />
       ) : null}
 
-      {adalahAsisten ? <SesiFormSheet
-        visible={formSesiTerbuka}
-        mode={modeFormSesi}
-        sesiAwal={sesiDiedit}
-        loading={loadingSimpanSesi}
-        errorPesan={errorFormSesi}
-        onSubmit={handleSimpanSesi}
-        onTutup={() => {
-          if (!loadingSimpanSesi) {
-            setFormSesiTerbuka(false);
-            setSesiDiedit(null);
-          }
-        }}
-      /> : null}
+      {adalahAsisten ? (
+        <SesiFormSheet
+          visible={formSesiTerbuka}
+          mode={modeFormSesi}
+          sesiAwal={sesiDiedit}
+          loading={loadingSimpanSesi}
+          errorPesan={errorFormSesi}
+          onSubmit={handleSimpanSesi}
+          onTutup={() => {
+            if (!loadingSimpanSesi) {
+              setFormSesiTerbuka(false);
+              setSesiDiedit(null);
+            }
+          }}
+        />
+      ) : null}
 
-      {adalahAsisten ? <ConfirmSheet
-        visible={sesiDiarsipkan !== null}
-        judul="Arsipkan sesi?"
-        pesan={
-          sesiDiarsipkan
-            ? `Sesi "${sesiDiarsipkan.judul}" akan diarsipkan. Riwayat presensi dan izin tetap tersimpan.`
-            : ''
-        }
-        labelKonfirmasi="Arsipkan"
-        labelLoading="Mengarsipkan…"
-        loading={loadingArsipSesi}
-        destructive
-        onKonfirmasi={handleKonfirmasiArsipSesi}
-        onBatal={() => {
-          if (!loadingArsipSesi) setSesiDiarsipkan(null);
-        }}
-      /> : null}
+      {adalahAsisten ? (
+        <ConfirmSheet
+          visible={sesiDiarsipkan !== null}
+          judul="Arsipkan sesi?"
+          pesan={
+            sesiDiarsipkan
+              ? `Sesi "${sesiDiarsipkan.judul}" akan diarsipkan. Riwayat presensi dan izin tetap tersimpan.`
+              : ''
+          }
+          labelKonfirmasi="Arsipkan"
+          labelLoading="Mengarsipkan…"
+          loading={loadingArsipSesi}
+          destructive
+          onKonfirmasi={handleKonfirmasiArsipSesi}
+          onBatal={() => {
+            if (!loadingArsipSesi) setSesiDiarsipkan(null);
+          }}
+        />
+      ) : null}
 
       <ConfirmSheet
         visible={arsipTerbuka}
@@ -1259,20 +1239,8 @@ export default function DetailKelasScreen() {
         />
       ) : null}
 
-      {adalahAsisten ? (
-        <TambahPesertaSheet
-          visible={tambahPesertaTerbuka}
-          loading={loadingTambahPeserta}
-          errorPesan={errorTambahPeserta}
-          onSubmit={handleTambahPeserta}
-          onTutup={() => {
-            if (!loadingTambahPeserta) setTambahPesertaTerbuka(false);
-          }}
-        />
-      ) : null}
-
       <ConfirmSheet
-        visible={pesertaStatusDiubah !== null}
+        visible={adalahAslab && pesertaStatusDiubah !== null}
         judul={
           pesertaStatusDiubah?.status === 'AKTIF'
             ? 'Aktifkan peserta?'
@@ -1456,12 +1424,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: Colors.light.accent,
-  },
-  infoKebijakanLab: {
-    fontFamily: Fonts.sansMedium,
-    fontSize: 11.5,
-    color: Colors.light.accent,
-    opacity: 0.85,
   },
   barisAtas: {
     flexDirection: 'row',

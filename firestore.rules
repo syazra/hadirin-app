@@ -441,23 +441,13 @@ service cloud.firestore {
     }
 
     function anggotaBaruValid(anggotaId) {
-      return (isAslab() || isPemilikKelas(request.resource.data.kelasId))
+      return isAslab()
         && request.resource.data.keys().hasAll(['kelasId', 'uid', 'nama', 'nim', 'status'])
         && request.resource.data.keys().hasOnly(['kelasId', 'uid', 'nama', 'nim', 'status', 'peran'])
         && request.resource.data.kelasId is string
         && request.resource.data.uid is string
         && anggotaId == request.resource.data.kelasId + '_' + request.resource.data.uid
         && exists(pathKelas(request.resource.data.kelasId))
-        && (
-          isAslab()
-          || (
-            isPemilikKelas(request.resource.data.kelasId)
-            && guardKelasBelumAktif(request.resource.data.kelasId)
-            && guardAnggotaSinkron(request.resource.data.kelasId)
-            && getAfter(pathSessionMembershipGuard(request.resource.data.kelasId)).data.activeSesiId == null
-            && !exists(pathActiveSessionLock(request.resource.data.uid))
-          )
-        )
         && kelasAktif(request.resource.data.kelasId)
         && request.resource.data.status == 'AKTIF'
         && (!('peran' in request.resource.data) || request.resource.data.peran == 'PRAKTIKAN')
@@ -485,12 +475,10 @@ service cloud.firestore {
     }
 
     function anggotaStatusUpdateValid(anggotaId) {
-      return (
-          (isPemilikKelas(resource.data.kelasId) && guardAnggotaSinkron(resource.data.kelasId))
-          || isAslab()
-        )
+      return isAslab()
         && resource.data.kelasId is string
         && resource.data.uid is string
+        && anggotaId == resource.data.kelasId + '_' + resource.data.uid
         && exists(pathKelas(resource.data.kelasId))
         && kelasAktif(resource.data.kelasId)
         && get(pathPengguna(resource.data.uid)).data.peran == 'PRAKTIKAN'
@@ -500,16 +488,7 @@ service cloud.firestore {
         && request.resource.data.nim == resource.data.nim
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
-        && request.resource.data.status in ['AKTIF', 'NONAKTIF']
-        && (
-          request.resource.data.status == 'NONAKTIF'
-          || isAslab()
-          || (
-            guardKelasBelumAktif(resource.data.kelasId)
-            && getAfter(pathSessionMembershipGuard(resource.data.kelasId)).data.activeSesiId == null
-            && !exists(pathActiveSessionLock(resource.data.uid))
-          )
-        );
+        && request.resource.data.status in ['AKTIF', 'NONAKTIF'];
     }
 
     function sesiBaruValid(sesiId) {
@@ -735,8 +714,8 @@ service cloud.firestore {
     }
 
     match /pengguna/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
-      allow list: if isAslab() && resource.data.peran == 'ASISTEN';
+      allow get: if signedIn() && (request.auth.uid == uid || isAslab());
+      allow list: if isAslab() && resource.data.peran in ['ASISTEN', 'PRAKTIKAN'];
       allow create: if profilBaruValid(uid);
       allow update, delete: if false;
 
@@ -752,9 +731,8 @@ service cloud.firestore {
     }
 
     match /kodePeserta/{kode} {
-      allow get: if isAsisten() || kodeMilikSendiri(kode);
-      allow list: if isAsisten()
-        && (!('peran' in resource.data) || resource.data.peran == 'PRAKTIKAN');
+      allow get: if kodeMilikSendiri(kode);
+      allow list: if false;
       allow create: if mappingBaruValid(kode);
       allow update, delete: if false;
     }
@@ -825,7 +803,7 @@ service cloud.firestore {
           && kelasAktif(resource.data.kelasId)
           && anggotaAktif(resource.data.kelasId, request.auth.uid)
         ) || (
-          signedIn()
+          isPraktikan()
           && resource.data.diarsipkan == false
           && resource.data.labId is string
           && resource.data.labId.size() > 0

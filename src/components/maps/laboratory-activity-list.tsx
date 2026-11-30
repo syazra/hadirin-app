@@ -17,6 +17,10 @@ import {
 
 export interface LaboratoryActivityListProps {
   labId: string | null | undefined;
+  kelasIds?: string[];
+  loadingKelas?: boolean;
+  errorKelas?: string | null;
+  onRetryKelas?: () => void;
 }
 
 function KartuAktivitas({
@@ -78,6 +82,10 @@ function KartuAktivitas({
 
 export function LaboratoryActivityList({
   labId,
+  kelasIds,
+  loadingKelas = false,
+  errorKelas,
+  onRetryKelas,
 }: LaboratoryActivityListProps) {
   const {
     currentActivities,
@@ -85,7 +93,33 @@ export function LaboratoryActivityList({
     loading,
     error,
     muatUlang,
-  } = useLaboratoryActivities(labId);
+  } = useLaboratoryActivities(labId, kelasIds);
+
+  if (loadingKelas) {
+    return (
+      <View style={styles.centerBox}>
+        <ActivityIndicator size="small" color={Colors.light.primary} />
+        <Text style={styles.helperText}>Memuat daftar kelas...</Text>
+      </View>
+    );
+  }
+
+  if (errorKelas) {
+    return (
+      <View style={styles.errorBox}>
+        <Text style={styles.errorTitle}>Gagal memuat kelas</Text>
+        <Text style={styles.helperText}>{errorKelas}</Text>
+        <Pressable
+          onPress={onRetryKelas}
+          style={styles.retryButton}
+          accessibilityRole="button"
+          disabled={!onRetryKelas}
+        >
+          <Text style={styles.retryText}>Coba Lagi</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   if (loading) {
     return (

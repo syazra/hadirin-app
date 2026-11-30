@@ -16,9 +16,20 @@ import type { Laboratorium } from '@/types';
 type Props = {
   laboratorium: Laboratorium | null;
   onClose: () => void;
+  kelasIds?: string[];
+  loadingKelas?: boolean;
+  errorKelas?: string | null;
+  onRetryKelas?: () => void;
 };
 
-export default function LaboratoryInfoSheet({ laboratorium, onClose }: Props) {
+export default function LaboratoryInfoSheet({
+  laboratorium,
+  onClose,
+  kelasIds,
+  loadingKelas,
+  errorKelas,
+  onRetryKelas,
+}: Props) {
   const [cachedLab, setCachedLab] = useState<Laboratorium | null>(laboratorium);
 
   if (laboratorium && laboratorium !== cachedLab) {
@@ -69,7 +80,13 @@ export default function LaboratoryInfoSheet({ laboratorium, onClose }: Props) {
           </View>
 
           <Text style={styles.sectionTitle}>Aktivitas Laboratorium</Text>
-          <LaboratoryActivityList labId={displayLab.idLab} />
+          <LaboratoryActivityList
+            labId={displayLab.idLab}
+            kelasIds={kelasIds}
+            loadingKelas={loadingKelas}
+            errorKelas={errorKelas}
+            onRetryKelas={onRetryKelas}
+          />
         </ScrollView>
       ) : null}
     </BottomSheet>
