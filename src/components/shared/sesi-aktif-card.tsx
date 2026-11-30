@@ -7,7 +7,7 @@ import {
   IconClock,
   IconMapPin,
 } from '@/components/ui/icons';
-import { LivePulseDot, PopBadge, PressableScale, ShimmerBox } from '@/components/ui/motion';
+import { PopBadge, PressableScale, ShimmerBox } from '@/components/ui/motion';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 
 export interface SesiAktifCardProps {
@@ -33,7 +33,6 @@ export function SesiAktifCard({
     <BrandGradient variant="brand" style={[styles.activeSessionCard, Shadows.primaryGlow]}>
       <View style={styles.activeSessionTop}>
         <View style={styles.aktifPill}>
-          <LivePulseDot color="#FFFFFF" size={6} />
           <Text style={styles.aktifPillText}>Sesi aktif</Text>
         </View>
         {infoKananAtas ? (

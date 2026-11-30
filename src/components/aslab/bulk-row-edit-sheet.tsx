@@ -11,6 +11,7 @@ import {
 import { AppButton } from '@/components/ui/app-button';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { TextField } from '@/components/ui/text-field';
+import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import { Colors, Fonts, Radii } from '@/constants/theme';
 import {
   DAFTAR_KODE_LAB,
@@ -59,12 +60,21 @@ export function BulkRowEditSheet({
       ? String(dataKelasAwal.gracePeriodMenit)
       : '15',
   );
-  const [nominalDenda, setNominalDenda] = useState(
-    dataKelasAwal.nominalDenda !== undefined
-      ? String(dataKelasAwal.nominalDenda)
-      : '10000',
+  const [namaLab, setNamaLab] = useState(dataKelasAwal.namaLab ?? '');
+  const [lokasiGedung, setLokasiGedung] = useState(
+    dataKelasAwal.lokasiGedung ?? '',
   );
-
+  const [latitude, setLatitude] = useState(
+    dataKelasAwal.latitude !== undefined ? String(dataKelasAwal.latitude) : '',
+  );
+  const [longitude, setLongitude] = useState(
+    dataKelasAwal.longitude !== undefined ? String(dataKelasAwal.longitude) : '',
+  );
+  const [radiusPresensi, setRadiusPresensi] = useState(
+    dataKelasAwal.radiusPresensi !== undefined
+      ? String(dataKelasAwal.radiusPresensi)
+      : '',
+  );
   // State khusus PRAKTIKAN & ASISTEN
   const [nim, setNim] = useState(dataOrangAwal.nim ?? '');
   const [nama, setNama] = useState(dataOrangAwal.nama ?? '');
@@ -81,8 +91,14 @@ export function BulkRowEditSheet({
       const kelasClean = kodeKelas.trim().toUpperCase();
       const tahunAngka = Number(tahun.trim());
       const graceAngka = Number(gracePeriodMenit.trim());
-      const dendaAngka = Number(nominalDenda.trim());
-
+      const latitudeAngka =
+        latitude.trim() === '' ? undefined : Number(latitude.trim().replace(',', '.'));
+      const longitudeAngka =
+        longitude.trim() === '' ? undefined : Number(longitude.trim().replace(',', '.'));
+      const radiusAngka =
+        radiusPresensi.trim() === ''
+          ? undefined
+          : Number(radiusPresensi.trim().replace(',', '.'));
       const errors: string[] = [];
       if (!mkClean) errors.push('Mata kuliah wajib diisi.');
       if (!kelasClean) errors.push('Kode kelas wajib diisi.');
@@ -92,13 +108,31 @@ export function BulkRowEditSheet({
       if (!isKodeLabValid(kodeLab)) {
         errors.push('Kode lab harus B, C, D, atau AP.');
       }
-      if (!Number.isFinite(graceAngka) || graceAngka < 0) {
-        errors.push('Grace period harus berupa angka >= 0.');
+      if (
+        !Number.isInteger(graceAngka) ||
+        graceAngka < 0 ||
+        graceAngka > 120
+      ) {
+        errors.push('Grace period harus bilangan bulat antara 0 hingga 120 menit.');
       }
-      if (!Number.isFinite(dendaAngka) || dendaAngka < 0) {
-        errors.push('Nominal denda harus berupa angka >= 0.');
+      if (
+        latitudeAngka !== undefined &&
+        (!Number.isFinite(latitudeAngka) || latitudeAngka < -90 || latitudeAngka > 90)
+      ) {
+        errors.push('Latitude tidak valid.');
       }
-
+      if (
+        longitudeAngka !== undefined &&
+        (!Number.isFinite(longitudeAngka) || longitudeAngka < -180 || longitudeAngka > 180)
+      ) {
+        errors.push('Longitude tidak valid.');
+      }
+      if (
+        radiusAngka !== undefined &&
+        (!Number.isFinite(radiusAngka) || radiusAngka < 1 || radiusAngka > 1000)
+      ) {
+        errors.push('Radius presensi harus antara 1 hingga 1000 meter.');
+      }
       if (errors.length > 0) {
         Alert.alert('Data belum lengkap', errors.join('\n'));
         return;
@@ -113,7 +147,11 @@ export function BulkRowEditSheet({
         namaPraktikum: formatNamaPraktikum(mkClean, kelasClean, tahunAngka),
         kodeLab,
         gracePeriodMenit: graceAngka,
-        nominalDenda: dendaAngka,
+        namaLab: namaLab.trim() || undefined,
+        lokasiGedung: lokasiGedung.trim() || undefined,
+        latitude: latitudeAngka,
+        longitude: longitudeAngka,
+        radiusPresensi: radiusAngka,
       };
 
       onSimpanBaris({
@@ -219,7 +257,11 @@ export function BulkRowEditSheet({
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Kode Laboratorium</Text>
-              <View style={styles.chipRow}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipRow}
+              >
                 {DAFTAR_KODE_LAB.map((kode) => {
                   const aktif = kodeLab === kode;
                   return (
@@ -239,29 +281,66 @@ export function BulkRowEditSheet({
                     </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
             </View>
 
+            <View style={styles.fields}>
+              <TextField
+                label="Grace Period (menit)"
+                value={gracePeriodMenit}
+                keyboardType="number-pad"
+                placeholder="15"
+                onChangeText={setGracePeriodMenit}
+              />
+            </View>
             <View style={styles.rowTwo}>
               <View style={styles.col}>
                 <TextField
-                  label="Grace Period (menit)"
-                  value={gracePeriodMenit}
-                  keyboardType="number-pad"
-                  placeholder="15"
-                  onChangeText={setGracePeriodMenit}
+                  label="Nama Lab (opsional)"
+                  value={namaLab}
+                  placeholder="Laboratorium B"
+                  onChangeText={setNamaLab}
                 />
               </View>
               <View style={styles.col}>
                 <TextField
-                  label="Nominal Denda (Rp)"
-                  value={nominalDenda}
-                  keyboardType="number-pad"
-                  placeholder="10000"
-                  onChangeText={setNominalDenda}
+                  label="Gedung (opsional)"
+                  value={lokasiGedung}
+                  placeholder="Gedung E"
+                  onChangeText={setLokasiGedung}
                 />
               </View>
             </View>
+            <View style={styles.rowTwo}>
+              <View style={styles.col}>
+                <TextField
+                  label="Latitude"
+                  value={latitude}
+                  keyboardType="decimal-pad"
+                  placeholder="-7.0482"
+                  onChangeText={setLatitude}
+                />
+              </View>
+              <View style={styles.col}>
+                <TextField
+                  label="Longitude"
+                  value={longitude}
+                  keyboardType="decimal-pad"
+                  placeholder="110.4407"
+                  onChangeText={setLongitude}
+                />
+              </View>
+            </View>
+            <TextField
+              label="Radius Presensi (meter)"
+              value={radiusPresensi}
+              keyboardType="number-pad"
+              placeholder="40"
+              onChangeText={setRadiusPresensi}
+            />
+            <Text style={styles.helpText}>
+              Denda tetap Rp{NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis.
+            </Text>
           </View>
         ) : (
           <View style={styles.fields}>
@@ -332,6 +411,12 @@ const styles = StyleSheet.create({
   fields: {
     gap: 12,
   },
+  helpText: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Colors.light.textSecondary,
+  },
   rowTwo: {
     flexDirection: 'row',
     gap: 10,
@@ -350,10 +435,11 @@ const styles = StyleSheet.create({
   chipRow: {
     flexDirection: 'row',
     gap: 8,
+    paddingVertical: 1,
   },
   chip: {
-    flex: 1,
     minHeight: 40,
+    minWidth: 82,
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: Colors.light.border,

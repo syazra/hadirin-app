@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   orderBy,
   query,
@@ -128,6 +129,29 @@ function payloadDokumen(data: InputLab): InputLab {
   };
 }
 
+async function pastikanAslabAktif(): Promise<Hasil<never> | null> {
+  const { auth, db } = getFirebaseServices();
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    return {
+      ok: false,
+      alasan: 'AUTENTIKASI_GAGAL',
+      pesan: 'Sesi login Anda telah berakhir. Silakan masuk kembali.',
+    };
+  }
+
+  const profil = await getDoc(doc(db, 'pengguna', uid));
+  if (!profil.exists() || profil.data()?.peran !== 'ASLAB') {
+    return {
+      ok: false,
+      alasan: 'TIDAK_BERWENANG',
+      pesan: 'Hanya Asisten Laboratorium (Aslab) yang dapat mengelola laboratorium.',
+    };
+  }
+
+  return null;
+}
+
 async function cekDuplikatKode(kodeLab: KodeLab, kecualiIdLab?: string): Promise<boolean> {
   const { db } = getFirebaseServices();
   const snap = await getDocs(
@@ -147,10 +171,18 @@ export async function ambilLaboratorium(): Promise<Hasil<Laboratorium[]>> {
       ok: true,
       data: snapshot.docs.map((item) => {
         const raw = item.data();
+        const namaLab =
+          typeof raw.namaLab === 'string' && raw.namaLab.trim()
+            ? raw.namaLab.trim()
+            : typeof raw.nama === 'string'
+              ? raw.nama.trim()
+              : '';
         return {
           ...(raw as Omit<Laboratorium, 'idLab' | 'aktif' | 'kodeLab'>),
           idLab: item.id,
           kodeLab: normalisasiKodeLab(String(raw.kodeLab ?? '')),
+          nama: namaLab,
+          namaLab,
           aktif: raw.aktif === true,
         };
       }),
@@ -167,6 +199,8 @@ export async function tambahLaboratorium(data: InputLab): Promise<Hasil<string>>
     if (!isFirebaseAvailable) {
       return { ok: false, alasan: 'TIDAK_DIKENAL', pesan: 'Firebase hanya tersedia di Android.' };
     }
+    const akses = await pastikanAslabAktif();
+    if (akses) return akses;
     const payload = payloadDokumen(data);
     if (await cekDuplikatKode(payload.kodeLab)) {
       return {
@@ -193,6 +227,8 @@ export async function ubahLaboratorium(idLab: string, data: InputLab): Promise<H
     if (!isFirebaseAvailable) {
       return { ok: false, alasan: 'TIDAK_DIKENAL', pesan: 'Firebase hanya tersedia di Android.' };
     }
+    const akses = await pastikanAslabAktif();
+    if (akses) return akses;
     const payload = payloadDokumen(data);
     if (await cekDuplikatKode(payload.kodeLab, idLab)) {
       return {
@@ -258,6 +294,8 @@ export async function hapusLaboratorium(idLab: string): Promise<Hasil<void>> {
         pesan: 'Sesi login Anda telah berakhir. Silakan masuk kembali.',
       };
     }
+    const akses = await pastikanAslabAktif();
+    if (akses) return akses;
 
     const relasi = await cekRelasiLaboratorium(idLab);
     if (relasi.adaRelasi) {

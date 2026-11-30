@@ -134,14 +134,6 @@ export function validasiBarisKelasLab(
     pesanError.push('Grace period harus antara 0 dan 180 menit.');
   }
 
-  if (
-    typeof data.nominalDenda !== 'number' ||
-    !Number.isFinite(data.nominalDenda) ||
-    data.nominalDenda < 0
-  ) {
-    pesanError.push('Nominal denda tidak boleh negatif.');
-  }
-
   if (data.latitude !== undefined) {
     if (
       !Number.isFinite(data.latitude) ||
@@ -298,7 +290,6 @@ export function parseBulkKelasLab(
       longitude: parseAngkaOpsional(row.longitude),
       radiusPresensi: parseAngkaOpsional(row.radiusPresensi),
       gracePeriodMenit: parseAngkaOpsional(row.gracePeriodMenit),
-      nominalDenda: parseAngkaOpsional(row.nominalDenda),
     };
 
     const { pesanError, lengkap } = validasiBarisKelasLab(data, kunciTerpakai);

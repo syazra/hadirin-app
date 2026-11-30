@@ -89,6 +89,7 @@ export function useUserLocation(
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      hentikanSemuaPantauanLokasi();
     };
   }, []);
 

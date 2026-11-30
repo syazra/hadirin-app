@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   IconArchive,
   IconChevronRight,
-  IconClock,
   IconEdit,
   IconMapPin,
   IconTrash,
@@ -19,6 +18,7 @@ type KelasCardProps = {
   onPress?: () => void;
   onEdit?: () => void;
   onArsip?: () => void;
+  onRestore?: () => void;
   onHapus?: () => void;
   subjudul?: string;
   labelLab?: string;
@@ -49,15 +49,12 @@ function buatInisialKelas(nama: string): string {
     .toUpperCase();
 }
 
-function formatRupiahSingkat(nominal: number): string {
-  return `Rp${nominal.toLocaleString('id-ID')}`;
-}
-
 export function KelasCard({
   kelas,
   onPress,
   onEdit,
   onArsip,
+  onRestore,
   onHapus,
   subjudul,
   labelLab,
@@ -70,7 +67,9 @@ export function KelasCard({
   const tone = getWarmPastelTone(kelas.namaPraktikum);
 
   const tampilkanFooter =
-    (!diarsipkan && Boolean(onEdit || onArsip)) || Boolean(onHapus);
+    (!diarsipkan && Boolean(onEdit || onArsip)) ||
+    (diarsipkan && Boolean(onRestore)) ||
+    Boolean(onHapus);
 
   return (
     <Pressable
@@ -143,21 +142,6 @@ export function KelasCard({
           </View>
         ) : null}
 
-        <View style={styles.metaChip}>
-          <IconClock size={13} color={Colors.light.warm} />
-          <Text style={styles.metaChipText}>
-            Toleransi {kelas.gracePeriodMenit} mnt
-          </Text>
-        </View>
-
-        <View style={styles.metaChip}>
-          <Text style={styles.metaChipText}>
-            {kelas.nominalDenda > 0
-              ? `Denda ${formatRupiahSingkat(kelas.nominalDenda)}`
-              : 'Tanpa denda'}
-          </Text>
-        </View>
-
         {infoSesi ? (
           <View style={styles.metaChip}>
             <Text style={styles.metaChipText}>{infoSesi}</Text>
@@ -204,6 +188,26 @@ export function KelasCard({
             >
               <IconArchive size={13.5} color={Colors.light.danger} />
               <Text style={styles.tombolBahayaTeks}>Arsipkan</Text>
+            </Pressable>
+          ) : null}
+
+          {diarsipkan && onRestore ? (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                onRestore();
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Pulihkan kelas ${kelas.namaPraktikum}`}
+              style={({ pressed }) => [
+                styles.tombolAksi,
+                styles.tombolEdit,
+                pressed && styles.ditekan,
+              ]}
+            >
+              <IconArchive size={13.5} color={Colors.light.primary} />
+              <Text style={styles.tombolEditTeks}>Pulihkan</Text>
             </Pressable>
           ) : null}
 

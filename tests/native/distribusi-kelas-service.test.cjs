@@ -19,6 +19,7 @@ const state = {
     kelas: new Map(),
     keanggotaan: new Map(),
     sesi: new Map(),
+    pengguna: new Map(),
   },
   autoIdCounter: 1,
 };
@@ -29,6 +30,8 @@ function resetState() {
   state.collections.kelas.clear();
   state.collections.keanggotaan.clear();
   state.collections.sesi.clear();
+  state.collections.pengguna.clear();
+  state.collections.pengguna.set('uid-aslab-1', { peran: 'ASLAB' });
   state.autoIdCounter = 1;
 
   state.collections.kelas.set('kelas-c1', {
@@ -139,6 +142,15 @@ const firestoreMock = {
 
     return { empty: docs.length === 0, docs };
   },
+  async getDoc(docRef) {
+    const col = state.collections[docRef.namaKoleksi];
+    const data = col ? col.get(docRef.id) : undefined;
+    return {
+      id: docRef.id,
+      exists: () => data !== undefined,
+      data: () => (data ? { ...data } : undefined),
+    };
+  },
   async runTransaction(_db, callback) {
     const tx = {
       async get(docRef) {
@@ -225,6 +237,10 @@ describe('Fase 4: Distribusi & Perpindahan Praktikan / Asprak', () => {
     if (anggotaC2.ok) {
       assert.equal(anggotaC2.data.length, 1);
       assert.equal(anggotaC2.data[0].uid, 'uid-prk-1');
+      assert.equal(
+        anggotaC2.data[0].idKeanggotaan,
+        'kelas-c2_uid-prk-1',
+      );
     }
 
     const sesi1 = state.collections.sesi.get('sesi-1');

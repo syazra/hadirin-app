@@ -21,7 +21,7 @@ import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { useKelasAsisten } from '@/hooks/use-kelas-asisten';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
-import { arsipkanKelas } from '@/services/kelas-service';
+import { arsipkanKelas, pulihkanKelasAsisten } from '@/services/kelas-service';
 import type { Kelas } from '@/types';
 
 type FilterKelas = 'SEMUA' | 'AKTIF' | 'DIARSIPKAN';
@@ -36,11 +36,13 @@ export default function KelasScreen() {
   const [filter, setFilter] = useState<FilterKelas>('SEMUA');
   const [kelasDiarsip, setKelasDiarsip] = useState<Kelas | null>(null);
   const [loadingArsip, setLoadingArsip] = useState(false);
+  const [kelasDipulihkan, setKelasDipulihkan] = useState<Kelas | null>(null);
+  const [loadingPulihkan, setLoadingPulihkan] = useState(false);
 
   const labelLabPerId = useMemo(() => {
     const peta: Record<string, string> = {};
     for (const lab of daftarLaboratorium) {
-      peta[lab.idLab] = `${lab.kodeLab} · ${lab.nama}`;
+      peta[lab.idLab] = lab.namaLab?.trim() || lab.nama.trim() || lab.kodeLab;
     }
     return peta;
   }, [daftarLaboratorium]);
@@ -82,6 +84,21 @@ export default function KelasScreen() {
     }
 
     setKelasDiarsip(null);
+  };
+
+  const handleKonfirmasiPulihkan = async () => {
+    if (!kelasDipulihkan || loadingPulihkan) return;
+
+    setLoadingPulihkan(true);
+    const hasil = await pulihkanKelasAsisten(kelasDipulihkan.idKelas);
+    setLoadingPulihkan(false);
+
+    if (!hasil.ok) {
+      Alert.alert('Gagal memulihkan kelas', hasil.pesan);
+      return;
+    }
+
+    setKelasDipulihkan(null);
   };
 
   if (loading) {
@@ -186,6 +203,7 @@ export default function KelasScreen() {
                   })
                 }
                 onArsip={() => setKelasDiarsip(item)}
+                onRestore={() => setKelasDipulihkan(item)}
               />
             </EnterView>
           )}
@@ -207,6 +225,23 @@ export default function KelasScreen() {
         onKonfirmasi={handleKonfirmasiArsip}
         onBatal={() => {
           if (!loadingArsip) setKelasDiarsip(null);
+        }}
+      />
+
+      <ConfirmSheet
+        visible={kelasDipulihkan !== null}
+        judul="Pulihkan kelas?"
+        pesan={
+          kelasDipulihkan
+            ? `Kelas "${kelasDipulihkan.namaPraktikum}" akan kembali aktif dan dapat digunakan untuk sesi serta anggota baru.`
+            : ''
+        }
+        labelKonfirmasi="Pulihkan"
+        labelLoading="Memulihkan…"
+        loading={loadingPulihkan}
+        onKonfirmasi={handleKonfirmasiPulihkan}
+        onBatal={() => {
+          if (!loadingPulihkan) setKelasDipulihkan(null);
         }}
       />
     </SafeAreaView>

@@ -15,7 +15,6 @@ export const HEADER_TEMPLATE_BULK: Record<JenisBulkInsert, readonly string[]> = 
     'tahun',
     'kodeLab',
     'gracePeriodMenit',
-    'nominalDenda',
     'namaLab',
     'lokasiGedung',
     'latitude',
@@ -48,8 +47,8 @@ export function buatTemplateBulk(jenis: JenisBulkInsert): DefinisiTemplateBulk {
   if (jenis === 'KELAS_LAB') {
     const contoh: readonly (readonly string[])[] = [
       header,
-      ['Jaringan Komputer', 'C1', '2026', 'B', '15', '10000', '', '', '', '', ''],
-      ['Jaringan Komputer', 'C2', '2026', 'C', '15', '10000', '', '', '', '', ''],
+      ['Jaringan Komputer', 'C1', '2026', 'B', '15', '', '', '', '', ''],
+      ['Jaringan Komputer', 'C2', '2026', 'C', '15', '', '', '', '', ''],
     ];
 
     return {

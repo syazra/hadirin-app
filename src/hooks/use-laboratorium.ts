@@ -49,9 +49,17 @@ export function useLaboratorium() {
       (snapshot) => {
         const hasil: Laboratorium[] = snapshot.docs.map((item) => {
           const raw = item.data();
+          const namaLab =
+            typeof raw.namaLab === 'string' && raw.namaLab.trim()
+              ? raw.namaLab.trim()
+              : typeof raw.nama === 'string'
+                ? raw.nama.trim()
+                : '';
           return {
             ...(raw as Omit<Laboratorium, 'idLab' | 'aktif'>),
             idLab: item.id,
+            nama: namaLab,
+            namaLab,
             aktif: raw.aktif === true,
           };
         });

@@ -91,6 +91,9 @@ function siapkanLayanan(overrides = {}) {
   const exports = loadModule(serviceSource, {
     '@react-native-firebase/firestore': firestoreMock,
     '@/constants/laboratorium': constantsExports,
+    '@/types': {
+      DAFTAR_KODE_LAB: ['B', 'C', 'D', 'AP'],
+    },
     '@/lib/firebase': {
       isFirebaseAvailable: overrides.isFirebaseAvailable ?? true,
       getFirebaseServices: () => ({
@@ -105,7 +108,7 @@ function siapkanLayanan(overrides = {}) {
 
 function inputValid(override = {}) {
   return {
-    kodeLab: '  lab-b ',
+    kodeLab: '  B ',
     nama: '  Lab Informatika B  ',
     lokasiGedung: '  Gedung E Lt. 2  ',
     latitude: -7.0482375,
@@ -126,7 +129,7 @@ test('tambahLaboratorium dan ubahLaboratorium mengirim tepat 7 field kanonik yan
   assert.equal(hasilTambah.ok, true);
   assert.equal(hasilTambah.data, 'lab-baru-01');
   assert.deepEqual({ ...addCalls[0].payload }, {
-    kodeLab: 'LAB-B',
+    kodeLab: 'B',
     nama: 'Lab Informatika B',
     lokasiGedung: 'Gedung E Lt. 2',
     latitude: -7.0482375,
@@ -142,7 +145,7 @@ test('tambahLaboratorium dan ubahLaboratorium mengirim tepat 7 field kanonik yan
   assert.equal(hasilUbah.ok, true);
   assert.deepEqual(updateCalls[0].docRef, { __doc: 'laboratorium/lab-b' });
   assert.deepEqual({ ...updateCalls[0].payload }, {
-    kodeLab: 'LAB-B',
+    kodeLab: 'B',
     nama: 'Lab Informatika B',
     lokasiGedung: 'Gedung E Lt. 2',
     latitude: -7.0482375,
@@ -155,7 +158,7 @@ test('tambahLaboratorium dan ubahLaboratorium mengirim tepat 7 field kanonik yan
 test('menolak kodeLab duplikat saat tambah maupun ubah ke kode laboratorium lain', async () => {
   const { exports, addCalls, updateCalls } = siapkanLayanan({
     laboratoriumDocs: [
-      { id: 'lab-existing', data: { kodeLab: 'LAB-B' } },
+      { id: 'lab-existing', data: { kodeLab: 'B' } },
     ],
   });
 

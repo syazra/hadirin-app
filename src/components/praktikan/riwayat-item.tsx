@@ -28,7 +28,8 @@ export function RiwayatItem({ sesi, presensi }: RiwayatItemProps) {
     ? formatWaktu(presensi.waktuHadir.toISOString())
     : 'Menunggu konfirmasi';
 
-  const namaMataKuliah = sesi.namaPraktikum?.trim() || '';
+  const namaMataKuliah =
+    sesi.namaPraktikum?.trim() || 'Mata Kuliah Tidak Diketahui';
 
   return (
     <View style={styles.card}>

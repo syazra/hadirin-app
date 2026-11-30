@@ -70,6 +70,7 @@ export default function RekapScreen() {
       : sesiKelas[0].idSesi;
   }, [sesiKelas, idSesiPilihan]);
 
+
   const kelasAktif = kelas.find((item) => item.idKelas === idKelasTerpilih);
   const sesiAktif = sesiKelas.find((item) => item.idSesi === idSesiTerpilih);
 

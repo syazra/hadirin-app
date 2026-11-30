@@ -29,6 +29,7 @@ export function JadwalList({
 }: JadwalListProps) {
   const [filter, setFilter] = useState<FilterJadwal>('SEMUA');
 
+
   const filterAktif: FilterJadwal =
     !tampilkanFilterDibuka && filter === 'DIBUKA' ? 'SEMUA' : filter;
 

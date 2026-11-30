@@ -112,6 +112,8 @@ export interface Laboratorium {
   idLab: string;
   kodeLab: KodeLab;
   nama: string;
+  /** Nama lengkap ruangan. Dipakai untuk data baru; fallback tetap ke nama. */
+  namaLab?: string;
   lokasiGedung: string;
   latitude: number;
   longitude: number;

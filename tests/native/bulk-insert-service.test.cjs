@@ -156,6 +156,10 @@ const firestoreMock = {
     col.set(id, { ...payload });
     return { id };
   },
+  async setDoc(docRef, payload) {
+    state.writesCount += 1;
+    state.collections[docRef.namaKoleksi].set(docRef.id, { ...payload });
+  },
   async updateDoc(docRef, patch) {
     state.writesCount += 1;
     const col = state.collections[docRef.namaKoleksi];
@@ -233,6 +237,7 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
 
     assert.equal(tplKelas.namaFile, 'template-bulk-kelas-lab.csv');
     assert.ok(tplKelas.kontenCsv.includes('mataKuliah,kodeKelas,tahun,kodeLab'));
+    assert.equal(tplKelas.kontenCsv.includes('nominalDenda'), false);
 
     assert.equal(tplPraktikan.namaFile, 'template-bulk-praktikan.csv');
     assert.ok(tplPraktikan.kontenCsv.includes('nim,nama,email,kodePeserta'));
@@ -264,6 +269,7 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     assert.equal(hasilParse[0].lengkap, true);
     assert.equal(hasilParse[0].status, 'PENDING');
     assert.equal(hasilParse[0].data.namaPraktikum, 'Jaringan Komputer C1 - 2026');
+    assert.equal(hasilParse[0].data.nominalDenda, undefined);
 
     // Baris 2 duplikat nama praktikum dalam 1 file
     assert.equal(hasilParse[1].lengkap, false);
@@ -297,7 +303,11 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     }
 
     const semuaKelas = Array.from(state.collections.kelas.values());
-    assert.ok(semuaKelas.some((k) => k.namaPraktikum === 'Jaringan Komputer C2 - 2026'));
+    const kelasBaru = semuaKelas.find(
+      (k) => k.namaPraktikum === 'Jaringan Komputer C2 - 2026',
+    );
+    assert.ok(kelasBaru);
+    assert.equal(kelasBaru.nominalDenda, 5000);
     assert.equal(
       semuaKelas.some((k) => k.namaPraktikum === 'Jaringan Komputer C3 - 2026'),
       false,

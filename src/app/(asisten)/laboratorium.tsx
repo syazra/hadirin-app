@@ -13,8 +13,8 @@ import {
   IconFlask,
   IconMapPin,
 } from '@/components/ui/icons';
-import { EnterView, LivePulseDot } from '@/components/ui/motion';
 import { LoadingState } from '@/components/ui/loading-state';
+import { EnterView, LivePulseDot } from '@/components/ui/motion';
 import { getStaggerDelay } from '@/constants/motion';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
@@ -22,6 +22,7 @@ import { useLaboratorium } from '@/hooks/use-laboratorium';
 export default function LaboratoriumScreen() {
   const { daftarLaboratorium, loading, error, muatData } = useLaboratorium();
   const jumlahAktif = daftarLaboratorium.filter((item) => item.aktif).length;
+
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <View style={styles.topBar}>
@@ -160,21 +161,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: Colors.light.text,
   },
-  addButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.light.primary,
-    ...Shadows.primaryGlow,
-  },
-  addButtonText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13.5,
-    color: '#FFFFFF',
-  },
   emptyWrap: {
     flex: 1,
     padding: 20,
@@ -281,163 +267,5 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.mono,
     fontSize: 11.5,
     color: Colors.light.primary,
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: 8,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.border,
-  },
-  editPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.light.backgroundElement,
-  },
-  editText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 12,
-    color: Colors.light.text,
-  },
-  deactivatePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.light.warningSoft,
-  },
-  deactivateText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 12,
-    color: Colors.light.warning,
-  },
-  activatePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.light.successSoft,
-  },
-  activateText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 12,
-    color: Colors.light.success,
-  },
-  deletePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.light.dangerSoft,
-  },
-  deleteText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 12,
-    color: Colors.light.danger,
-  },
-  sheetWrap: {
-    gap: 14,
-  },
-  heading: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 19,
-    color: Colors.light.text,
-  },
-  sheetBody: {
-    gap: 12,
-    paddingBottom: 6,
-  },
-  field: {
-    gap: 7,
-  },
-  label: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13,
-    color: Colors.light.text,
-  },
-  pickButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Colors.light.primarySoft,
-    padding: 12,
-    borderRadius: Radii.md,
-  },
-  pickButtonText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13.5,
-    color: Colors.light.primary,
-  },
-  coordInputsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  coordInputCol: {
-    flex: 1,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 6,
-  },
-  checkCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 1.5,
-    borderColor: Colors.light.border,
-    backgroundColor: Colors.light.backgroundElement,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkCircleActive: {
-    backgroundColor: Colors.light.primary,
-    borderColor: Colors.light.primary,
-  },
-  switchText: {
-    fontFamily: Fonts.sansMedium,
-    fontSize: 13.5,
-    color: Colors.light.text,
-  },
-  sheetActions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  actionFlex: {
-    flex: 1,
-  },
-  primaryBtn: {
-    minHeight: 50,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.light.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    ...Shadows.primaryGlow,
-  },
-  primaryText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 15,
-    color: '#FFFFFF',
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-  disabled: {
-    opacity: 0.6,
   },
 });
