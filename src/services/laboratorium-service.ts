@@ -12,11 +12,26 @@ import {
 
 import { BATAS_LABORATORIUM } from '@/constants/laboratorium';
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
-import type { AlasanGagal, Hasil, Laboratorium } from '@/types';
+import {
+  DAFTAR_KODE_LAB,
+  type AlasanGagal,
+  type Hasil,
+  type KodeLab,
+  type Laboratorium,
+} from '@/types';
 
 export type InputLab = Omit<Laboratorium, 'idLab'>;
 
 const KOLEKSI = 'laboratorium';
+
+function isKodeLabValid(nilai: string): nilai is KodeLab {
+  return (DAFTAR_KODE_LAB as readonly string[]).includes(nilai);
+}
+
+function normalisasiKodeLab(kodeLab: string): KodeLab {
+  const normal = kodeLab.trim().toUpperCase();
+  return isKodeLabValid(normal) ? normal : 'B';
+}
 
 function gagal(error: unknown): Hasil<never> {
   if (typeof error === 'object' && error !== null && 'code' in error) {
@@ -55,12 +70,15 @@ function gagal(error: unknown): Hasil<never> {
 }
 
 export function validasiLaboratorium(data: InputLab): string | null {
-  const kodeLab = data.kodeLab.trim();
+  const kodeLab = data.kodeLab.trim().toUpperCase();
   const nama = data.nama.trim();
   const lokasiGedung = data.lokasiGedung.trim();
 
   if (!kodeLab || !nama || !lokasiGedung) {
     return 'Kode, nama, dan lokasi wajib diisi.';
+  }
+  if (!isKodeLabValid(kodeLab)) {
+    return `Kode laboratorium harus salah satu dari: ${DAFTAR_KODE_LAB.join(', ')}.`;
   }
   if (kodeLab.length > BATAS_LABORATORIUM.PANJANG_MAKS_KODE) {
     return `Kode laboratorium maksimal ${BATAS_LABORATORIUM.PANJANG_MAKS_KODE} karakter.`;
@@ -100,7 +118,7 @@ export function validasiLaboratorium(data: InputLab): string | null {
 
 function payloadDokumen(data: InputLab): InputLab {
   return {
-    kodeLab: data.kodeLab.trim().toUpperCase(),
+    kodeLab: normalisasiKodeLab(data.kodeLab),
     nama: data.nama.trim(),
     lokasiGedung: data.lokasiGedung.trim(),
     latitude: data.latitude,
@@ -110,7 +128,7 @@ function payloadDokumen(data: InputLab): InputLab {
   };
 }
 
-async function cekDuplikatKode(kodeLab: string, kecualiIdLab?: string): Promise<boolean> {
+async function cekDuplikatKode(kodeLab: KodeLab, kecualiIdLab?: string): Promise<boolean> {
   const { db } = getFirebaseServices();
   const snap = await getDocs(
     query(collection(db, KOLEKSI), where('kodeLab', '==', kodeLab)),
@@ -130,8 +148,9 @@ export async function ambilLaboratorium(): Promise<Hasil<Laboratorium[]>> {
       data: snapshot.docs.map((item) => {
         const raw = item.data();
         return {
-          ...(raw as Omit<Laboratorium, 'idLab' | 'aktif'>),
+          ...(raw as Omit<Laboratorium, 'idLab' | 'aktif' | 'kodeLab'>),
           idLab: item.id,
+          kodeLab: normalisasiKodeLab(String(raw.kodeLab ?? '')),
           aktif: raw.aktif === true,
         };
       }),

@@ -1,0 +1,381 @@
+import { useState } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+
+import { AppButton } from '@/components/ui/app-button';
+import { BottomSheet } from '@/components/ui/bottom-sheet';
+import { TextField } from '@/components/ui/text-field';
+import { Colors, Fonts, Radii } from '@/constants/theme';
+import {
+  DAFTAR_KODE_LAB,
+  type BarisBulkBase,
+  type InputBulkAsisten,
+  type InputBulkKelasLab,
+  type InputBulkPraktikan,
+  type JenisBulkInsert,
+  type KodeLab,
+} from '@/types';
+import { formatNamaPraktikum, isKodeLabValid } from '@/utils/bulk-parser';
+
+type AnyBarisBulk = BarisBulkBase<
+  InputBulkKelasLab | InputBulkPraktikan | InputBulkAsisten
+>;
+
+interface BulkRowEditSheetProps {
+  visible: boolean;
+  jenis: JenisBulkInsert;
+  baris: AnyBarisBulk | null;
+  onTutup: () => void;
+  onSimpanBaris: (barisBaru: AnyBarisBulk) => void;
+}
+
+export function BulkRowEditSheet({
+  visible,
+  jenis,
+  baris,
+  onTutup,
+  onSimpanBaris,
+}: BulkRowEditSheetProps) {
+  const dataKelasAwal = (baris?.data ?? {}) as Partial<InputBulkKelasLab>;
+  const dataOrangAwal = (baris?.data ?? {}) as Partial<
+    InputBulkPraktikan & InputBulkAsisten
+  >;
+
+  // State khusus KELAS_LAB
+  const [mataKuliah, setMataKuliah] = useState(dataKelasAwal.mataKuliah ?? '');
+  const [kodeKelas, setKodeKelas] = useState(dataKelasAwal.kodeKelas ?? '');
+  const [tahun, setTahun] = useState(
+    dataKelasAwal.tahun !== undefined ? String(dataKelasAwal.tahun) : '2026',
+  );
+  const [kodeLab, setKodeLab] = useState<KodeLab>(dataKelasAwal.kodeLab ?? 'B');
+  const [gracePeriodMenit, setGracePeriodMenit] = useState(
+    dataKelasAwal.gracePeriodMenit !== undefined
+      ? String(dataKelasAwal.gracePeriodMenit)
+      : '15',
+  );
+  const [nominalDenda, setNominalDenda] = useState(
+    dataKelasAwal.nominalDenda !== undefined
+      ? String(dataKelasAwal.nominalDenda)
+      : '10000',
+  );
+
+  // State khusus PRAKTIKAN & ASISTEN
+  const [nim, setNim] = useState(dataOrangAwal.nim ?? '');
+  const [nama, setNama] = useState(dataOrangAwal.nama ?? '');
+  const [email, setEmail] = useState(dataOrangAwal.email ?? '');
+  const [kodePeserta, setKodePeserta] = useState(
+    dataOrangAwal.kodePeserta ?? '',
+  );
+
+  const simpan = () => {
+    if (!baris) return;
+
+    if (jenis === 'KELAS_LAB') {
+      const mkClean = mataKuliah.trim();
+      const kelasClean = kodeKelas.trim().toUpperCase();
+      const tahunAngka = Number(tahun.trim());
+      const graceAngka = Number(gracePeriodMenit.trim());
+      const dendaAngka = Number(nominalDenda.trim());
+
+      const errors: string[] = [];
+      if (!mkClean) errors.push('Mata kuliah wajib diisi.');
+      if (!kelasClean) errors.push('Kode kelas wajib diisi.');
+      if (!Number.isInteger(tahunAngka) || tahunAngka < 2000) {
+        errors.push('Tahun ajaran tidak valid.');
+      }
+      if (!isKodeLabValid(kodeLab)) {
+        errors.push('Kode lab harus B, C, D, atau AP.');
+      }
+      if (!Number.isFinite(graceAngka) || graceAngka < 0) {
+        errors.push('Grace period harus berupa angka >= 0.');
+      }
+      if (!Number.isFinite(dendaAngka) || dendaAngka < 0) {
+        errors.push('Nominal denda harus berupa angka >= 0.');
+      }
+
+      if (errors.length > 0) {
+        Alert.alert('Data belum lengkap', errors.join('\n'));
+        return;
+      }
+
+      const prevData = baris.data as Partial<InputBulkKelasLab>;
+      const dataBaru: InputBulkKelasLab = {
+        ...prevData,
+        mataKuliah: mkClean,
+        kodeKelas: kelasClean,
+        tahun: tahunAngka,
+        namaPraktikum: formatNamaPraktikum(mkClean, kelasClean, tahunAngka),
+        kodeLab,
+        gracePeriodMenit: graceAngka,
+        nominalDenda: dendaAngka,
+      };
+
+      onSimpanBaris({
+        ...baris,
+        data: dataBaru,
+        lengkap: true,
+        pesanError: [],
+        status: 'ACCEPTED',
+      });
+      return;
+    }
+
+    const nimClean = nim.trim();
+    const namaClean = nama.trim();
+    const emailClean = email.trim().toLowerCase();
+
+    const errors: string[] = [];
+    if (!nimClean) errors.push('NIM wajib diisi.');
+    if (!namaClean) errors.push('Nama wajib diisi.');
+    if (!emailClean || !emailClean.includes('@')) {
+      errors.push('Format email tidak valid.');
+    }
+
+    if (errors.length > 0) {
+      Alert.alert('Data belum lengkap', errors.join('\n'));
+      return;
+    }
+
+    if (jenis === 'PRAKTIKAN') {
+      const dataBaru: InputBulkPraktikan = {
+        nim: nimClean,
+        nama: namaClean,
+        email: emailClean,
+        kodePeserta: kodePeserta.trim() || undefined,
+      };
+      onSimpanBaris({
+        ...baris,
+        data: dataBaru,
+        lengkap: true,
+        pesanError: [],
+        status: 'ACCEPTED',
+      });
+      return;
+    }
+
+    const dataBaru: InputBulkAsisten = {
+      nim: nimClean,
+      nama: namaClean,
+      email: emailClean,
+    };
+    onSimpanBaris({
+      ...baris,
+      data: dataBaru,
+      lengkap: true,
+      pesanError: [],
+      status: 'ACCEPTED',
+    });
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      onTutup={onTutup}
+      accessibilityLabelTutup="Tutup ubah baris"
+    >
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.sheetContent}
+      >
+        <Text style={styles.heading}>
+          Lengkapi Baris #{baris?.nomorBaris ?? '-'}
+        </Text>
+
+        {jenis === 'KELAS_LAB' ? (
+          <View style={styles.fields}>
+            <TextField
+              label="Mata Kuliah"
+              value={mataKuliah}
+              placeholder="Contoh: Jaringan Komputer"
+              onChangeText={setMataKuliah}
+            />
+            <View style={styles.rowTwo}>
+              <View style={styles.col}>
+                <TextField
+                  label="Kode Kelas"
+                  value={kodeKelas}
+                  autoCapitalize="characters"
+                  placeholder="C1"
+                  onChangeText={setKodeKelas}
+                />
+              </View>
+              <View style={styles.col}>
+                <TextField
+                  label="Tahun"
+                  value={tahun}
+                  keyboardType="number-pad"
+                  placeholder="2026"
+                  onChangeText={setTahun}
+                />
+              </View>
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Kode Laboratorium</Text>
+              <View style={styles.chipRow}>
+                {DAFTAR_KODE_LAB.map((kode) => {
+                  const aktif = kodeLab === kode;
+                  return (
+                    <Pressable
+                      key={kode}
+                      onPress={() => setKodeLab(kode)}
+                      style={[styles.chip, aktif && styles.chipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          aktif && styles.chipTextActive,
+                        ]}
+                      >
+                        {kode}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.rowTwo}>
+              <View style={styles.col}>
+                <TextField
+                  label="Grace Period (menit)"
+                  value={gracePeriodMenit}
+                  keyboardType="number-pad"
+                  placeholder="15"
+                  onChangeText={setGracePeriodMenit}
+                />
+              </View>
+              <View style={styles.col}>
+                <TextField
+                  label="Nominal Denda (Rp)"
+                  value={nominalDenda}
+                  keyboardType="number-pad"
+                  placeholder="10000"
+                  onChangeText={setNominalDenda}
+                />
+              </View>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.fields}>
+            <TextField
+              label="NIM"
+              value={nim}
+              keyboardType="number-pad"
+              placeholder="24060124130088"
+              onChangeText={setNim}
+            />
+            <TextField
+              label="Nama Lengkap"
+              value={nama}
+              placeholder="Nama mahasiswa"
+              onChangeText={setNama}
+            />
+            <TextField
+              label="Email"
+              value={email}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              placeholder="nama@hadirin.test"
+              onChangeText={setEmail}
+            />
+            {jenis === 'PRAKTIKAN' ? (
+              <TextField
+                label="Kode Peserta (Opsional)"
+                value={kodePeserta}
+                placeholder="PRK-001"
+                onChangeText={setKodePeserta}
+              />
+            ) : null}
+          </View>
+        )}
+
+        <View style={styles.actions}>
+          <View style={styles.col}>
+            <AppButton
+              title="Batal"
+              variant="outline"
+              fullWidth
+              onPress={onTutup}
+            />
+          </View>
+          <View style={styles.col}>
+            <AppButton
+              title="Simpan & Accept"
+              fullWidth
+              onPress={simpan}
+            />
+          </View>
+        </View>
+      </ScrollView>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  sheetContent: {
+    gap: 14,
+    paddingBottom: 8,
+  },
+  heading: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 18,
+    color: Colors.light.text,
+  },
+  fields: {
+    gap: 12,
+  },
+  rowTwo: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  col: {
+    flex: 1,
+  },
+  fieldGroup: {
+    gap: 6,
+  },
+  label: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 13,
+    color: Colors.light.text,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  chip: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.backgroundElement,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipActive: {
+    borderColor: Colors.light.primary,
+    backgroundColor: Colors.light.primarySoft,
+  },
+  chipText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 13,
+    color: Colors.light.textSecondary,
+  },
+  chipTextActive: {
+    color: Colors.light.primary,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingTop: 4,
+  },
+});

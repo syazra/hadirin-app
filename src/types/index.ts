@@ -1,3 +1,5 @@
+import type { KodeLab } from './aslab';
+
 export type Peran = 'PRAKTIKAN' | 'ASISTEN' | 'ASLAB';
 export * from './aslab';
 
@@ -9,6 +11,10 @@ export type StatusSesi =
 export type StatusKeanggotaan =
   | 'AKTIF'
   | 'NONAKTIF';
+
+export type PeranKeanggotaan =
+  | 'PRAKTIKAN'
+  | 'ASISTEN';
 
 export type StatusIzin =
   | 'MENUNGGU'
@@ -46,6 +52,8 @@ export type AlasanGagal =
   | 'TIDAK_BERWENANG'
   | 'INPUT_TIDAK_VALID'
   | 'PESERTA_SUDAH_AKTIF'
+  | 'DUPLIKAT_DATA'
+  | 'PERAN_TIDAK_SESUAI'
   | 'DATA_DIARSIPKAN'
   | 'PROFIL_BELUM_LENGKAP'
   | 'AUTENTIKASI_GAGAL'
@@ -71,9 +79,17 @@ export interface Pengguna {
 
 export interface Kelas {
   idKelas: string;
+  /** Format gabungan: "<mataKuliah> <kodeKelas> - <tahun>", contoh: "Jaringan Komputer C1 - 2026" */
   namaPraktikum: string;
+  mataKuliah?: string;
+  kodeKelas?: string;
+  tahun?: number;
+  /** Asisten utama / pembuat awal (tetap dipertahankan untuk kompatibilitas Sprint 2–3) */
   asistenUid: string;
+  /** Daftar seluruh UID asisten yang bertugas pada kelas ini (umumnya 2 asisten) */
+  asistenUids?: string[];
   labId?: string | null;
+  kodeLab?: KodeLab | null;
   gracePeriodMenit: number;
   nominalDenda: number;
   diarsipkan: boolean;
@@ -83,7 +99,7 @@ export interface Kelas {
 
 export interface Laboratorium {
   idLab: string;
-  kodeLab: string;
+  kodeLab: KodeLab;
   nama: string;
   lokasiGedung: string;
   latitude: number;
@@ -98,6 +114,8 @@ export interface Keanggotaan {
   uid: string;
   nama: string;
   nim: string;
+  /** Default 'PRAKTIKAN' untuk dokumen lama yang belum memiliki field peran */
+  peran?: PeranKeanggotaan;
   status: StatusKeanggotaan;
 }
 
