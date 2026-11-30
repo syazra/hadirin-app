@@ -232,3 +232,28 @@ test('unknown error codes are redacted and payload validation uses bytes, not ju
   assert.equal(deliveries(db)[0].errorCode, 'messaging/unknown-error');
   assert.ok(!JSON.stringify(deliveries(db)).includes('private-token-marker'));
 });
+
+test('contract accepts fine and payment notification types with DENDA routeKey', () => {
+  for (const type of ['DENDA_TERBIT', 'PEMBAYARAN_BERHASIL', 'PEMBAYARAN_MENUNGGU', 'PEMBAYARAN_GAGAL']) {
+    const normalized = normalizeNotification(
+      input({
+        eventId: `${type}:sesi-1_student-1`,
+        type,
+        entityId: 'sesi-1_student-1',
+        routeKey: 'DENDA',
+      }),
+    );
+    assert.equal(normalized.routeKey, 'DENDA');
+    assert.equal(notificationData(normalized).type, type);
+    assert.throws(() =>
+      normalizeNotification(
+        input({
+          eventId: `bad:${type}`,
+          type,
+          entityId: 'sesi-1_student-1',
+          routeKey: 'SESI',
+        }),
+      ),
+    );
+  }
+});

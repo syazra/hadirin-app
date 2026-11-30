@@ -1,17 +1,19 @@
 import { FieldValue, Timestamp, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import {
-  EVENT_COLLECTION, INTENT_COLLECTION, MAX_ATTEMPTS, NOTIFICATION_TYPES, RETRY_MS,
-  identifier, type NotificationType,
+  EVENT_COLLECTION, INTENT_COLLECTION, MAX_ATTEMPTS, RETRY_MS,
+  identifier,
 } from './notification-contract.js';
 import { notificationJob } from './send-notification.js';
 
 const RECIPIENTS_PER_JOB = 30;
+const INTENT_TYPES = ['SESI_DIBUKA', 'JADWAL_BERUBAH', 'IZIN_DISETUJUI', 'IZIN_DITOLAK'] as const;
+type IntentNotificationType = typeof INTENT_TYPES[number];
 const messages = {
   SESI_DIBUKA: ['Presensi dibuka', 'Buka Hadir.in untuk melihat sesi praktikum.'],
   JADWAL_BERUBAH: ['Jadwal praktikum diperbarui', 'Buka Hadir.in untuk melihat jadwal terbaru.'],
   IZIN_DISETUJUI: ['Pengajuan izin disetujui', 'Buka Hadir.in untuk melihat hasil pengajuan izin Anda.'],
   IZIN_DITOLAK: ['Pengajuan izin ditolak', 'Buka Hadir.in untuk melihat hasil pengajuan izin Anda.'],
-} as const satisfies Record<NotificationType, readonly [string, string]>;
+} as const satisfies Record<IntentNotificationType, readonly [string, string]>;
 
 async function recipientsForEvent(tx: Transaction, db: Firestore, entityId: string, isIzin: boolean) {
   const source = await tx.get(db.collection(isIzin ? 'izin' : 'sesi').doc(entityId));
@@ -47,15 +49,18 @@ export async function processIntent(db: Firestore, eventId: string, now: number)
     const intent = await tx.get(ref);
     if (!isDue(intent.get('nextAttemptAt'), now)) return 'SKIPPED';
 
-    const type = intent.get('type') as NotificationType;
+    const rawType = intent.get('type');
     const entityId: unknown = intent.get('entityId');
     const createdAt: unknown = intent.get('createdAt');
     const completed = { nextAttemptAt: FieldValue.delete(), updatedAt: Timestamp.fromMillis(now) };
-    if (!/^[A-Za-z0-9]{20}$/.test(eventId) || !NOTIFICATION_TYPES.includes(type)
+    if (!/^[A-Za-z0-9]{20}$/.test(eventId)
+      || typeof rawType !== 'string'
+      || !INTENT_TYPES.includes(rawType as IntentNotificationType)
       || !identifier(entityId, 256) || !(createdAt instanceof Timestamp)) {
       tx.update(ref, { ...completed, state: 'INVALID' });
       return 'INVALID';
     }
+    const type = rawType as IntentNotificationType;
 
     const isIzin = type.startsWith('IZIN_');
     const recipients = await recipientsForEvent(tx, db, entityId, isIzin);

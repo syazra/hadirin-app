@@ -1,5 +1,16 @@
 import * as admin from 'firebase-admin';
+import { Timestamp } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import {
+  buildDendaTerbitNotification,
+  buildTagihanDendaDoc,
+  evaluasiKeterlambatan,
+  extractKebijakanDenda,
+  parseTimestampMs,
+  TAGIHAN_DENDA_COLLECTION,
+} from '../fines/fine-contract.js';
+import { EVENT_COLLECTION, hash as hashEventId } from '../notifications/notification-contract.js';
+import { notificationJob } from '../notifications/send-notification.js';
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -22,6 +33,11 @@ export interface RecordAttendanceResponse {
   jarakMeter: number;
   radiusPresensi: number;
   waktuHadirIso: string;
+  denda?: {
+    idTagihan: string;
+    nominal: number;
+    keterlambatanMenit: number;
+  } | null;
 }
 
 export const BATAS_AKURASI_MAKSIMAL_METER = 50;
@@ -402,6 +418,12 @@ export async function prosesRecordAttendance(
       );
     }
 
+    const kelasRef = db.collection('kelas').doc(kelasId);
+    const penggunaRef = db.collection('pengguna').doc(uid);
+    const tagihanRef = db.collection(TAGIHAN_DENDA_COLLECTION).doc(idPresensi);
+    const notifRef = db
+      .collection(EVENT_COLLECTION)
+      .doc(hashEventId(`denda_terbit:${idPresensi}`));
     const anggotaRef = db.collection('keanggotaan').doc(`${kelasId}_${uid}`);
     const rahasiaQrRef = sesiRef.collection('rahasia').doc('qr');
     const izinQuery = db
@@ -419,14 +441,27 @@ export async function prosesRecordAttendance(
             .limit(1),
         );
 
-    const [labResult, anggotaSnap, presensiSnap, izinSnap, rahasiaQrSnap] =
-      await Promise.all([
-        labTargetPromise,
-        tx.get(anggotaRef),
-        tx.get(presensiRef),
-        tx.get(izinQuery),
-        tx.get(rahasiaQrRef),
-      ]);
+    const [
+      labResult,
+      anggotaSnap,
+      presensiSnap,
+      izinSnap,
+      rahasiaQrSnap,
+      kelasSnap,
+      penggunaSnap,
+      tagihanSnap,
+      notifSnap,
+    ] = await Promise.all([
+      labTargetPromise,
+      tx.get(anggotaRef),
+      tx.get(presensiRef),
+      tx.get(izinQuery),
+      tx.get(rahasiaQrRef),
+      tx.get(kelasRef),
+      tx.get(penggunaRef),
+      tx.get(tagihanRef),
+      tx.get(notifRef),
+    ]);
 
     const labDoc =
       'exists' in labResult
@@ -446,6 +481,10 @@ export async function prosesRecordAttendance(
     }
 
     const labData = labDoc.data()!;
+    const kelasData = kelasSnap.exists ? (kelasSnap.data() ?? null) : null;
+    const penggunaData = penggunaSnap.exists
+      ? (penggunaSnap.data() ?? null)
+      : null;
     const rahasiaData = rahasiaQrSnap.exists ? rahasiaQrSnap.data() : undefined;
     const tokenQrAktif =
       typeof rahasiaData?.kodeQr === 'string'
@@ -491,7 +530,21 @@ export async function prosesRecordAttendance(
       waktuServerMs,
     });
 
-    const waktuHadir = admin.firestore.Timestamp.fromMillis(waktuServerMs);
+    const waktuHadir = Timestamp.fromMillis(waktuServerMs);
+    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
+    const kebijakanDenda = extractKebijakanDenda({
+      kelas: kelasData,
+      lab: labData,
+    });
+    const evaluasiDenda = tagihanSnap.exists
+      ? null
+      : evaluasiKeterlambatan({
+          waktuHadirMs: waktuServerMs,
+          waktuMulaiMs,
+          gracePeriodMenit: kebijakanDenda.gracePeriodMenit,
+          nominalDenda: kebijakanDenda.nominalDenda,
+          izinDisetujui: izinData?.statusIzin === 'DISETUJUI',
+        });
 
     tx.set(presensiRef, {
       idPresensi,
@@ -502,12 +555,61 @@ export async function prosesRecordAttendance(
       jarakMeter: hasilEvaluasi.jarakMeter,
     });
 
+    let dendaRingkasan: RecordAttendanceResponse['denda'] = null;
+    if (evaluasiDenda?.terlambat && waktuMulaiMs !== null) {
+      const textOrNull = (v: unknown) =>
+        typeof v === 'string' && v.trim() ? v.trim() : null;
+      const tagihanDoc = buildTagihanDendaDoc({
+        idTagihan: idPresensi,
+        presensiId: idPresensi,
+        sesiId: payload.sesiId,
+        kelasId,
+        uid,
+        asistenUid: textOrNull(kelasData?.asistenUid),
+        namaMahasiswa: textOrNull(penggunaData?.nama),
+        nim: textOrNull(penggunaData?.nim),
+        namaKelas: textOrNull(kelasData?.namaPraktikum),
+        kodeKelas: textOrNull(kelasData?.kodeKelas),
+        judulSesi: textOrNull(sesiData.judul),
+        nominal: evaluasiDenda.nominalDenda,
+        keterlambatanMenit: evaluasiDenda.keterlambatanMenit,
+        gracePeriodMenit: kebijakanDenda.gracePeriodMenit,
+        waktuMulaiSesi: Timestamp.fromMillis(waktuMulaiMs),
+        batasWaktuHadir: Timestamp.fromMillis(evaluasiDenda.batasWaktuMs),
+        waktuHadir,
+        dibuatPada: waktuHadir,
+      });
+      tx.set(tagihanRef, tagihanDoc);
+
+      if (!notifSnap.exists) {
+        const job = notificationJob(
+          buildDendaTerbitNotification({
+            idTagihan: idPresensi,
+            uid,
+            nominal: evaluasiDenda.nominalDenda,
+            keterlambatanMenit: evaluasiDenda.keterlambatanMenit,
+            judulSesi: textOrNull(sesiData.judul),
+            namaKelas: textOrNull(kelasData?.namaPraktikum),
+          }),
+          waktuHadir,
+        );
+        tx.set(notifRef, job.data);
+      }
+
+      dendaRingkasan = {
+        idTagihan: idPresensi,
+        nominal: evaluasiDenda.nominalDenda,
+        keterlambatanMenit: evaluasiDenda.keterlambatanMenit,
+      };
+    }
+
     return {
       ok: true,
       idPresensi,
       jarakMeter: hasilEvaluasi.jarakMeter,
       radiusPresensi: hasilEvaluasi.radiusPresensi,
       waktuHadirIso: new Date(waktuServerMs).toISOString(),
+      denda: dendaRingkasan,
     };
   });
 }

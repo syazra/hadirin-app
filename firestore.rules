@@ -765,6 +765,16 @@ service cloud.firestore {
       allow create: if intentNotifikasiValid(eventId);
     }
 
+    match /tagihanDenda/{tagihanId} {
+      allow read: if isAslab() || (isPraktikan() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /pembayaranDenda/{orderId} {
+      allow read: if isAslab() || (isPraktikan() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
