@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, Text } from 'react-native';
 
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
-import { IconMapPin, IconUsers, IconWallet } from '@/components/ui/icons';
+import { IconMapPin, IconPlus, IconUsers, IconWallet } from '@/components/ui/icons';
 import { Colors, Fonts } from '@/constants/theme';
 import { keluar } from '@/services/auth-service';
 
@@ -99,11 +99,31 @@ export default function AslabLayout() {
           }}
         />
         <Tabs.Screen
+
+        <Tabs.Screen
           name="keuangan"
           options={{
             title: 'Keuangan',
             tabBarIcon: ({ color, size }) => (
               <IconWallet size={size} color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="bulk-insert"
+          options={{
+            title: 'Import / Tambah',
+            tabBarIcon: ({ color, size }) => (
+              <IconPlus size={size} color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="pindah-peserta"
+          options={{
+            title: 'Pindah Kelas',
+            tabBarIcon: ({ color, size }) => (
+              <IconUsers size={size} color={color} />
             ),
           }}
         />

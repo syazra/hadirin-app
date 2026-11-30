@@ -102,7 +102,6 @@ async function bersihkanDataSeederLama(
     await db.recursiveDelete(db.collection(namaKoleksi));
   }
 
-  // Hapus semua pengguna & kodePeserta dummy seeder (aman untuk akun Google Sign-In asli)
   const penggunaSnap = await db.collection('pengguna').get();
   for (const docSnap of penggunaSnap.docs) {
     const data = docSnap.data();
@@ -135,7 +134,6 @@ async function bersihkanDataSeederLama(
     }
   }
 
-  // Bersihkan juga sisa dokumen kodePeserta yang merujuk ke uid dummy
   const kodeSnap = await db.collection('kodePeserta').get();
   for (const docSnap of kodeSnap.docs) {
     const uid = docSnap.data()?.uid;
@@ -183,6 +181,7 @@ async function main() {
 
   // 1. Seed Firebase Auth + Koleksi pengguna + Proyeksi kodePeserta (termasuk ASLAB)
   const semuaPengguna = [...DATA_PENGGUNA, ...DATA_SEED_ASLAB];
+  const petaPenggunaByUid = new Map(semuaPengguna.map((u) => [u.uid, u]));
 
   for (const user of semuaPengguna) {
     try {
@@ -239,6 +238,8 @@ async function main() {
   }
 
   // 2. Seed Laboratorium
+  const petaLabById = new Map(DATA_LABORATORIUM.map((l) => [l.idLab, l]));
+
   for (const lab of DATA_LABORATORIUM) {
     await upsertDoc(
       db.collection('laboratorium').doc(lab.idLab),
@@ -259,16 +260,29 @@ async function main() {
   // 3. Seed Kelas
   for (const kls of DATA_KELAS) {
     const klsKonfig = kls as typeof kls & {
+      asistenUids?: string[];
+      kodeLab?: string;
       gracePeriodMenit?: number;
       nominalDenda?: number;
     };
+    const daftarAsistenUids =
+      Array.isArray(klsKonfig.asistenUids) && klsKonfig.asistenUids.length > 0
+        ? klsKonfig.asistenUids
+        : kls.asistenUid
+          ? [kls.asistenUid]
+          : [];
+    const kodeLabTerselesaikan =
+      klsKonfig.kodeLab ?? petaLabById.get(kls.labId)?.kodeLab ?? 'B';
+
     await upsertDoc(
       db.collection('kelas').doc(kls.idKelas),
       {
         idKelas: kls.idKelas,
         namaPraktikum: kls.namaPraktikum,
         asistenUid: kls.asistenUid,
+        asistenUids: daftarAsistenUids,
         labId: kls.labId,
+        kodeLab: kodeLabTerselesaikan,
         gracePeriodMenit: klsKonfig.gracePeriodMenit ?? 0,
         nominalDenda: klsKonfig.nominalDenda ?? 0,
         diarsipkan: kls.diarsipkan,
@@ -277,10 +291,32 @@ async function main() {
       },
       summary.kelas
     );
+
+    // 3b. Pastikan setiap asisten kelas juga memiliki entri keanggotaan peran ASISTEN
+    for (const uidAsisten of daftarAsistenUids) {
+      const profilAsisten = petaPenggunaByUid.get(uidAsisten);
+      if (profilAsisten) {
+        const idKeanggotaanAsisten = `seed-asisten-${kls.idKelas}-${uidAsisten}`;
+        await upsertDoc(
+          db.collection('keanggotaan').doc(idKeanggotaanAsisten),
+          {
+            idKeanggotaan: idKeanggotaanAsisten,
+            kelasId: kls.idKelas,
+            uid: profilAsisten.uid,
+            nama: profilAsisten.nama,
+            nim: profilAsisten.nim,
+            peran: 'ASISTEN',
+            status: 'AKTIF',
+          },
+          summary.keanggotaan
+        );
+      }
+    }
   }
 
-  // 4. Seed Keanggotaan
+  // 4. Seed Keanggotaan Praktikan
   for (const anggota of DATA_KEANGGOTAAN) {
+    const anggotaKonfig = anggota as typeof anggota & { peran?: string };
     await upsertDoc(
       db.collection('keanggotaan').doc(anggota.idKeanggotaan),
       {
@@ -289,6 +325,7 @@ async function main() {
         uid: anggota.uid,
         nama: anggota.nama,
         nim: anggota.nim,
+        peran: anggotaKonfig.peran ?? 'PRAKTIKAN',
         status: anggota.status,
       },
       summary.keanggotaan

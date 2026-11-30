@@ -37,7 +37,8 @@ import { TextField } from '@/components/ui/text-field';
 import { getStaggerDelay } from '@/constants/motion';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
-import type { Laboratorium } from '@/types';
+import type { KodeLab, Laboratorium } from '@/types';
+import { isKodeLabValid } from '@/utils/bulk-parser';
 
 const KOSONG = {
   kodeLab: '',
@@ -110,6 +111,15 @@ export default function LaboratoriumScreen() {
   const simpan = async () => {
     if (menyimpan) return;
 
+    const kodeLabClean = form.kodeLab.trim().toUpperCase();
+    if (!isKodeLabValid(kodeLabClean)) {
+      Alert.alert(
+        'Kode laboratorium tidak valid',
+        'Kode laboratorium harus salah satu dari B, C, D, atau AP.',
+      );
+      return;
+    }
+
     if (!form.latitude.trim() || !form.longitude.trim()) {
       Alert.alert(
         'Lokasi belum dipilih',
@@ -135,7 +145,7 @@ export default function LaboratoriumScreen() {
     }
 
     const data = {
-      kodeLab: form.kodeLab,
+      kodeLab: kodeLabClean as KodeLab,
       nama: form.nama,
       lokasiGedung: form.lokasiGedung,
       latitude,
