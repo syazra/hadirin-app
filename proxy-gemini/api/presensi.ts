@@ -1,6 +1,12 @@
+import { createHash } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { firebaseAdminApp } from '../firebase-admin-app.js';
+
+const BATAS_GRACE_PERIOD_MENIT = 120;
+const BATAS_NOMINAL_DENDA_RUPIAH = 1_000_000;
+const TAGIHAN_DENDA_COLLECTION = 'tagihanDenda';
+const EVENT_COLLECTION = 'notificationEvents';
 
 export const BATAS_AKURASI_MAKSIMAL_METER = 50;
 export const BATAS_USIA_TIMESTAMP_MS = 60_000;
@@ -42,6 +48,69 @@ export interface RecordAttendanceResponse {
   jarakMeter: number;
   radiusPresensi: number;
   waktuHadirIso: string;
+  denda?: {
+    idTagihan: string;
+    nominal: number;
+    keterlambatanMenit: number;
+  } | null;
+}
+
+function parseTimestampMs(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === 'string') {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (value && typeof value === 'object') {
+    const obj = value as {
+      toMillis?: () => number;
+      seconds?: number;
+      nanoseconds?: number;
+      _seconds?: number;
+      _nanoseconds?: number;
+    };
+    if (typeof obj.toMillis === 'function') {
+      const ms = obj.toMillis();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    const seconds =
+      typeof obj.seconds === 'number'
+        ? obj.seconds
+        : typeof obj._seconds === 'number'
+          ? obj._seconds
+          : null;
+    if (seconds !== null && Number.isFinite(seconds)) {
+      const ns =
+        typeof obj.nanoseconds === 'number'
+          ? obj.nanoseconds
+          : typeof obj._nanoseconds === 'number'
+            ? obj._nanoseconds
+            : 0;
+      return seconds * 1000 + Math.floor(ns / 1_000_000);
+    }
+  }
+  return null;
+}
+
+function clampInt(value: unknown, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.trunc(value);
+  return rounded < 0 ? 0 : Math.min(max, rounded);
+}
+
+function formatRupiahPlain(nominal: number): string {
+  const safe = Math.max(0, Math.trunc(Number.isFinite(nominal) ? nominal : 0));
+  return `Rp ${safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+}
+
+function nonEmptyText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
 }
 
 export interface DependensiPresensi {
@@ -540,6 +609,10 @@ export async function prosesPresensi(
     const anggotaRef = db.collection('keanggotaan').doc(`${kelasId}_${uid}`);
     const rahasiaQrRef = sesiRef.collection('rahasia').doc('qr');
     const izinRef = db.collection('izin').doc(`${payload.sesiId}_${uid}`);
+    const tagihanRef = db.collection(TAGIHAN_DENDA_COLLECTION).doc(idPresensi);
+    const notifEventId = `denda_terbit:${idPresensi}`;
+    const notifEventKey = createHash('sha256').update(notifEventId).digest('hex');
+    const notifRef = db.collection(EVENT_COLLECTION).doc(notifEventKey);
 
     const labTargetPromise = labId
       ? tx.get(db.collection('laboratorium').doc(labId))
@@ -557,6 +630,8 @@ export async function prosesPresensi(
       rahasiaQrSnap,
       izinSnap,
       labResult,
+      tagihanSnap,
+      notifSnap,
     ] = await Promise.all([
       tx.get(kelasRef),
       tx.get(anggotaRef),
@@ -564,6 +639,8 @@ export async function prosesPresensi(
       tx.get(rahasiaQrRef),
       tx.get(izinRef),
       labTargetPromise,
+      tx.get(tagihanRef),
+      tx.get(notifRef),
     ]);
 
     let izinData: { statusIzin: string } | null = null;
@@ -593,6 +670,8 @@ export async function prosesPresensi(
           ? labResult.docs[0]
           : null;
     const labRaw = labDoc?.data();
+    const kelasRaw = kelasSnap.exists ? (kelasSnap.data() ?? null) : null;
+    const penggunaRaw = penggunaSnap.exists ? (penggunaSnap.data() ?? null) : null;
 
     const rahasiaData = rahasiaQrSnap.exists ? rahasiaQrSnap.data() : undefined;
     const tokenQrAktif =
@@ -615,7 +694,7 @@ export async function prosesPresensi(
       },
       kelas: {
         exists: kelasSnap.exists,
-        diarsipkan: kelasSnap.data()?.diarsipkan === true,
+        diarsipkan: kelasRaw?.diarsipkan === true,
       },
       keanggotaan: {
         exists: anggotaSnap.exists,
@@ -639,14 +718,101 @@ export async function prosesPresensi(
       waktuServerMs,
     });
 
+    const waktuHadir = Timestamp.fromMillis(waktuServerMs);
     tx.set(presensiRef, {
       idPresensi,
       sesiId: payload.sesiId,
       kelasId,
       uid,
-      waktuHadir: Timestamp.fromMillis(waktuServerMs),
+      waktuHadir,
       jarakMeter: hasilEvaluasi.jarakMeter,
     });
+
+    const graceFromKelas = clampInt(kelasRaw?.gracePeriodMenit, BATAS_GRACE_PERIOD_MENIT);
+    const graceFromLab = clampInt(labRaw?.gracePeriodMenit, BATAS_GRACE_PERIOD_MENIT);
+    const gracePeriodMenit = graceFromKelas ?? graceFromLab ?? 0;
+
+    const nominalFromKelas = clampInt(kelasRaw?.nominalDenda, BATAS_NOMINAL_DENDA_RUPIAH);
+    const nominalFromLab = clampInt(labRaw?.nominalDenda, BATAS_NOMINAL_DENDA_RUPIAH);
+    const nominalDenda = nominalFromKelas ?? nominalFromLab ?? 0;
+
+    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
+    const izinDisetujui = izinData?.statusIzin === 'DISETUJUI';
+    const batasWaktuMs =
+      waktuMulaiMs !== null ? waktuMulaiMs + gracePeriodMenit * 60_000 : null;
+
+    let dendaRingkasan: RecordAttendanceResponse['denda'] = null;
+    if (
+      !tagihanSnap.exists &&
+      !izinDisetujui &&
+      nominalDenda > 0 &&
+      batasWaktuMs !== null &&
+      waktuMulaiMs !== null &&
+      waktuServerMs > batasWaktuMs
+    ) {
+      const keterlambatanMenit = Math.max(
+        1,
+        Math.ceil((waktuServerMs - batasWaktuMs) / 60_000),
+      );
+      const judulSesi = nonEmptyText(sesiData.judul);
+      const namaKelas = nonEmptyText(kelasRaw?.namaPraktikum);
+
+      tx.set(tagihanRef, {
+        idTagihan: idPresensi,
+        presensiId: idPresensi,
+        sesiId: payload.sesiId,
+        kelasId,
+        uid,
+        asistenUid: nonEmptyText(kelasRaw?.asistenUid),
+        namaMahasiswa: nonEmptyText(penggunaRaw?.nama),
+        nim: nonEmptyText(penggunaRaw?.nim),
+        namaKelas,
+        kodeKelas: nonEmptyText(kelasRaw?.kodeKelas),
+        judulSesi,
+        nominal: nominalDenda,
+        statusPembayaran: 'UNPAID',
+        keterlambatanMenit,
+        gracePeriodMenit,
+        waktuMulaiSesi: Timestamp.fromMillis(waktuMulaiMs),
+        batasWaktuHadir: Timestamp.fromMillis(batasWaktuMs),
+        waktuHadir,
+        latestOrderId: null,
+        latestPaymentStatus: null,
+        dibuatPada: waktuHadir,
+        diperbaruiPada: waktuHadir,
+        lunasPada: null,
+      });
+
+      if (!notifSnap.exists) {
+        const konteksSesi = judulSesi || 'sesi praktikum';
+        const konteksKelas = namaKelas ? ` (${namaKelas})` : '';
+        const bodyNotif = `Denda ${formatRupiahPlain(nominalDenda)} diterbitkan untuk ${konteksSesi}${konteksKelas} karena terlambat ${keterlambatanMenit} menit.`.slice(
+          0,
+          490,
+        );
+        tx.set(notifRef, {
+          input: {
+            eventId: notifEventId,
+            type: 'DENDA_TERBIT',
+            entityId: idPresensi,
+            routeKey: 'DENDA',
+            recipientUids: [uid],
+            title: 'Tagihan denda keterlambatan',
+            body: bodyNotif,
+          },
+          state: 'QUEUED',
+          attempts: 0,
+          createdAt: waktuHadir,
+          nextAttemptAt: waktuHadir,
+        });
+      }
+
+      dendaRingkasan = {
+        idTagihan: idPresensi,
+        nominal: nominalDenda,
+        keterlambatanMenit,
+      };
+    }
 
     return {
       idPresensi,
@@ -656,6 +822,7 @@ export async function prosesPresensi(
       jarakMeter: hasilEvaluasi.jarakMeter,
       radiusPresensi: hasilEvaluasi.radiusPresensi,
       waktuHadirIso: new Date(waktuServerMs).toISOString(),
+      denda: dendaRingkasan,
     };
   });
 }

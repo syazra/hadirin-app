@@ -2,10 +2,21 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { STATUS_SESI } from '@/constants/status-sesi';
 import { Colors, Fonts, Radii } from '@/constants/theme';
-import type { StatusIzin, StatusRekap, StatusSesi } from '@/types';
+import type {
+  StatusIzin,
+  StatusPembayaranTagihan,
+  StatusRekap,
+  StatusSesi,
+  StatusTransaksiMidtrans,
+} from '@/types';
 
 export type StatusSesiBadge = StatusSesi;
-export type StatusBadgeNilai = StatusSesi | StatusIzin | StatusRekap;
+export type StatusBadgeNilai =
+  | StatusSesi
+  | StatusIzin
+  | StatusRekap
+  | StatusPembayaranTagihan
+  | StatusTransaksiMidtrans;
 
 type StatusBadgeProps = {
   status: StatusBadgeNilai;
@@ -18,7 +29,10 @@ type KonfigurasiBadge = {
   konteks: string;
 };
 
-const KONFIGURASI_TAMBAHAN: Record<StatusIzin | StatusRekap, KonfigurasiBadge> = {
+const KONFIGURASI_TAMBAHAN: Record<
+  StatusIzin | StatusRekap | StatusPembayaranTagihan | StatusTransaksiMidtrans,
+  KonfigurasiBadge
+> = {
   MENUNGGU: {
     label: 'Menunggu',
     warna: Colors.light.warning,
@@ -66,6 +80,36 @@ const KONFIGURASI_TAMBAHAN: Record<StatusIzin | StatusRekap, KonfigurasiBadge> =
     warna: Colors.light.textSecondary,
     warnaLatar: Colors.light.backgroundElement,
     konteks: 'Status rekap',
+  },
+  UNPAID: {
+    label: 'Belum Dibayar',
+    warna: Colors.light.danger,
+    warnaLatar: Colors.light.dangerSoft,
+    konteks: 'Status pembayaran',
+  },
+  PENDING: {
+    label: 'Menunggu Pembayaran',
+    warna: Colors.light.warning,
+    warnaLatar: Colors.light.warningSoft,
+    konteks: 'Status pembayaran',
+  },
+  PAID: {
+    label: 'Lunas',
+    warna: Colors.light.success,
+    warnaLatar: Colors.light.successSoft,
+    konteks: 'Status pembayaran',
+  },
+  SUCCESS: {
+    label: 'Lunas',
+    warna: Colors.light.success,
+    warnaLatar: Colors.light.successSoft,
+    konteks: 'Status pembayaran',
+  },
+  FAILED: {
+    label: 'Gagal',
+    warna: Colors.light.danger,
+    warnaLatar: Colors.light.dangerSoft,
+    konteks: 'Status pembayaran',
   },
 };
 

@@ -1,9 +1,12 @@
 import * as Crypto from 'expo-crypto';
 
+import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
+import type { AlasanGagal, Hasil, Laboratorium, Peran, Sesi, StatusSesi } from '@/types';
 import {
     collection,
     doc,
     getDoc,
+    getDocs,
     onSnapshot,
     orderBy,
     query,
@@ -12,19 +15,17 @@ import {
     where,
     writeBatch,
 } from '@react-native-firebase/firestore';
-import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
-import type { AlasanGagal, Hasil, Laboratorium, Peran, Sesi, StatusSesi } from '@/types';
 import { buatReferensiNotifikasi, catatNotifikasi } from './notification-intent';
 
 async function ambilLabAktif(
-  db: ReturnType<typeof getFirebaseServices>['db'],
-  labId: string,
+    db: ReturnType<typeof getFirebaseServices>['db'],
+    labId: string,
 ): Promise<Laboratorium | null> {
-  const snapshot = await getDoc(doc(db, 'laboratorium', labId));
-  if (!snapshot.exists()) return null;
-  const data = snapshot.data() as Omit<Laboratorium, 'idLab'>;
-  if (data.aktif !== true) return null;
-  return { ...data, idLab: snapshot.id };
+    const snapshot = await getDoc(doc(db, 'laboratorium', labId));
+    if (!snapshot.exists()) return null;
+    const data = snapshot.data() as Omit<Laboratorium, 'idLab'>;
+    if (data.aktif !== true) return null;
+    return { ...data, idLab: snapshot.id };
 }
 
 /*Input untuk membuat sesi baru.*/
@@ -42,6 +43,9 @@ export type InputBuatSesi = {
 export type InputUbahSesi = Partial<Pick<Sesi, 'judul' | 'labId' | 'waktuMulai' | 'waktuSelesai'>>;
 
 const PANJANG_MAKS_TEKS = 100;
+const KOLEKSI_GUARD_SESI_ANGGOTA = 'sessionMembershipGuards';
+const MAKS_ULANG_GUARD = 5;
+type HasilTransaksiGuard = { ulang: true } | { ulang: false; hasil: Hasil };
 const STATUS_SESI_VALID: readonly StatusSesi[] = ['BELUM_DIBUKA', 'DIBUKA', 'DITUTUP'];
 
 function asistenDitugaskanPadaKelas(
@@ -51,6 +55,18 @@ function asistenDitugaskanPadaKelas(
     if (kelasData.asistenUid === uid) return true;
     return Array.isArray(kelasData.asistenUids)
         && kelasData.asistenUids.includes(uid);
+}
+
+function revisionGuard(snapshot: { exists: () => boolean; data: () => Record<string, unknown> | undefined }): number {
+    if (!snapshot.exists()) return 0;
+    const nilai = snapshot.data()?.revision;
+    return typeof nilai === 'number' && Number.isInteger(nilai) && nilai >= 1 ? nilai : -1;
+}
+
+function sesiAktifGuard(snapshot: { exists: () => boolean; data: () => Record<string, unknown> | undefined }): string | null | undefined {
+    if (!snapshot.exists()) return null;
+    const nilai = snapshot.data()?.activeSesiId;
+    return nilai === null || typeof nilai === 'string' ? nilai : undefined;
 }
 
 function gagal(alasan: AlasanGagal, pesan: string): Hasil<never> {
@@ -225,7 +241,6 @@ type DokumenSnapshotMinimal = {
     id: string;
     data: () => Record<string, unknown> | undefined;
 };
-
 
 async function petakanDokumenSesi(
     snap: DokumenSnapshotMinimal,
@@ -537,7 +552,7 @@ export async function ubahSesi(
             if (errorWaktu) {
                 return errorWaktu;
             }
-            
+
             const payloadUpdate: Record<string, unknown> = {};
             if (judulBaru !== undefined && judulBaru !== sesiData.judul) {
                 payloadUpdate.judul = judulBaru;
@@ -662,65 +677,128 @@ export async function bukaSesi(
 
     try {
         const cekAsisten = await verifikasiAsistenAktif();
-        if (!cekAsisten.ok) {
-            return cekAsisten.hasil;
-        }
+        if (!cekAsisten.ok) return cekAsisten.hasil;
 
         const { uid, db } = cekAsisten;
         const sesiRef = doc(db, 'sesi', idSesiRapi);
-        const notifikasiRef = buatReferensiNotifikasi(db);
-        const hasilTransaksi = await runTransaction(db, async (tx) => {
-            const sesiSnap = await tx.get(sesiRef);
-            const sesiData = sesiSnap.data();
-            if (!sesiData) {
-                return gagal('DATA_TIDAK_DITEMUKAN', 'Sesi tidak ditemukan.');
+        const sesiAwal = await getDoc(sesiRef);
+        const dataSesi = sesiAwal.data();
+        if (!dataSesi) return gagal('DATA_TIDAK_DITEMUKAN', 'Sesi tidak ditemukan.');
+
+        const kelasId = typeof dataSesi.kelasId === 'string' ? dataSesi.kelasId : '';
+        if (!kelasId) return gagal('INPUT_TIDAK_VALID', 'Kelas sesi tidak valid.');
+
+        const kelasAwal = await getDoc(doc(db, 'kelas', kelasId));
+        if (!kelasAwal.exists()) return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
+        if (!asistenDitugaskanPadaKelas(kelasAwal.data(), uid)) {
+            return gagal('TIDAK_BERWENANG', 'Anda bukan asisten pemilik kelas ini.');
+        }
+
+        const guardRef = doc(db, KOLEKSI_GUARD_SESI_ANGGOTA, kelasId);
+        for (let percobaan = 0; percobaan < MAKS_ULANG_GUARD; percobaan += 1) {
+            const guardSebelum = await getDoc(guardRef);
+            const revisiDiharapkan = revisionGuard(guardSebelum);
+            const sesiAktifSebelum = sesiAktifGuard(guardSebelum);
+            if (revisiDiharapkan < 0 || sesiAktifSebelum === undefined) {
+                return gagal('INPUT_TIDAK_VALID', 'Data pengamanan sesi kelas tidak valid.');
+            }
+            if (sesiAktifSebelum !== null) {
+                return gagal('INPUT_TIDAK_VALID', 'Kelas ini masih memiliki sesi aktif. Tutup sesi tersebut sebelum membuka sesi baru.');
             }
 
-            const kelasId =
-                typeof sesiData.kelasId === 'string' ? sesiData.kelasId : '';
-            const kelasSnap = await tx.get(doc(db, 'kelas', kelasId));
-            const kelasData = kelasSnap.data();
-            if (!kelasData) {
-                return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
+            const anggotaSnap = await getDocs(query(
+                collection(db, 'keanggotaan'),
+                where('kelasId', '==', kelasId),
+            ));
+            const praktikanUids = Array.from(new Set(
+                anggotaSnap.docs
+                    .map((anggota) => anggota.data())
+                    .filter((anggota) => anggota.status === 'AKTIF' && typeof anggota.uid === 'string')
+                    .map((anggota) => anggota.uid as string),
+            ));
+            const lockRefs = [
+                { ref: doc(db, 'activeSessionLocks', uid), uid, peran: 'ASISTEN' },
+                ...praktikanUids.map((praktikanUid) => ({
+                    ref: doc(db, 'activeSessionLocks', praktikanUid),
+                    uid: praktikanUid,
+                    peran: 'PRAKTIKAN',
+                })),
+            ];
+            const notifikasiRef = buatReferensiNotifikasi(db);
+
+            let hasil: HasilTransaksiGuard;
+            try {
+                hasil = await runTransaction(db, async (tx) => {
+                    const [sesiSnap, kelasSnap, guardSnap, ...locks] = await Promise.all([
+                        tx.get(sesiRef),
+                        tx.get(doc(db, 'kelas', kelasId)),
+                        tx.get(guardRef),
+                        ...lockRefs.map(({ ref }) => tx.get(ref)),
+                    ]);
+                    if (revisionGuard(guardSnap) !== revisiDiharapkan) {
+                        return { ulang: true as const };
+                    }
+
+                    const sesiData = sesiSnap.data();
+                    const kelasData = kelasSnap.data();
+                    if (!sesiData) return { ulang: false as const, hasil: gagal('DATA_TIDAK_DITEMUKAN', 'Sesi tidak ditemukan.') };
+                    if (!kelasData) return { ulang: false as const, hasil: gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.') };
+                    if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
+                        return { ulang: false as const, hasil: gagal('TIDAK_BERWENANG', 'Anda bukan asisten pemilik kelas ini.') };
+                    }
+                    if (kelasData.diarsipkan === true || sesiData.diarsipkan === true) {
+                        return { ulang: false as const, hasil: gagal('DATA_DIARSIPKAN', 'Data sudah diarsipkan sehingga sesi tidak dapat dibuka.') };
+                    }
+                    if (sesiData.kelasId !== kelasId) {
+                        return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Kelas sesi berubah. Muat ulang sebelum membuka sesi.') };
+                    }
+                    if (sesiData.statusSesi === 'DITUTUP') {
+                        return { ulang: false as const, hasil: gagal('SUDAH_DITUTUP', 'Sesi yang sudah ditutup tidak dapat dibuka kembali.') };
+                    }
+                    if (sesiData.statusSesi === 'DIBUKA') {
+                        return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Sesi sudah dalam status dibuka.') };
+                    }
+                    if (sesiData.statusSesi !== 'BELUM_DIBUKA') {
+                        return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Status sesi tidak valid.') };
+                    }
+                    if (sesiAktifGuard(guardSnap) !== null) {
+                        return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Kelas ini masih memiliki sesi aktif. Tutup sesi tersebut sebelum membuka sesi baru.') };
+                    }
+                    if (locks[0].exists()) {
+                        return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Anda masih memiliki sesi presensi aktif. Tutup sesi tersebut sebelum membuka sesi lain.') };
+                    }
+                    if (locks.some((lock, index) => index > 0 && lock.exists())) {
+                        return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Satu atau beberapa praktikan di kelas ini masih memiliki sesi aktif lain. Tutup sesi tersebut sebelum membuka sesi baru.') };
+                    }
+
+                    tx.update(sesiRef, {
+                        statusSesi: 'DIBUKA' satisfies StatusSesi,
+                        ...catatNotifikasi(tx, notifikasiRef, idSesiRapi, 'SESI_DIBUKA'),
+                    });
+                    tx.set(guardRef, {
+                        kelasId,
+                        revision: revisiDiharapkan + 1,
+                        activeSesiId: idSesiRapi,
+                    });
+                    lockRefs.forEach(({ ref, uid: lockUid, peran }) => {
+                        tx.set(ref, { uid: lockUid, peran, sesiId: idSesiRapi, kelasId });
+                    });
+                    return { ulang: false as const, hasil: { ok: true, data: undefined } satisfies Hasil };
+                });
+            } catch (error) {
+                const guardTerbaru = await getDoc(guardRef);
+                if (revisionGuard(guardTerbaru) !== revisiDiharapkan) {
+                    if (sesiAktifGuard(guardTerbaru) !== null) {
+                        return gagal('INPUT_TIDAK_VALID', 'Kelas ini masih memiliki sesi aktif. Tutup sesi tersebut sebelum membuka sesi baru.');
+                    }
+                    continue;
+                }
+                throw error;
             }
+            if (!hasil.ulang) return hasil.hasil;
+        }
 
-            if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
-                return gagal(
-                    'TIDAK_BERWENANG',
-                    'Anda bukan asisten pemilik kelas ini.',
-                );
-            }
-
-            if (kelasData.diarsipkan === true || sesiData.diarsipkan === true) {
-                return gagal(
-                    'DATA_DIARSIPKAN',
-                    'Data sudah diarsipkan sehingga sesi tidak dapat dibuka.',
-                );
-            }
-
-            const statusSekarang = bacaStatusSesi(sesiData.statusSesi);
-            if (statusSekarang === 'DITUTUP') {
-                return gagal(
-                    'SUDAH_DITUTUP',
-                    'Sesi yang sudah ditutup tidak dapat dibuka kembali.',
-                );
-            }
-
-            if (statusSekarang === 'DIBUKA') {
-                return gagal(
-                    'INPUT_TIDAK_VALID',
-                    'Sesi sudah dalam status dibuka.',
-                );
-            }
-
-            tx.update(sesiRef, {
-                statusSesi: 'DIBUKA' satisfies StatusSesi,
-                ...catatNotifikasi(tx, notifikasiRef, idSesiRapi, 'SESI_DIBUKA'),
-            });
-            return { ok: true, data: undefined } satisfies Hasil;
-        });
-
-        return hasilTransaksi;
+        return gagal('INPUT_TIDAK_VALID', 'Data anggota kelas sedang berubah. Coba buka sesi kembali.');
     } catch (error) {
         return petakanErrorFirestore(error, 'Gagal membuka sesi.');
     }
@@ -739,23 +817,24 @@ export async function tutupSesi(
 
     try {
         const cekAsisten = await verifikasiAsistenAktif();
-        if (!cekAsisten.ok) {
-            return cekAsisten.hasil;
-        }
+        if (!cekAsisten.ok) return cekAsisten.hasil;
 
         const { uid, db } = cekAsisten;
         const sesiRef = doc(db, 'sesi', idSesiRapi);
+        const lockSnap = await getDocs(query(
+            collection(db, 'activeSessionLocks'),
+            where('sesiId', '==', idSesiRapi),
+        ));
 
-        const hasilTransaksi = await runTransaction(db, async (tx) => {
+        return await runTransaction(db, async (tx) => {
             const sesiSnap = await tx.get(sesiRef);
             const sesiData = sesiSnap.data();
-            if (!sesiData) {
-                return gagal('DATA_TIDAK_DITEMUKAN', 'Sesi tidak ditemukan.');
-            }
-
-            const kelasId =
-                typeof sesiData.kelasId === 'string' ? sesiData.kelasId : '';
-            const kelasSnap = await tx.get(doc(db, 'kelas', kelasId));
+            if (!sesiData) return gagal('DATA_TIDAK_DITEMUKAN', 'Sesi tidak ditemukan.');
+            const kelasId = typeof sesiData.kelasId === 'string' ? sesiData.kelasId : '';
+            const [kelasSnap, guardSnap] = await Promise.all([
+                tx.get(doc(db, 'kelas', kelasId)),
+                tx.get(doc(db, KOLEKSI_GUARD_SESI_ANGGOTA, kelasId)),
+            ]);
             const kelasData = kelasSnap.data();
             if (!kelasData) {
                 return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
@@ -767,34 +846,31 @@ export async function tutupSesi(
                     'Anda bukan asisten pemilik kelas ini.',
                 );
             }
-
             if (sesiData.diarsipkan === true) {
-                return gagal(
-                    'DATA_DIARSIPKAN',
-                    'Sesi sudah diarsipkan.',
-                );
+                return gagal('DATA_DIARSIPKAN', 'Sesi yang diarsipkan tidak dapat ditutup.');
             }
-
-            const statusSekarang = bacaStatusSesi(sesiData.statusSesi);
-            if (statusSekarang === 'BELUM_DIBUKA') {
-                return gagal(
-                    'BELUM_DIBUKA',
-                    'Sesi belum dibuka sehingga belum dapat ditutup.',
-                );
+            if (sesiData.statusSesi === 'DITUTUP') {
+                return gagal('SUDAH_DITUTUP', 'Sesi sudah ditutup sebelumnya.');
             }
-
-            if (statusSekarang === 'DITUTUP') {
-                return gagal(
-                    'SUDAH_DITUTUP',
-                    'Sesi sudah ditutup sebelumnya.',
-                );
+            if (sesiData.statusSesi !== 'DIBUKA') {
+                return gagal('BELUM_DIBUKA', 'Sesi belum dibuka sehingga belum dapat ditutup.');
             }
-
+            const activeSesiId = sesiAktifGuard(guardSnap);
+            if (activeSesiId === undefined || (activeSesiId !== null && activeSesiId !== idSesiRapi)) {
+                return gagal('INPUT_TIDAK_VALID', 'Penanda sesi aktif kelas tidak cocok. Muat ulang sesi sebelum menutupnya.');
+            }
+            const locks = await Promise.all(lockSnap.docs.map((lock) => tx.get(lock.ref)));
             tx.update(sesiRef, { statusSesi: 'DITUTUP' satisfies StatusSesi });
+            tx.set(doc(db, KOLEKSI_GUARD_SESI_ANGGOTA, kelasId), {
+                kelasId,
+                revision: revisionGuard(guardSnap) + 1,
+                activeSesiId: null,
+            });
+            lockSnap.docs.forEach((lock, index) => {
+                if (locks[index].exists()) tx.delete(lock.ref);
+            });
             return { ok: true, data: undefined } satisfies Hasil;
         });
-
-        return hasilTransaksi;
     } catch (error) {
         return petakanErrorFirestore(error, 'Gagal menutup sesi.');
     }

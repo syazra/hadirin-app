@@ -165,3 +165,29 @@ test('leave decisions open only the applicant or owning assistant; role cannot b
   assert.equal(await routing.resolvePushDestination({ ...p, recipientUid: 'other' }, { uid: 'other', peran: 'ASISTEN' }, access()), null);
   assert.equal(await routing.resolvePushDestination({ ...p, recipientUid: 'aslab' }, { uid: 'aslab', peran: 'ASLAB' }, access()), null);
 });
+
+test('fine & payment notifications route only to owning praktikan /denda', async () => {
+  for (const type of ['DENDA_TERBIT', 'PEMBAYARAN_BERHASIL', 'PEMBAYARAN_MENUNGGU', 'PEMBAYARAN_GAGAL']) {
+    const finePayload = routing.parsePushPayload(
+      payload({ type, entityId: 'sesi-1_user-a', routeKey: 'DENDA' }),
+    );
+    assert.ok(finePayload);
+    const fineAccess = access({ 'tagihanDenda/sesi-1_user-a': { uid: 'user-a', nominal: 10000 } });
+    const dest = await routing.resolvePushDestination(finePayload, user, fineAccess);
+    assert.equal(dest?.pathname, '/denda');
+    assert.equal(dest?.params?.tagihanId, 'sesi-1_user-a');
+
+    assert.equal(
+      await routing.resolvePushDestination(finePayload, { uid: 'user-a', peran: 'ASLAB' }, fineAccess),
+      null,
+    );
+    assert.equal(
+      await routing.resolvePushDestination(
+        finePayload,
+        user,
+        access({ 'tagihanDenda/sesi-1_user-a': { uid: 'user-lain', nominal: 10000 } }),
+      ),
+      null,
+    );
+  }
+});

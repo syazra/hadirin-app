@@ -24,6 +24,7 @@ import { useUserLocation } from '@/hooks/use-user-location';
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import { catatPresensiDariQr } from '@/services/presensi-service';
 import type { Hasil, Presensi } from '@/types';
+import { formatRupiah } from '@/utils/periode-waktu';
 import { bacaPayloadQr } from '@/utils/qr-payload';
 
 const BATAS_USIA_LOKASI_MS = 30_000;
@@ -43,10 +44,13 @@ type HasilTampilan = {
 
 function buatPesanHasil(hasil: Hasil<Presensi>): HasilTampilan {
   if (hasil.ok) {
+    const infoDenda = hasil.data.denda
+      ? ` Kamu terlambat ${hasil.data.denda.keterlambatanMenit} menit dan dikenakan denda ${formatRupiah(hasil.data.denda.nominal)}. Cek menu Tagihan & Denda untuk pembayaran.`
+      : '';
     return {
       berhasil: true,
       judul: 'Presensi berhasil',
-      pesan: 'Kehadiranmu berhasil dicatat.',
+      pesan: `Kehadiranmu berhasil dicatat.${infoDenda}`,
       // Kirim ISO string mentah agar PresensiBerhasilSheet memformatnya sekali saja
       waktuPresensi: (hasil.data.waktuHadir ?? new Date()).toISOString(),
     };

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
-import { IconMapPin, IconPlus, IconUsers } from '@/components/ui/icons';
+import { IconMapPin, IconPlus, IconUsers, IconWallet } from '@/components/ui/icons';
 import { Colors, Fonts } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { keluar } from '@/services/auth-service';
@@ -109,6 +109,17 @@ export default function AslabLayout() {
             title: 'Laboratorium',
             tabBarIcon: ({ color, size }) => (
               <IconMapPin size={size} color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+
+        <Tabs.Screen
+          name="keuangan"
+          options={{
+            title: 'Keuangan',
+            tabBarIcon: ({ color, size }) => (
+              <IconWallet size={size} color={color} />
             ),
           }}
         />
