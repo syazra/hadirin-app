@@ -9,14 +9,41 @@ import {
     collection,
     doc,
     getDoc,
+    getDocs,
     onSnapshot,
     query,
-    setDoc,
-    updateDoc,
+    runTransaction,
     where,
 } from '@react-native-firebase/firestore';
 
 const KODE_PESERTA_REGEX = /^[A-Z0-9]{8}$/;
+const KOLEKSI_GUARD_SESI_ANGGOTA = 'sessionMembershipGuards';
+const MAKS_ULANG_GUARD = 5;
+type HasilTransaksiGuard = { ulang: true } | { ulang: false; hasil: Hasil };
+
+async function kelasMemilikiSesiDibuka(
+    db: ReturnType<typeof getFirebaseServices>['db'],
+    kelasId: string,
+): Promise<boolean> {
+    const sesiTerbuka = await getDocs(query(
+        collection(db, 'sesi'),
+        where('kelasId', '==', kelasId),
+        where('statusSesi', '==', 'DIBUKA'),
+    ));
+    return !sesiTerbuka.empty;
+}
+
+function revisionGuard(snapshot: { exists: () => boolean; data: () => Record<string, unknown> | undefined }): number {
+    if (!snapshot.exists()) return 0;
+    const nilai = snapshot.data()?.revision;
+    return typeof nilai === 'number' && Number.isInteger(nilai) && nilai >= 1 ? nilai : -1;
+}
+
+function sesiAktifGuard(snapshot: { exists: () => boolean; data: () => Record<string, unknown> | undefined }): string | null | undefined {
+    if (!snapshot.exists()) return null;
+    const nilai = snapshot.data()?.activeSesiId;
+    return nilai === null || typeof nilai === 'string' ? nilai : undefined;
+}
 
 function gagal(alasan: AlasanGagal, pesan: string): Hasil {
     return { ok: false, alasan, pesan };
@@ -122,6 +149,9 @@ export async function tambahPesertaByKode(
                 'Kelas sudah diarsipkan dan tidak dapat menerima peserta baru.',
             );
         }
+        if (await kelasMemilikiSesiDibuka(db, idKelasBersih)) {
+            return gagal('INPUT_TIDAK_VALID', 'Tutup sesi aktif terlebih dahulu sebelum menambahkan atau mengaktifkan praktikan.');
+        }
 
         const kodeSnap = await getDoc(doc(db, 'kodePeserta', kodeBersih));
         if (!kodeSnap.exists()) {
@@ -144,31 +174,87 @@ export async function tambahPesertaByKode(
         }
 
         const idKeanggotaan = `${idKelasBersih}_${targetUid}`;
+        const kelasRef = doc(db, 'kelas', idKelasBersih);
         const keanggotaanRef = doc(db, 'keanggotaan', idKeanggotaan);
-        const keanggotaanSnap = await getDoc(keanggotaanRef);
+        const guardRef = doc(db, KOLEKSI_GUARD_SESI_ANGGOTA, idKelasBersih);
+        const lockAsistenRef = doc(db, 'activeSessionLocks', user.uid);
+        const lockPraktikanRef = doc(db, 'activeSessionLocks', targetUid);
 
-        if (keanggotaanSnap.exists()) {
-            const statusSaatIni = keanggotaanSnap.data()?.status;
-            if (statusSaatIni === 'AKTIF') {
-                return gagal(
-                    'PESERTA_SUDAH_AKTIF',
-                    'Peserta sudah terdaftar aktif di kelas ini.',
-                );
+        for (let percobaan = 0; percobaan < MAKS_ULANG_GUARD; percobaan += 1) {
+            const guardSebelum = await getDoc(guardRef);
+            const revisiDiharapkan = revisionGuard(guardSebelum);
+            if (revisiDiharapkan < 0 || sesiAktifGuard(guardSebelum) === undefined) {
+                return gagal('INPUT_TIDAK_VALID', 'Data pengamanan sesi kelas tidak valid.');
             }
 
-            await updateDoc(keanggotaanRef, { status: 'AKTIF' });
-            return { ok: true, data: undefined };
+            let hasil: HasilTransaksiGuard;
+            try {
+                hasil = await runTransaction(db, async (tx) => {
+                const [kelasSaatIni, guardSaatIni, keanggotaanSaatIni, lockAsisten, lockPraktikan] = await Promise.all([
+                    tx.get(kelasRef),
+                    tx.get(guardRef),
+                    tx.get(keanggotaanRef),
+                    tx.get(lockAsistenRef),
+                    tx.get(lockPraktikanRef),
+                ]);
+                if (revisionGuard(guardSaatIni) !== revisiDiharapkan) {
+                    return { ulang: true as const };
+                }
+
+                const dataKelas = kelasSaatIni.data();
+                if (!dataKelas) return { ulang: false as const, hasil: gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.') };
+                if (dataKelas.asistenUid !== user.uid) {
+                    return { ulang: false as const, hasil: gagal('TIDAK_BERWENANG', 'Anda tidak berwenang menambahkan peserta ke kelas ini.') };
+                }
+                if (dataKelas.diarsipkan === true) {
+                    return { ulang: false as const, hasil: gagal('DATA_DIARSIPKAN', 'Kelas sudah diarsipkan dan tidak dapat menerima peserta baru.') };
+                }
+                if (sesiAktifGuard(guardSaatIni) !== null) {
+                    return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Tutup sesi aktif terlebih dahulu sebelum menambahkan atau mengaktifkan praktikan.') };
+                }
+                if (lockAsisten.exists()) {
+                    return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Tutup sesi aktif terlebih dahulu sebelum menambahkan atau mengaktifkan praktikan.') };
+                }
+                if (lockPraktikan.exists()) {
+                    return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Praktikan ini masih memiliki sesi aktif. Tutup sesi tersebut terlebih dahulu sebelum menambahkannya ke kelas.') };
+                }
+                if (keanggotaanSaatIni.exists() && keanggotaanSaatIni.data()?.status === 'AKTIF') {
+                    return { ulang: false as const, hasil: gagal('PESERTA_SUDAH_AKTIF', 'Peserta sudah terdaftar aktif di kelas ini.') };
+                }
+
+                if (keanggotaanSaatIni.exists()) {
+                    tx.update(keanggotaanRef, { status: 'AKTIF' });
+                } else {
+                    tx.set(keanggotaanRef, {
+                        kelasId: idKelasBersih,
+                        uid: targetUid,
+                        nama,
+                        nim,
+                        status: 'AKTIF',
+                    });
+                }
+                tx.set(guardRef, {
+                    kelasId: idKelasBersih,
+                    revision: revisiDiharapkan + 1,
+                    activeSesiId: null,
+                });
+                return { ulang: false as const, hasil: { ok: true, data: undefined } satisfies Hasil };
+                });
+            } catch (error) {
+                const guardTerbaru = await getDoc(guardRef);
+                if (revisionGuard(guardTerbaru) !== revisiDiharapkan) {
+                    if (sesiAktifGuard(guardTerbaru) !== null) {
+                        return gagal('INPUT_TIDAK_VALID', 'Tutup sesi aktif terlebih dahulu sebelum menambahkan atau mengaktifkan praktikan.');
+                    }
+                    continue;
+                }
+                throw error;
+            }
+
+            if (!hasil.ulang) return hasil.hasil;
         }
 
-        await setDoc(keanggotaanRef, {
-            kelasId: idKelasBersih,
-            uid: targetUid,
-            nama,
-            nim,
-            status: 'AKTIF',
-        });
-
-        return { ok: true, data: undefined };
+        return gagal('INPUT_TIDAK_VALID', 'Data kelas sedang berubah. Coba tambahkan praktikan kembali.');
     } catch (error) {
         return petakanError(error);
     }
@@ -224,31 +310,89 @@ export async function ubahStatusPeserta(
             return gagal('DATA_TIDAK_DITEMUKAN', 'Data kelas peserta tidak valid.');
         }
 
-        const kelasSnap = await getDoc(doc(db, 'kelas', kelasId));
-        if (!kelasSnap.exists()) {
-            return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
+        const kelasRef = doc(db, 'kelas', kelasId);
+        const guardRef = doc(db, KOLEKSI_GUARD_SESI_ANGGOTA, kelasId);
+        const lockAsistenRef = doc(db, 'activeSessionLocks', user.uid);
+        const lockPraktikanRef = doc(db, 'activeSessionLocks', String(keanggotaanData?.uid ?? ''));
+
+        if (
+            status === 'AKTIF'
+            && keanggotaanData.status !== 'AKTIF'
+            && await kelasMemilikiSesiDibuka(db, kelasId)
+        ) {
+            return gagal('INPUT_TIDAK_VALID', 'Tutup sesi aktif terlebih dahulu sebelum mengaktifkan kembali praktikan.');
         }
 
-        const kelasData = kelasSnap.data();
-        if (!kelasData || kelasData.asistenUid !== user.uid) {
-            return gagal(
-                'TIDAK_BERWENANG',
-                'Anda tidak berwenang mengubah status peserta di kelas ini.',
-            );
-        }
-        if (kelasData.diarsipkan === true) {
-            return gagal(
-                'DATA_DIARSIPKAN',
-                'Kelas sudah diarsipkan sehingga status peserta tidak dapat diubah.',
-            );
+        for (let percobaan = 0; percobaan < MAKS_ULANG_GUARD; percobaan += 1) {
+            const guardSebelum = await getDoc(guardRef);
+            const revisiDiharapkan = revisionGuard(guardSebelum);
+            if (revisiDiharapkan < 0 || sesiAktifGuard(guardSebelum) === undefined) {
+                return gagal('INPUT_TIDAK_VALID', 'Data pengamanan sesi kelas tidak valid.');
+            }
+
+            let hasil: HasilTransaksiGuard;
+            try {
+                hasil = await runTransaction(db, async (tx) => {
+                const [anggotaSaatIni, kelasSaatIni, guardSaatIni, lockAsisten, lockPraktikan] = await Promise.all([
+                    tx.get(keanggotaanRef),
+                    tx.get(kelasRef),
+                    tx.get(guardRef),
+                    tx.get(lockAsistenRef),
+                    tx.get(lockPraktikanRef),
+                ]);
+                if (revisionGuard(guardSaatIni) !== revisiDiharapkan) {
+                    return { ulang: true as const };
+                }
+
+                const anggotaData = anggotaSaatIni.data();
+                const kelasData = kelasSaatIni.data();
+                if (!anggotaData) return { ulang: false as const, hasil: gagal('DATA_TIDAK_DITEMUKAN', 'Data keanggotaan peserta tidak ditemukan.') };
+                if (!kelasData) return { ulang: false as const, hasil: gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.') };
+                if (anggotaData.kelasId !== kelasId || anggotaData.uid !== keanggotaanData.uid) {
+                    return { ulang: false as const, hasil: gagal('DATA_TIDAK_DITEMUKAN', 'Data keanggotaan peserta berubah.') };
+                }
+                if (kelasData.asistenUid !== user.uid) {
+                    return { ulang: false as const, hasil: gagal('TIDAK_BERWENANG', 'Anda tidak berwenang mengubah status peserta di kelas ini.') };
+                }
+                if (kelasData.diarsipkan === true) {
+                    return { ulang: false as const, hasil: gagal('DATA_DIARSIPKAN', 'Kelas sudah diarsipkan sehingga status peserta tidak dapat diubah.') };
+                }
+                if (anggotaData.status === status) {
+                    return { ulang: false as const, hasil: { ok: true, data: undefined } satisfies Hasil };
+                }
+                if (status === 'AKTIF' && sesiAktifGuard(guardSaatIni) !== null) {
+                    return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Tutup sesi aktif terlebih dahulu sebelum mengaktifkan kembali praktikan.') };
+                }
+                if (status === 'AKTIF' && lockAsisten.exists()) {
+                    return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Tutup sesi aktif terlebih dahulu sebelum mengaktifkan kembali praktikan.') };
+                }
+                if (status === 'AKTIF' && lockPraktikan.exists()) {
+                    return { ulang: false as const, hasil: gagal('INPUT_TIDAK_VALID', 'Praktikan ini masih memiliki sesi aktif. Tutup sesi tersebut terlebih dahulu sebelum mengaktifkannya.') };
+                }
+
+                tx.update(keanggotaanRef, { status });
+                tx.set(guardRef, {
+                    kelasId,
+                    revision: revisiDiharapkan + 1,
+                    activeSesiId: sesiAktifGuard(guardSaatIni) ?? null,
+                });
+                return { ulang: false as const, hasil: { ok: true, data: undefined } satisfies Hasil };
+                });
+            } catch (error) {
+                const guardTerbaru = await getDoc(guardRef);
+                if (revisionGuard(guardTerbaru) !== revisiDiharapkan) {
+                    if (status === 'AKTIF' && sesiAktifGuard(guardTerbaru) !== null) {
+                        return gagal('INPUT_TIDAK_VALID', 'Tutup sesi aktif terlebih dahulu sebelum mengaktifkan kembali praktikan.');
+                    }
+                    continue;
+                }
+                throw error;
+            }
+
+            if (!hasil.ulang) return hasil.hasil;
         }
 
-        if (keanggotaanData?.status === status) {
-            return { ok: true, data: undefined };
-        }
-
-        await updateDoc(keanggotaanRef, { status });
-        return { ok: true, data: undefined };
+        return gagal('INPUT_TIDAK_VALID', 'Data kelas sedang berubah. Coba ubah status praktikan kembali.');
     } catch (error) {
         return petakanError(error);
     }
