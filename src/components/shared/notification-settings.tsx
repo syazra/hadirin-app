@@ -22,26 +22,34 @@ export function NotificationSettings() {
   const statusMeta = {
     UNSUPPORTED: {
       label: 'Android',
+      description: 'Notifikasi push hanya tersedia pada aplikasi Android.',
       color: Colors.light.textSecondary,
       bg: Colors.light.backgroundElement,
     },
     DISABLED: {
       label: 'Belum aktif',
+      description:
+        'Izin notifikasi perangkat nonaktif. Aktifkan untuk info sesi, jadwal, dan izin.',
       color: Colors.light.warning,
       bg: Colors.light.warningSoft,
     },
     REGISTERING: {
       label: 'Menyiapkan…',
+      description: 'Menyiapkan pendaftaran notifikasi perangkat...',
       color: Colors.light.primary,
       bg: Colors.light.primarySoft,
     },
     READY: {
       label: 'Aktif',
+      description:
+        'Notifikasi aktif untuk info sesi dibuka, jadwal, dan hasil izin.',
       color: Colors.light.success,
       bg: Colors.light.successSoft,
     },
     ERROR: {
       label: 'Perlu ulang',
+      description:
+        'Gagal mendaftarkan perangkat. Periksa koneksi lalu coba lagi.',
       color: Colors.light.danger,
       bg: Colors.light.dangerSoft,
     },
@@ -57,8 +65,8 @@ export function NotificationSettings() {
           <Text accessibilityRole="header" style={styles.title}>
             Notifikasi
           </Text>
-          <Text style={styles.body} numberOfLines={2}>
-            Info sesi dibuka, jadwal, dan status izin
+          <Text style={styles.body} numberOfLines={3}>
+            {statusMeta.description}
           </Text>
         </View>
         <View

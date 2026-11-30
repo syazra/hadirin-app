@@ -4,6 +4,10 @@ export type StatusBarisBulk = 'PENDING' | 'ACCEPTED' | 'DENIED';
 
 export type FilterPeriodeDashboard = 'HARI' | 'MINGGU' | 'BULAN';
 
+export type KodeLab = 'B' | 'C' | 'D' | 'AP';
+
+export const DAFTAR_KODE_LAB: readonly KodeLab[] = ['B', 'C', 'D', 'AP'] as const;
+
 export interface BarisBulkBase<T> {
   idBaris: string;
   nomorBaris: number;
@@ -13,15 +17,22 @@ export interface BarisBulkBase<T> {
   lengkap: boolean;
 }
 
+/**
+ * Input bulk/single insert Kelas Praktikum berdasarkan satu mata kuliah & tahun.
+ * Hasil gabungan format namaPraktikum: "<mataKuliah> <kodeKelas> - <tahun>"
+ * Contoh: "Jaringan Komputer C1 - 2026"
+ */
 export interface InputBulkKelasLab {
-  namaPraktikum: string;
+  mataKuliah: string;
   kodeKelas: string;
-  kodeLab: string;
-  namaLab: string;
-  lokasiGedung: string;
-  latitude: number;
-  longitude: number;
-  radiusPresensi: number;
+  tahun: number;
+  namaPraktikum?: string;
+  kodeLab: KodeLab;
+  namaLab?: string;
+  lokasiGedung?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusPresensi?: number;
   gracePeriodMenit: number;
   nominalDenda: number;
 }
@@ -63,7 +74,7 @@ export interface InputPindahPeserta {
 
 export interface StatusKegiatanLab {
   idLab: string;
-  kodeLab: string;
+  kodeLab: KodeLab;
   namaLab: string;
   lokasiGedung: string;
   statusSaatIni: 'BERLANGSUNG' | 'AKAN_DATANG' | 'KOSONG';
@@ -76,7 +87,7 @@ export interface StatusKegiatanLab {
 export interface RiwayatKegiatanLab {
   idSesi: string;
   idLab: string;
-  kodeLab: string;
+  kodeLab: KodeLab;
   namaLab: string;
   namaPraktikum: string;
   judulSesi: string;
@@ -92,7 +103,7 @@ export interface ItemRiwayatDenda {
   namaPraktikan: string;
   nimPraktikan: string;
   idLab: string;
-  kodeLab: string;
+  kodeLab: KodeLab;
   namaPraktikum: string;
   judulSesi: string;
   nominal: number;

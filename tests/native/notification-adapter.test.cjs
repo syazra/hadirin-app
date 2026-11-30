@@ -93,3 +93,16 @@ test('background handler is registered before Router, validates data, and dedupe
   await background({ data: { eventId: 'invalid' } }); assert.equal(claimed.length, 0);
   await background({ data: { eventId: 'source-1', valid: true } }); assert.deepEqual(claimed, [['source-1', 'shown']]);
 });
+
+test('failed logout restores registration only for the still-signed-in user', async () => {
+  const f = fixture({ allowed: true });
+  await f.service.notificationRegistration.connect('user-a');
+  await f.service.unregisterNotificationsBeforeLogout();
+  f.writes.length = 0;
+  assert.equal(f.service.notificationRegistration.getSnapshot(), 'DISABLED');
+  f.service.restoreNotificationsAfterLogoutFailure();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(f.service.notificationRegistration.getSnapshot(), 'READY');
+  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes[0].ref, 'pengguna/user-a/perangkat/fid-a');
+});

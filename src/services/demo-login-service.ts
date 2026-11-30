@@ -11,6 +11,11 @@ import { hasilErrorFirebase } from '@/utils/error-firebase';
 const PROJECT_ID =
   process.env.EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID?.trim() ?? '';
 
+const DEMO_ASLAB_EMAIL =
+  process.env.EXPO_PUBLIC_DEMO_ASLAB_EMAIL?.trim().toLowerCase() ?? '';
+const DEMO_ASLAB_PASSWORD =
+  process.env.EXPO_PUBLIC_DEMO_ASLAB_PASSWORD ?? '';
+
 const DEMO_ASISTEN_EMAIL =
   process.env.EXPO_PUBLIC_DEMO_ASISTEN_EMAIL?.trim().toLowerCase() ?? '';
 const DEMO_ASISTEN_PASSWORD =
@@ -36,6 +41,9 @@ export const demoLoginTersedia =
     DEMO_PRAKTIKAN_PASSWORD,
   );
 
+export const demoAslabTersedia =
+  demoLoginTersedia && Boolean(DEMO_ASLAB_EMAIL && DEMO_ASLAB_PASSWORD);
+
 let sedangMasuk = false;
 
 function gagal(
@@ -53,8 +61,15 @@ export async function masukDemo(peran: Peran): Promise<Hasil<Pengguna>> {
     );
   }
 
-  if (peran !== 'ASISTEN' && peran !== 'PRAKTIKAN') {
+  if (peran !== 'ASLAB' && peran !== 'ASISTEN' && peran !== 'PRAKTIKAN') {
     return gagal('INPUT_TIDAK_VALID', 'Pilih role demo yang valid.');
+  }
+
+  if (peran === 'ASLAB' && !demoAslabTersedia) {
+    return gagal(
+      'TIDAK_BERWENANG',
+      'Akun demo Aslab belum dikonfigurasi pada build ini.',
+    );
   }
 
   if (sedangMasuk) {
@@ -85,12 +100,18 @@ export async function masukDemo(peran: Peran): Promise<Hasil<Pengguna>> {
     }
 
     const email =
-      peran === 'ASISTEN' ? DEMO_ASISTEN_EMAIL : DEMO_PRAKTIKAN_EMAIL;
+      peran === 'ASLAB'
+        ? DEMO_ASLAB_EMAIL
+        : peran === 'ASISTEN'
+          ? DEMO_ASISTEN_EMAIL
+          : DEMO_PRAKTIKAN_EMAIL;
 
     const password =
-      peran === 'ASISTEN'
-        ? DEMO_ASISTEN_PASSWORD
-        : DEMO_PRAKTIKAN_PASSWORD;
+      peran === 'ASLAB'
+        ? DEMO_ASLAB_PASSWORD
+        : peran === 'ASISTEN'
+          ? DEMO_ASISTEN_PASSWORD
+          : DEMO_PRAKTIKAN_PASSWORD;
 
     const credential = await signInWithEmailAndPassword(
       auth,

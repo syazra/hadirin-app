@@ -29,10 +29,14 @@ import { EnterView, PressableScale } from '@/components/ui/motion';
 import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { masuk } from '@/services/auth-service';
-import { demoLoginTersedia, masukDemo } from '@/services/demo-login-service';
+import {
+  demoAslabTersedia,
+  demoLoginTersedia,
+  masukDemo,
+} from '@/services/demo-login-service';
 import { simpanRememberMe } from '@/services/remember-me-service';
 
-type PeranDemo = 'ASISTEN' | 'PRAKTIKAN';
+type PeranDemo = 'ASLAB' | 'ASISTEN' | 'PRAKTIKAN';
 
 export default function LoginScreen() {
   const { profilBelumLengkap, error: errorAuth } = useAuth();
@@ -245,6 +249,29 @@ export default function LoginScreen() {
                     )}
                   </PressableScale>
                 </View>
+
+                {demoAslabTersedia && (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel="Masuk sebagai Aslab"
+                    disabled={mengirim || demoMemuat !== null}
+                    onPress={() => void handleMasukDemo('ASLAB')}
+                    scaleTo={0.96}
+                    style={[
+                      styles.demoAslabButton,
+                      (mengirim || demoMemuat !== null) &&
+                        styles.demoButtonDisabled,
+                    ]}
+                  >
+                    {demoMemuat === 'ASLAB' ? (
+                      <ActivityIndicator color={Colors.light.primary} />
+                    ) : (
+                      <Text style={styles.demoAslabButtonText}>
+                        Masuk sebagai Aslab
+                      </Text>
+                    )}
+                  </PressableScale>
+                )}
               </View>
             </EnterView>
           )}
@@ -376,8 +403,22 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
     textAlign: 'center',
   },
-  demoButtonPressed: {
-    opacity: 0.75,
+  demoAslabButton: {
+    minHeight: 48,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.light.primary,
+    backgroundColor: Colors.light.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  demoAslabButtonText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13.5,
+    color: Colors.light.primary,
+    textAlign: 'center',
   },
   demoButtonDisabled: {
     opacity: 0.55,

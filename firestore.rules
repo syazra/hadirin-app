@@ -947,6 +947,15 @@ service cloud.firestore {
         && get(pathSessionMembershipGuard(resource.data.kelasId)).data.activeSesiId == resource.data.sesiId
         && getAfter(pathSessionMembershipGuard(resource.data.kelasId)).data.activeSesiId == null;
       allow update: if false;
+
+    match /tagihanDenda/{tagihanId} {
+      allow read: if isAslab() || (isPraktikan() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /pembayaranDenda/{orderId} {
+      allow read: if isAslab() || (isPraktikan() && resource.data.uid == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
     match /{document=**} {

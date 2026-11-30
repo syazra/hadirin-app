@@ -37,6 +37,7 @@ export default function PraktikanLayout() {
       <Stack.Screen name="jadwal-praktikan" options={{ title: 'Jadwal Praktikum' }} />
       <Stack.Screen name="riwayat" options={{ title: 'Riwayat' }} />
       <Stack.Screen name="izin-praktikan" options={{ title: 'Izin' }} />
+      <Stack.Screen name="denda" options={{ title: 'Tagihan & Denda' }} />
       <Stack.Screen name="maps" options={{ title: 'Peta Lab' }} />
     </Stack>
   );

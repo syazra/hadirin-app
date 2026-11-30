@@ -43,8 +43,27 @@ export class NotificationRegistration {
         if (!uid || uid !== this.suspendedUid) this.suspendedUid = null;
         if (uid && uid === this.suspendedUid) return Promise.resolve();
         if (uid !== this.uid) { this.uid = uid; this.epoch++; }
-        if (!uid) { this.publish(this.adapter.supported ? 'DISABLED' : 'UNSUPPORTED'); return Promise.resolve(); }
+        if (!uid) {
+            this.publish(this.adapter.supported ? 'DISABLED' : 'UNSUPPORTED');
+            return this.cleanupOrphanedOwner();
+        }
         return this.sync();
+    }
+    private cleanupOrphanedOwner(): Promise<void> {
+        return this.serial(async () => {
+            if (!this.adapter.supported || this.uid !== null) return;
+            const owner = await this.adapter.readOwner();
+            if (!owner) return;
+            await this.adapter.saveOwner('');
+            try {
+                if (this.adapter.currentUid() === owner) {
+                    await this.adapter.remove(owner, await this.adapter.installation());
+                }
+            } catch {
+                /* Best effort offline cleanup; rotation below still invalidates the token. */
+            }
+            await this.adapter.rotateToken();
+        }).catch(() => undefined);
     }
     sync(): Promise<void> {
         const { uid, epoch } = this;
@@ -56,7 +75,9 @@ export class NotificationRegistration {
                     if (active() && await this.adapter.readOwner() === uid) {
                         await this.adapter.saveOwner('');
                         try { await this.adapter.remove(uid!, await this.adapter.installation()); }
-                        finally { await this.adapter.rotateToken(); }
+                        catch { /* Best effort offline cleanup; FCM prunes invalid tokens and next login rotates. */ }
+                        try { await this.adapter.rotateToken(); }
+                        catch { /* Offline token deletion cannot run; cleared owner forces rotation on next login. */ }
                     }
                     if (active()) this.publish('DISABLED');
                     return;
