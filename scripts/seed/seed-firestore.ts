@@ -260,17 +260,10 @@ async function main() {
   // 3. Seed Kelas
   for (const kls of DATA_KELAS) {
     const klsKonfig = kls as typeof kls & {
-      asistenUids?: string[];
       kodeLab?: string;
       gracePeriodMenit?: number;
       nominalDenda?: number;
     };
-    const daftarAsistenUids =
-      Array.isArray(klsKonfig.asistenUids) && klsKonfig.asistenUids.length > 0
-        ? klsKonfig.asistenUids
-        : kls.asistenUid
-          ? [kls.asistenUid]
-          : [];
     const kodeLabTerselesaikan =
       klsKonfig.kodeLab ?? petaLabById.get(kls.labId)?.kodeLab ?? 'B';
 
@@ -280,7 +273,6 @@ async function main() {
         idKelas: kls.idKelas,
         namaPraktikum: kls.namaPraktikum,
         asistenUid: kls.asistenUid,
-        asistenUids: daftarAsistenUids,
         labId: kls.labId,
         kodeLab: kodeLabTerselesaikan,
         gracePeriodMenit: klsKonfig.gracePeriodMenit ?? 0,
@@ -293,7 +285,8 @@ async function main() {
     );
 
     // 3b. Pastikan setiap asisten kelas juga memiliki entri keanggotaan peran ASISTEN
-    for (const uidAsisten of daftarAsistenUids) {
+    if (kls.asistenUid) {
+      const uidAsisten = kls.asistenUid;
       const profilAsisten = petaPenggunaByUid.get(uidAsisten);
       if (profilAsisten) {
         const idKeanggotaanAsisten = `seed-asisten-${kls.idKelas}-${uidAsisten}`;

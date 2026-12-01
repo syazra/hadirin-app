@@ -553,14 +553,13 @@ test('ACC-RULE-05: roster kelas dibatasi pada pemilik dan praktikan hanya membac
     )));
 });
 
-test('ACC-RULE-05A: Asisten dapat membaca semua kelas tugasnya melalui asistenUids, tetapi bukan kelas lain', async () => {
+test('ACC-RULE-05A: Asisten hanya dapat membaca kelas yang ditugaskan melalui asistenUid', async () => {
     await siapkanDataAkses();
     await testEnv.withSecurityRulesDisabled(async (contextAdmin) => {
         const db = contextAdmin.firestore();
         await Promise.all([
             setDoc(doc(db, 'kelas', 'kelas-c'), {
-                ...dataKelas(UID_ASISTEN_B, true),
-                asistenUids: [UID_ASISTEN_A],
+                ...dataKelas(UID_ASISTEN_A, true),
             }),
             setDoc(doc(db, 'keanggotaan', `kelas-c_${UID_PRAKTIKAN_A}`), {
                 kelasId: 'kelas-c', uid: UID_PRAKTIKAN_A,
@@ -573,11 +572,11 @@ test('ACC-RULE-05A: Asisten dapat membaca semua kelas tugasnya melalui asistenUi
     });
 
     const dbAsistenA = context(UID_ASISTEN_A);
-    const daftarKelasTugasTambahan = await getDocs(query(
+    const daftarKelasTugas = await getDocs(query(
         collection(dbAsistenA, 'kelas'),
-        where('asistenUids', 'array-contains', UID_ASISTEN_A),
+        where('asistenUid', '==', UID_ASISTEN_A),
     ));
-    assert.deepEqual(daftarKelasTugasTambahan.docs.map((snap) => snap.id), ['kelas-c']);
+    assert.deepEqual(daftarKelasTugas.docs.map((snap) => snap.id), ['kelas-a', 'kelas-c']);
     await assertSucceeds(getDoc(doc(dbAsistenA, 'kelas', 'kelas-c')));
     assert.equal((await getDocs(query(
         collection(dbAsistenA, 'keanggotaan'),

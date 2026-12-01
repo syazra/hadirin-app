@@ -17,6 +17,7 @@ const srcRoot = path.join(projectRoot, 'src');
 const state = {
   firebaseAvailable: true,
   currentUser: { uid: 'uid-aslab-1' },
+  importRequests: [],
   collections: {
     pengguna: new Map(),
     laboratorium: new Map(),
@@ -36,6 +37,7 @@ function resetState() {
   state.collections.keanggotaan.clear();
   state.autoIdCounter = 1;
   state.writesCount = 0;
+  state.importRequests = [];
 
   // Seed master laboratorium B, C, D, AP
   state.collections.laboratorium.set('lab-b', {
@@ -55,7 +57,6 @@ function resetState() {
     kodeKelas: 'C1',
     tahun: 2026,
     asistenUid: '',
-    asistenUids: [],
     labId: 'lab-b',
     kodeLab: 'B',
     gracePeriodMenit: 15,
@@ -189,7 +190,10 @@ const firebaseLibMock = {
       db: { __mockDb: true },
       auth: {
         get currentUser() {
-          return state.currentUser;
+          return {
+            ...state.currentUser,
+            getIdToken: async () => 'token-aslab-test',
+          };
         },
       },
     };
@@ -214,6 +218,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
 const { buatTemplateBulk } = require('../../src/utils/bulk-template-generator.ts');
 const {
   formatNamaPraktikum,
+  TEMPLATE_CSV_BULK,
   parseBulkKelasLab,
   parseBulkPraktikan,
   parseBulkAsisten,
@@ -225,9 +230,75 @@ const {
   simpanSingleAsisten,
 } = require('../../src/services/bulk-insert-service.ts');
 
+process.env.EXPO_PUBLIC_GEMINI_PROXY_URL = 'https://proxy.test';
+
+function responsImport(data) {
+  return {
+    ok: true,
+    json: async () => ({ ok: true, data }),
+  };
+}
+
 describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
   beforeEach(() => {
     resetState();
+    global.fetch = async (_url, options) => {
+      const payload = JSON.parse(options.body);
+      state.importRequests.push(payload);
+
+      if (payload.peranTarget === 'PRAKTIKAN') {
+        const [pengguna] = payload.daftarPengguna;
+        const uid = pengguna.email === 'azka@hadirin.test' ? 'uid-prk-1' : 'uid-prk-2';
+        state.collections.keanggotaan.set(`${payload.kelasId}_${uid}`, {
+          kelasId: payload.kelasId,
+          uid,
+          nama: pengguna.nama,
+          nim: pengguna.nim,
+          peran: 'PRAKTIKAN',
+          status: 'AKTIF',
+        });
+        return responsImport({
+          berhasil: payload.daftarPengguna.length,
+          gagal: 0,
+          detailGagal: [],
+        });
+      }
+
+      let berhasil = 0;
+      const detailGagal = [];
+      for (const pengguna of payload.daftarPengguna) {
+        const kelas = Array.from(state.collections.kelas.values()).find(
+          (item) => item.namaPraktikum === pengguna.namaPraktikum,
+        );
+        const profil = Array.from(state.collections.pengguna.values()).find(
+          (item) => item.email === pengguna.email,
+        );
+        if (profil && profil.peran !== 'ASISTEN') {
+          detailGagal.push({
+            nomorBaris: pengguna.nomorBaris,
+            pesan: `Email ${pengguna.email} terdaftar dengan peran ${profil.peran}, bukan ASISTEN.`,
+          });
+        } else if (kelas?.asistenUid) {
+          detailGagal.push({
+            nomorBaris: pengguna.nomorBaris,
+            pesan: `Kelas ${pengguna.namaPraktikum} sudah memiliki asisten bertugas.`,
+          });
+        } else if (kelas) {
+          kelas.asistenUid = 'uid-asp-1';
+          state.collections.keanggotaan.set(
+            `${pengguna.namaPraktikum}_uid-asp-1`,
+            { uid: 'uid-asp-1', peran: 'ASISTEN', status: 'AKTIF' },
+          );
+          berhasil += 1;
+        }
+      }
+
+      return responsImport({
+        berhasil,
+        gagal: detailGagal.length,
+        detailGagal,
+      });
+    };
   });
 
   it('membuat 3 template CSV terpisah sesuai jenis entitas', () => {
@@ -244,6 +315,26 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
 
     assert.equal(tplAsisten.namaFile, 'template-bulk-asisten.csv');
     assert.ok(tplAsisten.kontenCsv.includes('nim,nama,email'));
+  });
+
+  it('menolak dua penugasan untuk kelas yang sama dan menggunakan kelas berbeda di template asisten', () => {
+    const baris = parseBulkAsisten([
+      'nim,nama,email,namaPraktikum',
+      '24060123140011,Binar Pratama,binar@hadirin.test,Jaringan Komputer C1 - 2026',
+      '24060123140012,Qilla Ananda,qilla@hadirin.test,Jaringan Komputer C1 - 2026',
+    ].join('\n'));
+
+    assert.equal(baris[0].lengkap, true);
+    assert.equal(baris[1].lengkap, false);
+    assert.ok(baris[1].pesanError.includes(
+      'Duplikat penugasan untuk kelas "Jaringan Komputer C1 - 2026" dalam file. Setiap kelas hanya boleh memiliki 1 asisten.',
+    ));
+
+    const contoh = parseBulkAsisten(TEMPLATE_CSV_BULK.ASISTEN.konten);
+    assert.notEqual(
+      contoh[0].data.namaPraktikum,
+      contoh[1].data.namaPraktikum,
+    );
   });
 
   it('memformat nama praktikum menjadi "Jaringan Komputer C1 - 2026" dan memvalidasi enum KodeLab', () => {
@@ -333,6 +424,9 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
       assert.equal(hasil.data.gagal, 0);
     }
 
+    assert.equal(state.importRequests[0].peranTarget, 'PRAKTIKAN');
+    assert.equal(state.importRequests[0].kelasId, 'kelas-jarkom-c1');
+    assert.equal(state.importRequests[0].daftarPengguna.length, 1);
     const anggota = Array.from(state.collections.keanggotaan.values());
     assert.equal(anggota.length, 1);
     assert.equal(anggota[0].uid, 'uid-prk-1');
@@ -342,16 +436,16 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
 
   it('menyimpan ASISTEN ke kelas dan menolak akun ber-role ASLAB', async () => {
     const csv = [
-      'nim,nama,email',
-      '24060122140101,M Farhan Abdul Azis,farhan@hadirin.test',
-      '24060121130001,Admin Lab,aslab@hadirin.test',
+      'nim,nama,email,namaPraktikum',
+      '24060122140101,M Farhan Abdul Azis,farhan@hadirin.test,Jaringan Komputer C1 - 2026',
+      '24060121130001,Admin Lab,aslab@hadirin.test,Jaringan Komputer C1 - 2026',
     ].join('\n');
 
     const baris = parseBulkAsisten(csv);
     baris[0].status = 'ACCEPTED';
     baris[1].status = 'ACCEPTED';
 
-    const hasil = await simpanBulkAsisten('kelas-jarkom-c1', baris);
+    const hasil = await simpanBulkAsisten(baris);
     assert.equal(hasil.ok, true);
     if (hasil.ok) {
       assert.equal(hasil.data.totalDiproses, 2);
@@ -359,14 +453,15 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
       assert.equal(hasil.data.gagal, 1);
       assert.ok(hasil.data.detailGagal[0].pesan.includes('ASLAB'));
     }
+    assert.equal(state.importRequests[0].peranTarget, 'ASISTEN');
+    assert.equal(state.importRequests[0].daftarPengguna.length, 2);
 
     const kelas = state.collections.kelas.get('kelas-jarkom-c1');
     assert.equal(kelas.asistenUid, 'uid-asp-1');
-    assert.deepEqual(kelas.asistenUids, ['uid-asp-1']);
   });
 
   it('mendukung single insert asisten dan menolak duplikat penugasan di kelas yang sama', async () => {
-    const pertama = await simpanSingleAsisten('kelas-jarkom-c1', {
+    const pertama = await simpanSingleAsisten('Jaringan Komputer C1 - 2026', {
       nim: '24060122140101',
       nama: 'M Farhan Abdul Azis',
       email: 'farhan@hadirin.test',
@@ -374,7 +469,7 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     assert.equal(pertama.ok, true);
     if (pertama.ok) assert.equal(pertama.data.berhasil, 1);
 
-    const kedua = await simpanSingleAsisten('kelas-jarkom-c1', {
+    const kedua = await simpanSingleAsisten('Jaringan Komputer C1 - 2026', {
       nim: '24060122140101',
       nama: 'M Farhan Abdul Azis',
       email: 'farhan@hadirin.test',
@@ -383,7 +478,7 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     if (kedua.ok) {
       assert.equal(kedua.data.berhasil, 0);
       assert.equal(kedua.data.gagal, 1);
-      assert.ok(kedua.data.detailGagal[0].pesan.includes('sudah ditugaskan'));
+      assert.ok(kedua.data.detailGagal[0].pesan.includes('sudah memiliki asisten'));
     }
   });
 });

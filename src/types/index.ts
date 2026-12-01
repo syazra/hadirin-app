@@ -95,10 +95,8 @@ export interface Kelas {
   mataKuliah?: string;
   kodeKelas?: string;
   tahun?: number;
-  /** Asisten utama / pembuat awal (tetap dipertahankan untuk kompatibilitas Sprint 2–3) */
+  /** UID satu-satunya asisten yang ditugaskan pada kelas ini. */
   asistenUid: string;
-  /** Daftar seluruh UID asisten yang bertugas pada kelas ini (umumnya 2 asisten) */
-  asistenUids?: string[];
   labId?: string | null;
   kodeLab?: KodeLab | null;
   gracePeriodMenit: number;

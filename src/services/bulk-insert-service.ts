@@ -212,7 +212,6 @@ export async function simpanBulkKelasLab(
           kodeKelas: inputLengkap.kodeKelas,
           tahun: inputLengkap.tahun,
           asistenUid: '',
-          asistenUids: [],
           labId,
           kodeLab: inputLengkap.kodeLab,
           gracePeriodMenit: inputLengkap.gracePeriodMenit,

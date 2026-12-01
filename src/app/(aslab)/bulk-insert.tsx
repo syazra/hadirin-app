@@ -336,6 +336,17 @@ export default function BulkInsertScreen() {
         return;
       }
 
+      if (
+        jenisAktif === 'ASISTEN' &&
+        kelasTerpilihObj.asistenUid.trim() !== ''
+      ) {
+        Alert.alert(
+          'Penugasan ditolak',
+          `Kelas ${kelasTerpilihObj.namaPraktikum} sudah memiliki asisten bertugas.`,
+        );
+        return;
+      }
+
       if (jenisAktif === 'PRAKTIKAN') {
         const hasil = await simpanSinglePraktikan(kelasTerpilihObj.idKelas, {
           nim: singleNim.trim(),
@@ -737,6 +748,11 @@ export default function BulkInsertScreen() {
                             daftarLaboratorium.find((lab) => lab.idLab === item.labId)?.nama ||
                             item.kodeLab ||
                             'Laboratorium'}
+                        </Text>
+                      ) : null}
+                      {jenisAktif === 'ASISTEN' && item.asistenUid.trim() ? (
+                        <Text style={styles.pickerItemSub}>
+                          Sudah memiliki asisten
                         </Text>
                       ) : null}
                     </View>

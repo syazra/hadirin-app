@@ -190,18 +190,8 @@ export default function LoginScreen() {
             </View>
           </EnterView>
 
-          <EnterView delay={160}>
-            <View style={styles.infoAkunBox}>
-              <Text style={styles.infoAkunTeks}>
-                Akun praktikan didaftarkan oleh Asisten Laboratorium (Aslab).
-                Gunakan email terdaftar dan password awal{' '}
-                <Text style={styles.infoAkunMono}>hadirin&lt;NIM&gt;</Text>.
-              </Text>
-            </View>
-          </EnterView>
-
           {demoLoginTersedia && (
-            <EnterView delay={210}>
+            <EnterView delay={160}>
               <View style={styles.demoSection}>
                 <Text style={styles.demoLabel}>Akses cepat akun demo</Text>
                 <View style={styles.demoButtonsRow}>
@@ -351,25 +341,6 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
     ...Shadows.card,
   },
-  infoAkunBox: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 2,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.light.backgroundElement,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  infoAkunTeks: {
-    fontFamily: Fonts.sans,
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-  },
-  infoAkunMono: {
-    fontFamily: Fonts.mono,
-    color: Colors.light.text,
-  },
   demoSection: {
     gap: Spacing.two,
     marginTop: Spacing.one,
@@ -386,9 +357,9 @@ const styles = StyleSheet.create({
   },
   demoButton: {
     flex: 1,
-    minHeight: 56,
+    minHeight: 44,
     paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.two,
+    paddingVertical: 10,
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: Colors.light.border,
@@ -399,25 +370,26 @@ const styles = StyleSheet.create({
   },
   demoButtonText: {
     fontFamily: Fonts.sansBold,
-    fontSize: 13.5,
+    fontSize: 13,
     color: Colors.light.text,
     textAlign: 'center',
   },
   demoAslabButton: {
-    minHeight: 48,
+    minHeight: 44,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    paddingVertical: 10,
     borderRadius: Radii.md,
     borderWidth: 1,
-    borderColor: Colors.light.primary,
-    backgroundColor: Colors.light.primarySoft,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.card,
     alignItems: 'center',
     justifyContent: 'center',
+    ...Shadows.subtle,
   },
   demoAslabButtonText: {
     fontFamily: Fonts.sansBold,
-    fontSize: 13.5,
-    color: Colors.light.primary,
+    fontSize: 13,
+    color: Colors.light.text,
     textAlign: 'center',
   },
   demoButtonDisabled: {

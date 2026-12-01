@@ -1,6 +1,4 @@
 import {
-    arrayRemove,
-    arrayUnion,
     collection,
     doc,
     getDoc,
@@ -212,6 +210,14 @@ export async function pindahkanAnggotaKelas(
       if (dataKelasTujuan.diarsipkan === true) {
         throw new Error('Kelas tujuan sudah diarsipkan dan tidak menerima perpindahan.');
       }
+      if (
+        input.peran === 'ASISTEN' &&
+        String(dataKelasTujuan.asistenUid ?? '').trim()
+      ) {
+        throw new Error(
+          'Kelas tujuan sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.',
+        );
+      }
       if (snapAnggotaTujuan.exists()) {
         const dataTujuan = snapAnggotaTujuan.data() ?? {};
         if (dataTujuan.status === 'AKTIF') {
@@ -241,30 +247,15 @@ export async function pindahkanAnggotaKelas(
         });
       }
 
-      // 3. Jika peran ASISTEN, perbarui daftar asisten pada kelas asal & tujuan
+      // 3. Jika peran ASISTEN, pindahkan penugasan tunggal pada kelas asal & tujuan
       if (input.peran === 'ASISTEN') {
-        const dataKelasAsal = snapKelasAsal.data() ?? {};
-        const daftarAsistenAsal = Array.isArray(dataKelasAsal.asistenUids)
-          ? (dataKelasAsal.asistenUids as string[]).filter(
-              (uid) => uid !== input.uidPengguna,
-            )
-          : [];
-
-        const asistenUtamaAsal =
-          String(dataKelasAsal.asistenUid ?? '') === input.uidPengguna
-            ? (daftarAsistenAsal[0] ?? '')
-            : String(dataKelasAsal.asistenUid ?? '');
-
         tx.update(refKelasAsal, {
-          asistenUid: asistenUtamaAsal,
-          asistenUids: arrayRemove(input.uidPengguna),
+          asistenUid: '',
           diperbaruiPada: serverTimestamp(),
         });
 
-        const asistenUtamaTujuan = String(dataKelasTujuan.asistenUid ?? '').trim();
         tx.update(refKelasTujuan, {
-          asistenUid: asistenUtamaTujuan || input.uidPengguna,
-          asistenUids: arrayUnion(input.uidPengguna),
+          asistenUid: input.uidPengguna,
           diperbaruiPada: serverTimestamp(),
         });
       }
@@ -284,6 +275,9 @@ export async function pindahkanAnggotaKelas(
         return { ok: false, alasan: 'DATA_TIDAK_DITEMUKAN', pesan };
       }
       if (pesan.includes('sudah tidak aktif') || pesan.includes('tidak sesuai')) {
+        return { ok: false, alasan: 'INPUT_TIDAK_VALID', pesan };
+      }
+      if (pesan.includes('sudah memiliki asisten')) {
         return { ok: false, alasan: 'INPUT_TIDAK_VALID', pesan };
       }
     }

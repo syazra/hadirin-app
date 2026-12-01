@@ -67,11 +67,10 @@ function buatPasswordDefault(nim: string): string {
   return `hadirin${nim}`;
 }
 
-function buatHandlerProduksi(): (request: Request) => Promise<Response> {
-  const app: App = firebaseAdminApp('hadirin-aslab-provisioning');
-  const auth = getAuth(app);
-  const db = getFirestore(app);
-
+export function buatHandlerImportPengguna(
+  auth: ReturnType<typeof getAuth>,
+  db: ReturnType<typeof getFirestore>,
+): (request: Request) => Promise<Response> {
   return async (request: Request): Promise<Response> => {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204 });
@@ -289,6 +288,24 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
       }
 
       try {
+        if (peranTarget === 'ASISTEN') {
+          const asistenAktifSnap = await db
+            .collection('keanggotaan')
+            .where('kelasId', '==', targetKelas.idKelas)
+            .where('peran', '==', 'ASISTEN')
+            .where('status', '==', 'AKTIF')
+            .limit(1)
+            .get();
+
+          if (targetKelas.asistenUtama || !asistenAktifSnap.empty) {
+            detailGagal.push({
+              nomorBaris,
+              pesan: `Kelas ${targetKelas.namaPraktikum} sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.`,
+            });
+            continue;
+          }
+        }
+
         // Pastikan NIM belum dipakai oleh email lain
         const cekNimSnap = await db
           .collection('pengguna')
@@ -387,22 +404,14 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
           });
         }
 
-        // Khusus ASISTEN: sinkronkan asistenUid & asistenUids pada dokumen kelas
+        // Khusus ASISTEN: catat penugasan tunggal pada dokumen kelas
         if (peranTarget === 'ASISTEN') {
           const kelasRef = db.collection('kelas').doc(targetKelas.idKelas);
-          if (!targetKelas.asistenUtama) {
-            targetKelas.asistenUtama = uidTarget;
-            await kelasRef.update({
-              asistenUid: uidTarget,
-              asistenUids: FieldValue.arrayUnion(uidTarget),
-              diperbaruiPada: FieldValue.serverTimestamp(),
-            });
-          } else {
-            await kelasRef.update({
-              asistenUids: FieldValue.arrayUnion(targetKelas.asistenUtama, uidTarget),
-              diperbaruiPada: FieldValue.serverTimestamp(),
-            });
-          }
+          await kelasRef.update({
+            asistenUid: uidTarget,
+            diperbaruiPada: FieldValue.serverTimestamp(),
+          });
+          targetKelas.asistenUtama = uidTarget;
         }
 
         berhasil += 1;
@@ -437,6 +446,11 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
       },
     });
   };
+}
+
+function buatHandlerProduksi(): (request: Request) => Promise<Response> {
+  const app: App = firebaseAdminApp('hadirin-aslab-provisioning');
+  return buatHandlerImportPengguna(getAuth(app), getFirestore(app));
 }
 
 let handlerProduksi: ((request: Request) => Promise<Response>) | null = null;

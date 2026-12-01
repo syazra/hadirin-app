@@ -209,7 +209,6 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
     await addDoc(collection(db, 'kelas'), {
       namaPraktikum: nama,
       asistenUid,
-      asistenUids: [asistenUid],
       labId,
       gracePeriodMenit: input.gracePeriodMenit,
       nominalDenda: NOMINAL_DENDA_TETAP_RUPIAH,
@@ -284,7 +283,6 @@ export async function ubahKelasAslab(
       return gagal('INPUT_TIDAK_VALID', 'Asisten pengampu wajib dipilih.');
     }
     payload.asistenUid = asistenUid;
-    payload.asistenUids = [asistenUid];
   }
 
   if (data.labId !== undefined) {
@@ -437,10 +435,7 @@ export async function pulihkanKelasAsisten(idKelas: string): Promise<Hasil> {
       return gagal('INPUT_TIDAK_VALID', 'Kelas ini tidak sedang diarsipkan.');
     }
 
-    const asistenUids = Array.isArray(data.asistenUids)
-      ? (data.asistenUids as unknown[])
-      : [];
-    if (data.asistenUid !== user.uid && !asistenUids.includes(user.uid)) {
+    if (data.asistenUid !== user.uid) {
       return gagal(
         'TIDAK_BERWENANG',
         'Anda tidak berwenang memulihkan kelas ini.',
@@ -573,12 +568,9 @@ export async function arsipkanKelas(idKelas: string): Promise<Hasil> {
     }
 
     const kelasSaatIni = snap.data();
-    const asistenUids = Array.isArray(kelasSaatIni?.asistenUids)
-      ? kelasSaatIni.asistenUids
-      : [];
     if (
       !kelasSaatIni ||
-      (kelasSaatIni.asistenUid !== user.uid && !asistenUids.includes(user.uid))
+      kelasSaatIni.asistenUid !== user.uid
     ) {
       return gagal(
         'TIDAK_BERWENANG',
@@ -673,67 +665,25 @@ export function listenKelasAsisten(
   const syaratArsip = sertakanArsip
     ? []
     : [where('diarsipkan', '==', false)];
-  const kueriUtama = query(
+  const kueri = query(
     collection(db, 'kelas'),
     where('asistenUid', '==', uidBersih),
     ...syaratArsip,
   );
-  const kueriTambahan = query(
-    collection(db, 'kelas'),
-    where('asistenUids', 'array-contains', uidBersih),
-    ...syaratArsip,
-  );
 
-  let kelasUtama: Kelas[] = [];
-  let kelasTambahan: Kelas[] = [];
-  let berhenti = false;
-  const kirimGabungan = () => {
-    if (berhenti) return;
-    const gabungan = new Map<string, Kelas>();
-    for (const kelas of [...kelasUtama, ...kelasTambahan]) {
-      gabungan.set(kelas.idKelas, kelas);
-    }
-    const daftarKelas = [...gabungan.values()];
-    daftarKelas.sort((a, b) => {
-      const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
-      const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
-      return waktuB - waktuA;
-    });
-    callback(daftarKelas);
-  };
-  const tanganiError = (error: Error) => {
-    if (berhenti) return;
-    berhenti = true;
-    unsubscribeUtama();
-    unsubscribeTambahan();
-    onError(error);
-  };
-  let unsubscribeUtama = () => {};
-  let unsubscribeTambahan = () => {};
-  unsubscribeUtama = onSnapshot(
-    kueriUtama,
+  return onSnapshot(
+    kueri,
     (snapshot) => {
-      kelasUtama = snapshot.docs.map((docSnap) =>
+      const daftarKelas = snapshot.docs.map((docSnap) =>
         petakanDokumenKelas(docSnap.id, docSnap.data()),
       );
-      kirimGabungan();
+      daftarKelas.sort((a, b) => {
+        const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        return waktuB - waktuA;
+      });
+      callback(daftarKelas);
     },
-    tanganiError,
+    onError,
   );
-  unsubscribeTambahan = onSnapshot(
-    kueriTambahan,
-    (snapshot) => {
-      kelasTambahan = snapshot.docs.map((docSnap) =>
-        petakanDokumenKelas(docSnap.id, docSnap.data()),
-      );
-      kirimGabungan();
-    },
-    tanganiError,
-  );
-
-  return () => {
-    berhenti = true;
-    unsubscribeUtama();
-    unsubscribeTambahan();
-  };
 }

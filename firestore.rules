@@ -70,14 +70,7 @@ service cloud.firestore {
 
     function asistenDitugaskan(data) {
       return isAsisten()
-        && (
-          data.asistenUid == request.auth.uid
-          || (
-            'asistenUids' in data
-            && data.asistenUids is list
-            && request.auth.uid in data.asistenUids
-          )
-        );
+        && data.asistenUid == request.auth.uid;
     }
 
     function isPemilikKelas(kelasId) {
@@ -188,7 +181,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'namaPraktikum', 'mataKuliah', 'kodeKelas', 'tahun',
-          'asistenUid', 'asistenUids', 'labId', 'kodeLab',
+          'asistenUid', 'labId', 'kodeLab',
           'gracePeriodMenit', 'nominalDenda', 'diarsipkan',
           'dibuatPada', 'diperbaruiPada'
         ])
@@ -197,7 +190,6 @@ service cloud.firestore {
         && (!('kodeKelas' in data) || teksValid(data.kodeKelas, 16))
         && (!('tahun' in data) || (data.tahun is int && data.tahun >= 2000 && data.tahun <= 2100))
         && data.asistenUid is string
-        && (!('asistenUids' in data) || (data.asistenUids is list && data.asistenUids.size() <= 20))
         && (!('labId' in data) || data.labId == null || teksValid(data.labId, 128))
         && (!('kodeLab' in data) || data.kodeLab in ['B', 'C', 'D', 'AP'])
         && data.gracePeriodMenit is int
@@ -297,14 +289,9 @@ service cloud.firestore {
         && classDataValid(request.resource.data)
         && (
           request.resource.data.asistenUid.size() == 0
-          ? (!('asistenUids' in request.resource.data) || request.resource.data.asistenUids.size() == 0)
-          : (
+          || (
             exists(pathPengguna(request.resource.data.asistenUid))
             && get(pathPengguna(request.resource.data.asistenUid)).data.peran == 'ASISTEN'
-            && (
-              !('asistenUids' in request.resource.data)
-              || request.resource.data.asistenUid in request.resource.data.asistenUids
-            )
           )
         )
         && request.resource.data.diarsipkan == false
@@ -318,11 +305,11 @@ service cloud.firestore {
         && resource.data.diarsipkan == false
         && request.resource.data.dibuatPada == resource.data.dibuatPada
         && changed.hasOnly([
-          'namaPraktikum', 'asistenUid', 'asistenUids', 'labId',
+          'namaPraktikum', 'asistenUid', 'labId',
           'gracePeriodMenit', 'nominalDenda', 'diarsipkan', 'diperbaruiPada'
         ])
         && changed.hasAny([
-          'namaPraktikum', 'asistenUid', 'asistenUids', 'labId',
+          'namaPraktikum', 'asistenUid', 'labId',
           'gracePeriodMenit', 'nominalDenda', 'diarsipkan'
         ])
         && (!('namaPraktikum' in changed) || teksValid(request.resource.data.namaPraktikum, 100))
@@ -334,14 +321,6 @@ service cloud.firestore {
               exists(pathPengguna(request.resource.data.asistenUid))
               && get(pathPengguna(request.resource.data.asistenUid)).data.peran == 'ASISTEN'
             )
-          )
-        ))
-        && (!('asistenUids' in request.resource.data) || (
-          request.resource.data.asistenUids is list
-          && request.resource.data.asistenUids.size() <= 20
-          && (
-            request.resource.data.asistenUid.size() == 0
-            || request.resource.data.asistenUid in request.resource.data.asistenUids
           )
         ))
         && (!('labId' in changed) || request.resource.data.labId == null || teksValid(request.resource.data.labId, 128))
@@ -674,8 +653,7 @@ service cloud.firestore {
         || isPemilikKelas(kelasId)
         || (isPraktikan() && exists(pathAnggota(kelasId, request.auth.uid)));
       allow list: if isAslab()
-        || (isAsisten() && resource.data.asistenUid == request.auth.uid)
-        || (isAsisten() && request.auth.uid in resource.data.asistenUids);
+        || (isAsisten() && resource.data.asistenUid == request.auth.uid);
       allow create: if kelasBaruValid();
       allow update: if kelasUpdateAslabValid() || kelasArsipAsistenValid(kelasId) || kelasPulihAslabValid();
       allow delete: if isAslab();

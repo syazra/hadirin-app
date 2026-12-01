@@ -353,23 +353,25 @@ export function listenPesertaKelas(
     return onSnapshot(
         q,
         (snapshot) => {
-            const daftarPeserta: Keanggotaan[] = snapshot.docs.map((docSnap) => {
-                const d = docSnap.data();
-                return {
-                    idKeanggotaan: docSnap.id,
-                    kelasId: String(d.kelasId ?? ''),
-                    uid: String(d.uid ?? ''),
-                    nama: String(d.nama ?? ''),
-                    nim: String(d.nim ?? ''),
-                    peran:
-                        d.peran === 'ASISTEN' || d.peran === 'PRAKTIKAN'
-                            ? d.peran
-                            : d.peran === undefined
-                                ? 'PRAKTIKAN'
-                                : undefined,
-                    status: d.status === 'AKTIF' ? 'AKTIF' : 'NONAKTIF',
-                };
-            });
+            const daftarPeserta: Keanggotaan[] = snapshot.docs
+                .map((docSnap): Keanggotaan => {
+                    const d = docSnap.data();
+                    return {
+                        idKeanggotaan: docSnap.id,
+                        kelasId: String(d.kelasId ?? ''),
+                        uid: String(d.uid ?? ''),
+                        nama: String(d.nama ?? ''),
+                        nim: String(d.nim ?? ''),
+                        peran:
+                            d.peran === 'ASISTEN' || d.peran === 'PRAKTIKAN'
+                                ? d.peran
+                                : d.peran === undefined
+                                    ? 'PRAKTIKAN'
+                                    : undefined,
+                        status: d.status === 'AKTIF' ? 'AKTIF' : 'NONAKTIF',
+                    };
+                })
+                .filter((item) => item.peran !== 'ASISTEN');
 
             daftarPeserta.sort((a, b) => {
                 if (a.status !== b.status) {

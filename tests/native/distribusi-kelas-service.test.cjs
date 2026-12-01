@@ -37,7 +37,6 @@ function resetState() {
   state.collections.kelas.set('kelas-c1', {
     namaPraktikum: 'Jaringan Komputer C1 - 2026',
     asistenUid: 'uid-asp-1',
-    asistenUids: ['uid-asp-1'],
     labId: 'lab-b',
     kodeLab: 'B',
     diarsipkan: false,
@@ -46,7 +45,6 @@ function resetState() {
   state.collections.kelas.set('kelas-c2', {
     namaPraktikum: 'Jaringan Komputer C2 - 2026',
     asistenUid: '',
-    asistenUids: [],
     labId: 'lab-c',
     kodeLab: 'C',
     diarsipkan: false,
@@ -247,7 +245,7 @@ describe('Fase 4: Distribusi & Perpindahan Praktikan / Asprak', () => {
     assert.equal(sesi1.kelasId, 'kelas-c1');
   });
 
-  it('memindahkan ASISTEN dan memperbarui asistenUid/asistenUids pada kelas asal & tujuan', async () => {
+  it('memindahkan ASISTEN dan memperbarui asistenUid pada kelas asal & tujuan', async () => {
     const hasil = await pindahkanAnggotaKelas({
       idKeanggotaan: 'angg-asp-1',
       uidPengguna: 'uid-asp-1',
@@ -262,9 +260,26 @@ describe('Fase 4: Distribusi & Perpindahan Praktikan / Asprak', () => {
     const kelasC2 = state.collections.kelas.get('kelas-c2');
 
     assert.equal(kelasC1.asistenUid, '');
-    assert.deepEqual(kelasC1.asistenUids, []);
     assert.equal(kelasC2.asistenUid, 'uid-asp-1');
-    assert.deepEqual(kelasC2.asistenUids, ['uid-asp-1']);
+  });
+
+  it('menolak memindahkan ASISTEN ke kelas yang sudah memiliki asisten aktif', async () => {
+    state.collections.kelas.get('kelas-c2').asistenUid = 'uid-asp-2';
+
+    const hasil = await pindahkanAnggotaKelas({
+      idKeanggotaan: 'angg-asp-1',
+      uidPengguna: 'uid-asp-1',
+      peran: 'ASISTEN',
+      kelasIdAsal: 'kelas-c1',
+      kelasIdTujuan: 'kelas-c2',
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'INPUT_TIDAK_VALID');
+      assert.match(hasil.pesan, /sudah memiliki asisten/);
+    }
+    assert.equal(state.collections.kelas.get('kelas-c1').asistenUid, 'uid-asp-1');
   });
 
   it('menolak perpindahan bila kelas asal sama dengan kelas tujuan', async () => {

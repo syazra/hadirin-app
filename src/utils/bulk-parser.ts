@@ -39,7 +39,7 @@ export const TEMPLATE_CSV_BULK: Record<
     konten: [
       'nim,nama,email,namaPraktikum',
       '24060123140011,Binar Pratama,binar@hadirin.test,Jaringan Komputer C1 - 2026',
-      '24060123140012,Qilla Ananda,qilla@hadirin.test,Jaringan Komputer C1 - 2026',
+      '24060123140012,Qilla Ananda,qilla@hadirin.test,Jaringan Komputer C2 - 2026',
     ].join('\n'),
   },
 };
@@ -283,10 +283,12 @@ export function validasiBarisAsisten(
     pesanError.push('Nama praktikum / kelas tujuan wajib diisi.');
   }
 
-  if (nim && namaPraktikum && kunciPenugasanTerpakai) {
-    const kunci = `${nim}::${namaPraktikum.toLowerCase()}`;
+  if (namaPraktikum && kunciPenugasanTerpakai) {
+    const kunci = namaPraktikum.toLowerCase();
     if (kunciPenugasanTerpakai.has(kunci)) {
-      pesanError.push(`Duplikat penugasan NIM ${nim} pada kelas "${namaPraktikum}" dalam file.`);
+      pesanError.push(
+        `Duplikat penugasan untuk kelas "${namaPraktikum}" dalam file. Setiap kelas hanya boleh memiliki 1 asisten.`,
+      );
     } else {
       kunciPenugasanTerpakai.add(kunci);
     }

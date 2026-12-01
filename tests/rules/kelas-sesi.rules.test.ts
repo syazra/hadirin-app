@@ -278,7 +278,6 @@ test('B02-01a: Aslab dapat membuat kelas bulk tanpa Asisten yang ditugaskan dulu
       kodeKelas: 'A1',
       tahun: 2026,
       asistenUid: '',
-      asistenUids: [],
       labId: 'lab-b',
       kodeLab: 'B',
       gracePeriodMenit: 15,
@@ -367,7 +366,7 @@ test('B02-05a: hanya Aslab yang dapat menugaskan anggota ber-role ASISTEN', asyn
   );
   await assertSucceeds(
     updateDoc(doc(dbAslab, 'kelas', ID_KELAS), {
-      asistenUids: ['asisten-01', 'asisten-02'],
+      asistenUid: 'asisten-02',
     }),
   );
 });

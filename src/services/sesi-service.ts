@@ -52,9 +52,7 @@ function asistenDitugaskanPadaKelas(
     kelasData: Record<string, unknown>,
     uid: string,
 ): boolean {
-    if (kelasData.asistenUid === uid) return true;
-    return Array.isArray(kelasData.asistenUids)
-        && kelasData.asistenUids.includes(uid);
+    return kelasData.asistenUid === uid;
 }
 
 function revisionGuard(snapshot: { exists: () => boolean; data: () => Record<string, unknown> | undefined }): number {
