@@ -500,6 +500,33 @@ test('ACC-RULE-04C: mapping kode peserta hanya dapat dibaca pemilik; registrasi 
     await assertFails(getDocs(collection(context(UID_PRAKTIKAN_A), 'kodePeserta')));
 });
 
+test('ACC-RULE-04D: Aslab dapat membaca roster kelas dan sesi dengan query dashboard', async () => {
+    await siapkanDataAkses();
+    const dbAslab = context(UID_ASLAB);
+
+    const roster = await assertSucceeds(getDocs(query(
+        collection(dbAslab, 'keanggotaan'),
+        where('kelasId', '==', 'kelas-a'),
+    )));
+    assert.equal(roster.size, 2);
+
+    const awalPeriode = Timestamp.fromDate(new Date('2026-11-14T09:00:00.000Z'));
+    const akhirPeriode = Timestamp.fromDate(new Date('2026-11-14T10:00:00.000Z'));
+    const sesi = await assertSucceeds(getDocs(query(
+        collection(dbAslab, 'sesi'),
+        where('kelasId', '==', 'kelas-a'),
+        where('diarsipkan', '==', false),
+        where('waktuMulai', '>=', awalPeriode),
+        where('waktuMulai', '<=', akhirPeriode),
+        orderBy('waktuMulai', 'asc'),
+    )));
+    assert.equal(sesi.size, 2);
+    assert.deepEqual(
+        sesi.docs.map((snap) => snap.data().kelasId),
+        ['kelas-a', 'kelas-a'],
+    );
+});
+
 test('ACC-RULE-05: roster kelas dibatasi pada pemilik dan praktikan hanya membaca keanggotaan aktifnya', async () => {
     await siapkanDataAkses();
     const dbAsisten = context(UID_ASISTEN_A);
