@@ -329,7 +329,7 @@ export async function prosesCreateFinePayment(
 export async function prosesMidtransWebhook(
   db: Firestore,
   rawPayload: unknown,
-  serverKey: string,
+  serverKeyOrKeys: string | readonly string[],
   nowMs = Date.now(),
 ): Promise<WebhookProcessResult> {
   if (!rawPayload || typeof rawPayload !== 'object') {
@@ -354,13 +354,21 @@ export async function prosesMidtransWebhook(
     return { status: 400, ok: false, reason: 'MISSING_FIELDS' };
   }
 
-  const signatureValid = verifyMidtransSignature({
-    orderId,
-    statusCode,
-    grossAmount: grossAmountStr,
-    serverKey,
-    signatureKey,
-  });
+  const verificationKeys = (
+    Array.isArray(serverKeyOrKeys) ? serverKeyOrKeys : [serverKeyOrKeys]
+  )
+    .map((key) => (typeof key === 'string' ? key.trim() : ''))
+    .filter(Boolean);
+
+  const signatureValid = verificationKeys.some((key) =>
+    verifyMidtransSignature({
+      orderId,
+      statusCode,
+      grossAmount: grossAmountStr,
+      serverKey: key,
+      signatureKey,
+    }),
+  );
 
   if (!signatureValid) {
     return { status: 403, ok: false, reason: 'INVALID_SIGNATURE', orderId };
