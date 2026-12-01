@@ -75,13 +75,11 @@ export function BulkRowEditSheet({
       ? String(dataKelasAwal.radiusPresensi)
       : '',
   );
+
   // State khusus PRAKTIKAN & ASISTEN
   const [nim, setNim] = useState(dataOrangAwal.nim ?? '');
   const [nama, setNama] = useState(dataOrangAwal.nama ?? '');
   const [email, setEmail] = useState(dataOrangAwal.email ?? '');
-  const [kodePeserta, setKodePeserta] = useState(
-    dataOrangAwal.kodePeserta ?? '',
-  );
 
   const simpan = () => {
     if (!baris) return;
@@ -185,7 +183,6 @@ export function BulkRowEditSheet({
         nim: nimClean,
         nama: namaClean,
         email: emailClean,
-        kodePeserta: kodePeserta.trim() || undefined,
       };
       onSimpanBaris({
         ...baris,
@@ -365,14 +362,6 @@ export function BulkRowEditSheet({
               placeholder="nama@hadirin.test"
               onChangeText={setEmail}
             />
-            {jenis === 'PRAKTIKAN' ? (
-              <TextField
-                label="Kode Peserta (Opsional)"
-                value={kodePeserta}
-                placeholder="PRK-001"
-                onChangeText={setKodePeserta}
-              />
-            ) : null}
           </View>
         )}
 

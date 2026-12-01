@@ -1,63 +1,171 @@
 import * as Clipboard from 'expo-clipboard';
+import { Directory, File, Paths } from 'expo-file-system';
+import * as SecureStore from 'expo-secure-store';
+import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { IconCheck, IconCopy } from '@/components/ui/icons';
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type { JenisBulkInsert } from '@/types';
-import { buatTemplateBulk } from '@/utils/bulk-template-generator';
+import { TEMPLATE_CSV_BULK } from '@/utils/bulk-parser';
 
 interface BulkTemplateCardProps {
   jenis: JenisBulkInsert;
 }
 
+const KEY_FOLDER_TEMPLATE_URI = 'hadirin_aslab_template_dir_uri_v1';
+
 const DESKRIPSI_TEMPLATE: Record<JenisBulkInsert, string> = {
   KELAS_LAB:
     `Kolom wajib: mataKuliah, kodeKelas, tahun, kodeLab (B/C/D/AP), gracePeriodMenit. Denda tetap Rp${NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis. Kolom fisik lab opsional jika kodeLab sudah terdaftar.`,
   PRAKTIKAN:
-    'Kolom wajib: nim, nama, email. Kolom kodePeserta bersifat opsional.',
+    'Kolom wajib: nim, nama, email. Akun dan keanggotaan praktikan dibuat otomatis.',
   ASISTEN:
     'Kolom wajib: nim, nama, email. Hanya akun dengan peran ASISTEN yang dapat diproses.',
 };
 
+function tulisKeDirektoriSaf(
+  dirUri: string,
+  namaFile: string,
+  konten: string,
+): void {
+  const direktori = new Directory(dirUri);
+  const fileLama = new File(direktori, namaFile);
+  if (fileLama.exists) {
+    fileLama.delete();
+  }
+  const fileBaru = direktori.createFile(namaFile, 'text/csv');
+  fileBaru.write(konten);
+}
+
 export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
   const [tersalin, setTersalin] = useState(false);
   const [kolomTerbuka, setKolomTerbuka] = useState(false);
-  const template = buatTemplateBulk(jenis);
-  const kolom = jenis === 'KELAS_LAB'
-    ? [
-        'mataKuliah',
-        'kodeKelas',
-        'tahun',
-        'kodeLab',
-        'gracePeriodMenit',
-        'namaLab',
-        'lokasiGedung',
-        'latitude',
-        'longitude',
-        'radiusPresensi',
-      ]
-    : jenis === 'PRAKTIKAN'
-      ? ['nim', 'nama', 'email', 'kodePeserta']
+  const template = TEMPLATE_CSV_BULK[jenis];
+  const kolom =
+    jenis === 'KELAS_LAB'
+      ? [
+          'mataKuliah',
+          'kodeKelas',
+          'tahun',
+          'kodeLab',
+          'gracePeriodMenit',
+          'namaLab',
+          'lokasiGedung',
+          'latitude',
+          'longitude',
+          'radiusPresensi',
+        ]
       : ['nim', 'nama', 'email'];
 
   const salinTemplate = async () => {
-    await Clipboard.setStringAsync(template.kontenCsv);
+    await Clipboard.setStringAsync(template.konten);
     setTersalin(true);
     setTimeout(() => setTersalin(false), 2000);
   };
 
-  const bagikanTemplate = async () => {
+  const pilihFolderDanSimpan = async () => {
     try {
-      await Share.share({
-        title: template.namaFile,
-        message: template.kontenCsv,
+      const direktoriTujuan = await Directory.pickDirectoryAsync();
+      tulisKeDirektoriSaf(
+        direktoriTujuan.uri,
+        template.namaFile,
+        template.konten,
+      );
+      await SecureStore.setItemAsync(
+        KEY_FOLDER_TEMPLATE_URI,
+        direktoriTujuan.uri,
+      );
+
+      Alert.alert(
+        'Template Tersimpan',
+        `File "${template.namaFile}" berhasil disimpan ke folder pilihan Anda. Unduhan berikutnya akan langsung disimpan ke folder yang sama.`,
+      );
+    } catch (err) {
+      const pesan = err instanceof Error ? err.message : '';
+      if (
+        pesan.toLowerCase().includes('cancel') ||
+        pesan.toLowerCase().includes('batal')
+      ) {
+        return;
+      }
+      Alert.alert(
+        'Gagal menyimpan template',
+        pesan || 'Pastikan Anda memilih folder tujuan lalu menekan "Gunakan folder ini".',
+      );
+    }
+  };
+
+  const unduhTemplateFile = async () => {
+    try {
+      if (Platform.OS === 'android') {
+        const savedDirUri = await SecureStore.getItemAsync(
+          KEY_FOLDER_TEMPLATE_URI,
+        );
+
+        if (savedDirUri) {
+          try {
+            tulisKeDirektoriSaf(
+              savedDirUri,
+              template.namaFile,
+              template.konten,
+            );
+            Alert.alert(
+              'Template Diunduh',
+              `File "${template.namaFile}" otomatis tersimpan di folder template Anda.`,
+              [
+                {
+                  text: 'Ganti Folder',
+                  style: 'cancel',
+                  onPress: () => void pilihFolderDanSimpan(),
+                },
+                { text: 'OK' },
+              ],
+            );
+            return;
+          } catch {
+            await SecureStore.deleteItemAsync(KEY_FOLDER_TEMPLATE_URI);
+          }
+        }
+
+        Alert.alert(
+          'Pilih Folder Penyimpanan',
+          'Pada layar berikutnya, pilih folder tujuan penyimpanan (misalnya Documents atau buat folder baru di Download), lalu tekan tombol "Gunakan folder ini" di bagian bawah.',
+          [
+            { text: 'Batal', style: 'cancel' },
+            {
+              text: 'Pilih Folder',
+              onPress: () => void pilihFolderDanSimpan(),
+            },
+          ],
+        );
+        return;
+      }
+
+      const fileTarget = new File(Paths.cache, template.namaFile);
+      fileTarget.write(template.konten);
+
+      const bisaShare = await Sharing.isAvailableAsync();
+      if (!bisaShare) {
+        await Clipboard.setStringAsync(template.konten);
+        Alert.alert(
+          'Template Disalin',
+          `Isi ${template.namaFile} telah disalin ke clipboard.`,
+        );
+        return;
+      }
+
+      await Sharing.shareAsync(fileTarget.uri, {
+        mimeType: 'text/csv',
+        dialogTitle: `Simpan ${template.namaFile}`,
+        UTI: 'public.comma-separated-values-text',
       });
     } catch (err) {
       Alert.alert(
-        'Gagal membagikan template',
-        err instanceof Error ? err.message : 'Terjadi kesalahan saat membagikan template.',
+        'Gagal mengunduh template',
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan file CSV.',
       );
     }
   };
@@ -87,7 +195,6 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
               style={[
                 styles.columnChip,
                 jenis === 'KELAS_LAB' && index >= 5 && styles.optionalChip,
-                jenis === 'PRAKTIKAN' && index === 3 && styles.optionalChip,
               ]}
             >
               <Text style={styles.columnChipText}>{namaKolom}</Text>
@@ -119,10 +226,10 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
         </Pressable>
 
         <Pressable
-          onPress={() => void bagikanTemplate()}
+          onPress={() => void unduhTemplateFile()}
           style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
         >
-          <Text style={styles.primaryBtnText}>Unduh / Bagikan</Text>
+          <Text style={styles.primaryBtnText}>Unduh Template</Text>
         </Pressable>
       </View>
     </View>
@@ -193,17 +300,6 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 12,
     lineHeight: 17,
-    color: Colors.light.textSecondary,
-  },
-  previewBox: {
-    backgroundColor: Colors.light.backgroundElement,
-    borderRadius: Radii.md,
-    padding: 10,
-  },
-  previewText: {
-    fontFamily: Fonts.mono,
-    fontSize: 11,
-    lineHeight: 16,
     color: Colors.light.textSecondary,
   },
   actionsRow: {
