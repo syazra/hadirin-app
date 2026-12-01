@@ -394,3 +394,43 @@ test('stale failed webhook from old attempt cannot downgrade tagihan from a newe
   assert.equal(db.docs.get('tagihanDenda/sesi-1_mhs-1').latestOrderId, attempt2.orderId);
   assert.equal(db.docs.get('tagihanDenda/sesi-1_mhs-1').statusPembayaran, 'PENDING');
 });
+
+test('midtransWebhook accepts dedicated Signature Secret Key distinct from Snap Server Key', async () => {
+  const SIGNATURE_KEY = 'SB-Mid-signature-SEPARATE-KEY';
+  const db = seedFineDb();
+  const created = await prosesCreateFinePayment(db, {
+    uid: 'mhs-1',
+    tagihanId: 'sesi-1_mhs-1',
+    serverKey: SERVER_KEY,
+    nowMs: 1_760_000_100_000,
+    createSnapFn: async (input) => ({
+      token: 'tok-sig',
+      redirect_url: `https://app.sandbox.midtrans.com/snap/${input.orderId}`,
+    }),
+  });
+
+  const payloadWithSeparateSig = {
+    order_id: created.orderId,
+    status_code: '200',
+    gross_amount: '20000.00',
+    transaction_status: 'settlement',
+    payment_type: 'gopay',
+    signature_key: computeMidtransSignature({
+      orderId: created.orderId,
+      statusCode: '200',
+      grossAmount: '20000.00',
+      serverKey: SIGNATURE_KEY,
+    }),
+  };
+
+  const result = await prosesMidtransWebhook(
+    db,
+    payloadWithSeparateSig,
+    [SIGNATURE_KEY, SERVER_KEY],
+    1_760_000_250_000,
+  );
+  assert.equal(result.status, 200);
+  assert.equal(result.paymentStatus, 'SUCCESS');
+  assert.equal(result.tagihanStatus, 'PAID');
+  assert.equal(db.docs.get('tagihanDenda/sesi-1_mhs-1').statusPembayaran, 'PAID');
+});

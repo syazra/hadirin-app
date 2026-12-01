@@ -10,6 +10,7 @@ import {
 if (!getApps().length) initializeApp();
 
 const midtransServerKey = defineSecret('MIDTRANS_SERVER_KEY');
+const midtransSignatureKey = defineSecret('MIDTRANS_SIGNATURE_KEY');
 
 export const createFinePayment = onCall(
   {
@@ -56,7 +57,7 @@ export const createFinePayment = onCall(
 export const midtransWebhook = onRequest(
   {
     region: 'asia-southeast2',
-    secrets: [midtransServerKey],
+    secrets: [midtransServerKey, midtransSignatureKey],
     minInstances: 0,
     maxInstances: 10,
     timeoutSeconds: 60,
@@ -70,8 +71,15 @@ export const midtransWebhook = onRequest(
     const result = await prosesMidtransWebhook(
       getFirestore(),
       req.body,
-      midtransServerKey.value(),
+      [midtransSignatureKey.value(), midtransServerKey.value()],
     );
+    if (result.status >= 400) {
+      console.warn('midtransWebhook rejected', {
+        status: result.status,
+        reason: result.reason ?? 'UNKNOWN',
+        orderId: result.orderId ?? null,
+      });
+    }
     res.status(result.status).json(result);
   },
 );
