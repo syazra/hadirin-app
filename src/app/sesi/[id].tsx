@@ -202,10 +202,10 @@ export default function DetailSesiScreen() {
             <View style={styles.rekapSection}>
               <Text style={styles.sectionTitle}>Rekap Kehadiran</Text>
 
-              {rekap.loading ? (
-                <LoadingState pesan="Memuat rekap kehadiran..." layarPenuh={false} />
-              ) : rekap.error ? (
+              {rekap.error ? (
                 <ErrorState pesan={rekap.error} layarPenuh={false} />
+              ) : rekap.loading ? (
+                <LoadingState pesan="Memuat rekap kehadiran..." layarPenuh={false} />
               ) : (
                 <>
                   <RingkasanHadir

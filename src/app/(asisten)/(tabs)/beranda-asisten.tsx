@@ -79,7 +79,7 @@ function KartuSesiAktifAsisten({
   namaPraktikum: string;
   onPressKelola: () => void;
 }) {
-  const { jumlahHadir, totalPeserta } = useRekapSesi(
+  const { jumlahHadir, totalPeserta, loading, error } = useRekapSesi(
     sesi.idSesi,
     sesi.kelasId,
     sesi.statusSesi,
@@ -96,7 +96,13 @@ function KartuSesiAktifAsisten({
         new Date(sesi.waktuMulai),
         sesiData.waktuSelesai,
       )}
-      infoKananAtas={`${jumlahHadir}/${totalPeserta} hadir`}
+      infoKananAtas={
+        error
+          ? 'Rekap gagal dimuat'
+          : loading
+            ? 'Memuat rekap…'
+            : `${jumlahHadir}/${totalPeserta} hadir`
+      }
       labelTombol="Kelola sesi"
       onPressTombol={onPressKelola}
     />
