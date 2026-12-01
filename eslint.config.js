@@ -6,8 +6,13 @@ module.exports = defineConfig([
   {
     ignores: ['dist/**', '.tmp/**'],
     rules: {
-      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
       'import/no-unresolved': ['error', { ignore: ['^react-native-maps$'] }],
+    },
+  },
+  {
+    files: ['**/*.ts', '**/*.tsx', '**/*.d.ts'],
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
     },
   },
   {
