@@ -471,6 +471,20 @@ service cloud.firestore {
         && resource.data.statusSesi != 'DIBUKA';
     }
 
+    function sentimenLokalBaruValid(data) {
+      return data.sentimenLokal in ['POSITIF', 'NETRAL', 'NEGATIF', null]
+        && data.statusSentimenLokal in ['SUKSES', 'GAGAL', 'TIDAK_DIKENAL']
+        && data.versiSentimenLokal == 'edom-linearsvc-v1'
+        && data.modelSentimenLokal == 'model-edom-linearsvc'
+        && data.waktuSentimenLokal == request.time
+        && (
+          (data.statusSentimenLokal == 'SUKSES'
+            && data.sentimenLokal in ['POSITIF', 'NETRAL', 'NEGATIF'])
+          || (data.statusSentimenLokal in ['GAGAL', 'TIDAK_DIKENAL']
+            && data.sentimenLokal == null)
+        );
+    }
+
     function izinBaruValid(izinId) {
       let sesiId = request.resource.data.sesiId;
       let kelasId = request.resource.data.kelasId;
@@ -480,12 +494,16 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll([
           'sesiId', 'kelasId', 'uid', 'alasan', 'statusIzin',
           'diperiksaOleh', 'waktuPeriksa', 'kategoriAi',
-          'statusAi', 'modelAi', 'waktuAi', 'dibuatPada'
+          'statusAi', 'modelAi', 'waktuAi', 'dibuatPada',
+          'sentimenLokal', 'statusSentimenLokal', 'versiSentimenLokal',
+          'modelSentimenLokal', 'waktuSentimenLokal'
         ])
         && request.resource.data.keys().hasOnly([
           'sesiId', 'kelasId', 'uid', 'alasan', 'statusIzin',
           'diperiksaOleh', 'waktuPeriksa', 'kategoriAi',
-          'statusAi', 'modelAi', 'waktuAi', 'dibuatPada'
+          'statusAi', 'modelAi', 'waktuAi', 'dibuatPada',
+          'sentimenLokal', 'statusSentimenLokal', 'versiSentimenLokal',
+          'modelSentimenLokal', 'waktuSentimenLokal'
         ])
         && sesiId is string
         && kelasId is string
@@ -500,6 +518,7 @@ service cloud.firestore {
         && request.resource.data.modelAi == null
         && request.resource.data.waktuAi == null
         && request.resource.data.dibuatPada == request.time
+        && sentimenLokalBaruValid(request.resource.data)
         && exists(pathSesi(sesiId))
         && get(pathSesi(sesiId)).data.kelasId == kelasId
         && get(pathSesi(sesiId)).data.statusSesi in ['BELUM_DIBUKA', 'DIBUKA']
@@ -748,7 +767,7 @@ service cloud.firestore {
         || (resource != null && presensiBisaDibacaAsisten(resource.data));
       allow list: if isAslab()
         || presensiDapatDilihatPraktikan(resource.data)
-        || isAsisten();
+        || (isAsisten() && presensiBisaDibacaAsisten(resource.data));
       allow create, update, delete: if false;
     }
 
@@ -771,7 +790,11 @@ service cloud.firestore {
 
       allow list: if isAslab()
         || (isPraktikan() && resource.data.uid == request.auth.uid)
-        || isAsisten();
+        || (
+          isAsisten()
+          && resource.data.kelasId is string
+          && isPemilikKelas(resource.data.kelasId)
+        );
 
       allow create: if izinBaruValid(izinId);
       allow update: if izinKeputusanValid()

@@ -30,7 +30,7 @@ function siapkan(overrides: Partial<DependensiKlasifikasiIzin> = {}) {
         ambilPeran: async () => 'ASISTEN',
         ambilIzin: async () => IZIN,
         ambilKelasIdSesi: async () => 'kelas-1',
-        ambilPemilikKelas: async () => 'asisten-1',
+        ambilPenugasanKelas: async () => ({ asistenUid: 'asisten-1', asistenUids: [] }),
         klasifikasikan: async (alasan) => {
             jumlahPanggilanModel += 1;
             alasanDikirimKeModel.push(alasan);
@@ -112,13 +112,28 @@ test('menolak akun yang bukan asisten', async () => {
 });
 
 test('menolak asisten yang bukan pemilik kelas izin', async () => {
-    const fixture = siapkan({ ambilPemilikKelas: async () => 'asisten-lain' });
+    const fixture = siapkan({ ambilPenugasanKelas: async () => ({ asistenUid: 'asisten-lain', asistenUids: [] }) });
 
     const response = await fixture.handler(request());
 
     assert.equal(response.status, 403);
     assert.equal((await json(response)).alasan, 'TIDAK_BERWENANG');
     assert.equal(fixture.jumlahPanggilanModel, 0);
+});
+
+test('mengizinkan asisten yang terdaftar sebagai penugasan sekunder kelas', async () => {
+    const fixture = siapkan({
+        verifikasiToken: async () => ({ uid: 'asisten-2' }),
+        ambilPenugasanKelas: async () => ({
+            asistenUid: 'asisten-1',
+            asistenUids: ['asisten-1', 'asisten-2'],
+        }),
+    });
+
+    const response = await fixture.handler(request());
+
+    assert.equal(response.status, 200);
+    assert.equal(fixture.jumlahPanggilanModel, 1);
 });
 
 test('menolak izin jika kelasnya tidak cocok dengan kelas sesi asal', async () => {
