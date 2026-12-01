@@ -107,6 +107,10 @@ export default function BulkInsertScreen() {
     [kelasAktifList, kelasIdTerpilih],
   );
 
+  const perluPickerKelas =
+    jenisAktif === 'PRAKTIKAN' ||
+    (jenisAktif === 'ASISTEN' && modeInput === 'SINGLE');
+
   const gantiTab = (jenisBaru: JenisBulkInsert) => {
     if (menyimpan) return;
     setJenisAktif(jenisBaru);
@@ -228,7 +232,7 @@ export default function BulkInsertScreen() {
   const eksekusiSimpanBulk = async () => {
     if (menyimpan) return;
 
-    if (jenisAktif !== 'KELAS_LAB' && !kelasIdTerpilih) {
+    if (jenisAktif === 'PRAKTIKAN' && !kelasIdTerpilih) {
       Alert.alert('Kelas belum dipilih', 'Pilih kelas praktikum tujuan terlebih dahulu.');
       return;
     }
@@ -252,10 +256,7 @@ export default function BulkInsertScreen() {
                 kelasIdTerpilih,
                 daftarBaris as BarisBulkPraktikan[],
               )
-            : await simpanBulkAsisten(
-                kelasIdTerpilih,
-                daftarBaris as BarisBulkAsisten[],
-              );
+            : await simpanBulkAsisten(daftarBaris as BarisBulkAsisten[]);
 
       if (!hasil.ok) {
         Alert.alert('Gagal menyimpan', hasil.pesan);
@@ -270,7 +271,7 @@ export default function BulkInsertScreen() {
 
       if (hasil.data.berhasil > 0) {
         setDaftarBaris((prev) => prev.filter((b) => b.status !== 'ACCEPTED'));
-        if (jenisAktif === 'KELAS_LAB') {
+        if (jenisAktif === 'KELAS_LAB' || jenisAktif === 'ASISTEN') {
           muatUlangKelas();
         }
       }
@@ -330,13 +331,13 @@ export default function BulkInsertScreen() {
         return;
       }
 
-      if (!kelasIdTerpilih) {
+      if (!kelasTerpilihObj) {
         Alert.alert('Kelas belum dipilih', 'Pilih kelas praktikum tujuan terlebih dahulu.');
         return;
       }
 
       if (jenisAktif === 'PRAKTIKAN') {
-        const hasil = await simpanSinglePraktikan(kelasIdTerpilih, {
+        const hasil = await simpanSinglePraktikan(kelasTerpilihObj.idKelas, {
           nim: singleNim.trim(),
           nama: singleNama.trim(),
           email: singleEmail.trim().toLowerCase(),
@@ -358,7 +359,7 @@ export default function BulkInsertScreen() {
         return;
       }
 
-      const hasil = await simpanSingleAsisten(kelasIdTerpilih, {
+      const hasil = await simpanSingleAsisten(kelasTerpilihObj.namaPraktikum, {
         nim: singleNim.trim(),
         nama: singleNama.trim(),
         email: singleEmail.trim().toLowerCase(),
@@ -377,6 +378,7 @@ export default function BulkInsertScreen() {
       setSingleNim('');
       setSingleNama('');
       setSingleEmail('');
+      muatUlangKelas();
     } finally {
       setMenyimpan(false);
     }
@@ -416,8 +418,8 @@ export default function BulkInsertScreen() {
             })}
           </View>
 
-          {/* Pemilih Kelas Tujuan (khusus Praktikan & Asisten) */}
-          {jenisAktif !== 'KELAS_LAB' ? (
+          {/* Pemilih Kelas Tujuan (Praktikan Bulk/Single & Asisten Single) */}
+          {perluPickerKelas ? (
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Kelas Praktikum Tujuan</Text>
               <Pressable
@@ -754,6 +756,7 @@ export default function BulkInsertScreen() {
         visible={barisDiedit !== null}
         jenis={jenisAktif}
         baris={barisDiedit}
+        daftarNamaPraktikum={kelasAktifList.map((k) => k.namaPraktikum)}
         onTutup={() => setBarisDiedit(null)}
         onSimpanBaris={simpanPerubahanBaris}
       />

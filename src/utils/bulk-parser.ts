@@ -37,9 +37,9 @@ export const TEMPLATE_CSV_BULK: Record<
   ASISTEN: {
     namaFile: 'template-bulk-asisten.csv',
     konten: [
-      'nim,nama,email',
-      '24060123140011,Binar Pratama,binar@hadirin.test',
-      '24060123140012,Qilla Ananda,qilla@hadirin.test',
+      'nim,nama,email,namaPraktikum',
+      '24060123140011,Binar Pratama,binar@hadirin.test,Jaringan Komputer C1 - 2026',
+      '24060123140012,Qilla Ananda,qilla@hadirin.test,Jaringan Komputer C1 - 2026',
     ].join('\n'),
   },
 };
@@ -255,12 +255,13 @@ export function validasiBarisPraktikan(
 
 export function validasiBarisAsisten(
   data: Partial<InputBulkAsisten>,
-  nimTerpakai?: Set<string>,
+  kunciPenugasanTerpakai?: Set<string>,
 ): { pesanError: string[]; lengkap: boolean } {
   const pesanError: string[] = [];
   const nim = (data.nim ?? '').trim();
   const nama = (data.nama ?? '').trim();
   const email = (data.email ?? '').trim().toLowerCase();
+  const namaPraktikum = (data.namaPraktikum ?? '').trim();
 
   if (!nim) {
     pesanError.push('NIM asisten wajib diisi.');
@@ -278,11 +279,16 @@ export function validasiBarisAsisten(
     pesanError.push('Format email tidak valid.');
   }
 
-  if (nim && nimTerpakai) {
-    if (nimTerpakai.has(nim)) {
-      pesanError.push(`Duplikat NIM ${nim} dalam file.`);
+  if (!namaPraktikum) {
+    pesanError.push('Nama praktikum / kelas tujuan wajib diisi.');
+  }
+
+  if (nim && namaPraktikum && kunciPenugasanTerpakai) {
+    const kunci = `${nim}::${namaPraktikum.toLowerCase()}`;
+    if (kunciPenugasanTerpakai.has(kunci)) {
+      pesanError.push(`Duplikat penugasan NIM ${nim} pada kelas "${namaPraktikum}" dalam file.`);
     } else {
-      nimTerpakai.add(nim);
+      kunciPenugasanTerpakai.add(kunci);
     }
   }
 
@@ -363,7 +369,7 @@ export function parseBulkPraktikan(kontenCsv: string): BarisBulkPraktikan[] {
 
 export function parseBulkAsisten(kontenCsv: string): BarisBulkAsisten[] {
   const rows = parseCsvKeObjek(kontenCsv);
-  const nimTerpakai = new Set<string>();
+  const kunciTerpakai = new Set<string>();
 
   return rows.map((row, index) => {
     const nomorBaris = index + 2;
@@ -371,9 +377,10 @@ export function parseBulkAsisten(kontenCsv: string): BarisBulkAsisten[] {
       nim: (row.nim ?? '').trim(),
       nama: (row.nama ?? '').trim(),
       email: (row.email ?? '').trim().toLowerCase(),
+      namaPraktikum: (row.namaPraktikum ?? '').trim(),
     };
 
-    const { pesanError, lengkap } = validasiBarisAsisten(data, nimTerpakai);
+    const { pesanError, lengkap } = validasiBarisAsisten(data, kunciTerpakai);
 
     return {
       idBaris: `asisten-${nomorBaris}`,

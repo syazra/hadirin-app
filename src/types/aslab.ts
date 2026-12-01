@@ -47,6 +47,7 @@ export interface InputBulkAsisten {
   nim: string;
   nama: string;
   email: string;
+  namaPraktikum: string;
 }
 
 export type BarisBulkKelasLab = BarisBulkBase<InputBulkKelasLab>;

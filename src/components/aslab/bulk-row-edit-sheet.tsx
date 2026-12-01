@@ -32,6 +32,7 @@ interface BulkRowEditSheetProps {
   visible: boolean;
   jenis: JenisBulkInsert;
   baris: AnyBarisBulk | null;
+  daftarNamaPraktikum?: string[];
   onTutup: () => void;
   onSimpanBaris: (barisBaru: AnyBarisBulk) => void;
 }
@@ -40,6 +41,7 @@ export function BulkRowEditSheet({
   visible,
   jenis,
   baris,
+  daftarNamaPraktikum = [],
   onTutup,
   onSimpanBaris,
 }: BulkRowEditSheetProps) {
@@ -80,6 +82,9 @@ export function BulkRowEditSheet({
   const [nim, setNim] = useState(dataOrangAwal.nim ?? '');
   const [nama, setNama] = useState(dataOrangAwal.nama ?? '');
   const [email, setEmail] = useState(dataOrangAwal.email ?? '');
+  const [namaPraktikumAsisten, setNamaPraktikumAsisten] = useState(
+    dataOrangAwal.namaPraktikum ?? '',
+  );
 
   const simpan = () => {
     if (!baris) return;
@@ -165,12 +170,16 @@ export function BulkRowEditSheet({
     const nimClean = nim.trim();
     const namaClean = nama.trim();
     const emailClean = email.trim().toLowerCase();
+    const kelasClean = namaPraktikumAsisten.trim();
 
     const errors: string[] = [];
     if (!nimClean) errors.push('NIM wajib diisi.');
     if (!namaClean) errors.push('Nama wajib diisi.');
     if (!emailClean || !emailClean.includes('@')) {
       errors.push('Format email tidak valid.');
+    }
+    if (jenis === 'ASISTEN' && !kelasClean) {
+      errors.push('Nama praktikum / kelas tujuan wajib diisi.');
     }
 
     if (errors.length > 0) {
@@ -198,6 +207,7 @@ export function BulkRowEditSheet({
       nim: nimClean,
       nama: namaClean,
       email: emailClean,
+      namaPraktikum: kelasClean,
     };
     onSimpanBaris({
       ...baris,
@@ -362,6 +372,48 @@ export function BulkRowEditSheet({
               placeholder="nama@hadirin.test"
               onChangeText={setEmail}
             />
+            {jenis === 'ASISTEN' ? (
+              <View style={styles.fieldGroup}>
+                <TextField
+                  label="Nama Praktikum / Kelas Tujuan"
+                  value={namaPraktikumAsisten}
+                  placeholder="Contoh: Jaringan Komputer C1 - 2026"
+                  onChangeText={setNamaPraktikumAsisten}
+                />
+                {daftarNamaPraktikum.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.chipRow}
+                  >
+                    {daftarNamaPraktikum.map((namaKelas) => {
+                      const aktif =
+                        namaPraktikumAsisten.trim().toLowerCase() ===
+                        namaKelas.trim().toLowerCase();
+                      return (
+                        <Pressable
+                          key={namaKelas}
+                          onPress={() => setNamaPraktikumAsisten(namaKelas)}
+                          style={[
+                            styles.kelasChip,
+                            aktif && styles.chipActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.kelasChipText,
+                              aktif && styles.chipTextActive,
+                            ]}
+                          >
+                            {namaKelas}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
+              </View>
+            ) : null}
           </View>
         )}
 
@@ -435,6 +487,21 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.backgroundElement,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  kelasChip: {
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.backgroundElement,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kelasChipText: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12,
+    color: Colors.light.textSecondary,
   },
   chipActive: {
     borderColor: Colors.light.primary,

@@ -3,11 +3,14 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { firebaseAdminApp } from '../firebase-admin-app.js';
 
-export interface ItemPraktikanRequest {
+export type PeranTargetImport = 'PRAKTIKAN' | 'ASISTEN';
+
+export interface ItemPenggunaRequest {
   nomorBaris: number;
   nim: string;
   nama: string;
   email: string;
+  namaPraktikum?: string;
 }
 
 export interface DetailGagalItem {
@@ -20,8 +23,16 @@ export interface AkunDiprosesItem {
   nim: string;
   nama: string;
   email: string;
+  peran: PeranTargetImport;
   passwordDefault: string;
   akunBaru: boolean;
+}
+
+interface InfoKelasTarget {
+  idKelas: string;
+  namaPraktikum: string;
+  diarsipkan: boolean;
+  asistenUtama: string;
 }
 
 const NIM_REGEX = /^[0-9]{6,32}$/;
@@ -111,7 +122,7 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
       return responsJson(403, {
         ok: false,
         alasan: 'TIDAK_BERWENANG',
-        pesan: 'Hanya Asisten Laboratorium (Aslab) yang berwenang melakukan import praktikan.',
+        pesan: 'Hanya Asisten Laboratorium (Aslab) yang berwenang melakukan import pengguna.',
       });
     }
 
@@ -134,49 +145,95 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
       });
     }
 
-    const kelasId = typeof body.kelasId === 'string' ? body.kelasId.trim() : '';
-    if (!kelasId || kelasId.includes('/')) {
+    const peranTarget: PeranTargetImport =
+      body.peranTarget === 'ASISTEN' ? 'ASISTEN' : 'PRAKTIKAN';
+
+    const daftarMentah = Array.isArray(body.daftarPengguna)
+      ? body.daftarPengguna
+      : Array.isArray(body.daftarPraktikan)
+        ? body.daftarPraktikan
+        : null;
+
+    if (!daftarMentah || daftarMentah.length === 0) {
       return responsJson(400, {
         ok: false,
         alasan: 'INPUT_TIDAK_VALID',
-        pesan: 'ID kelas tujuan wajib diisi dan valid.',
+        pesan: `Daftar ${peranTarget === 'ASISTEN' ? 'asisten' : 'praktikan'} tidak boleh kosong.`,
       });
     }
 
-    if (!Array.isArray(body.daftarPraktikan) || body.daftarPraktikan.length === 0) {
+    if (daftarMentah.length > MAKS_BARIS_PER_REQUEST) {
       return responsJson(400, {
         ok: false,
         alasan: 'INPUT_TIDAK_VALID',
-        pesan: 'Daftar praktikan tidak boleh kosong.',
+        pesan: `Maksimal ${MAKS_BARIS_PER_REQUEST} pengguna per sekali import.`,
       });
     }
 
-    if (body.daftarPraktikan.length > MAKS_BARIS_PER_REQUEST) {
+    const kelasIdPayload = typeof body.kelasId === 'string' ? body.kelasId.trim() : '';
+    let kelasDefault: InfoKelasTarget | null = null;
+    const petaKelasByNama = new Map<string, InfoKelasTarget>();
+
+    if (kelasIdPayload) {
+      if (kelasIdPayload.includes('/')) {
+        return responsJson(400, {
+          ok: false,
+          alasan: 'INPUT_TIDAK_VALID',
+          pesan: 'ID kelas tujuan tidak valid.',
+        });
+      }
+
+      const kelasSnap = await db.collection('kelas').doc(kelasIdPayload).get();
+      if (!kelasSnap.exists) {
+        return responsJson(404, {
+          ok: false,
+          alasan: 'DATA_TIDAK_DITEMUKAN',
+          pesan: 'Kelas praktikum tujuan tidak ditemukan.',
+        });
+      }
+
+      const dataKelas = kelasSnap.data() ?? {};
+      if (dataKelas.diarsipkan === true) {
+        return responsJson(400, {
+          ok: false,
+          alasan: 'DATA_DIARSIPKAN',
+          pesan: 'Kelas sudah diarsipkan dan tidak dapat menerima anggota baru.',
+        });
+      }
+
+      kelasDefault = {
+        idKelas: kelasSnap.id,
+        namaPraktikum: String(dataKelas.namaPraktikum ?? ''),
+        diarsipkan: false,
+        asistenUtama: String(dataKelas.asistenUid ?? '').trim(),
+      };
+    } else if (peranTarget === 'PRAKTIKAN') {
       return responsJson(400, {
         ok: false,
         alasan: 'INPUT_TIDAK_VALID',
-        pesan: `Maksimal ${MAKS_BARIS_PER_REQUEST} praktikan per sekali import.`,
+        pesan: 'ID kelas tujuan wajib diisi untuk import praktikan.',
+      });
+    } else {
+      // ASISTEN multi-kelas berdasarkan kolom namaPraktikum pada tiap baris CSV
+      const semuaKelasSnap = await db.collection('kelas').get();
+      semuaKelasSnap.docs.forEach((dok) => {
+        const raw = dok.data() ?? {};
+        const nama = String(raw.namaPraktikum ?? '').trim();
+        if (!nama) return;
+        const key = nama.toLowerCase();
+        const existing = petaKelasByNama.get(key);
+        if (!existing || (existing.diarsipkan && raw.diarsipkan !== true)) {
+          petaKelasByNama.set(key, {
+            idKelas: dok.id,
+            namaPraktikum: nama,
+            diarsipkan: raw.diarsipkan === true,
+            asistenUtama: String(raw.asistenUid ?? '').trim(),
+          });
+        }
       });
     }
 
-    const kelasSnap = await db.collection('kelas').doc(kelasId).get();
-    if (!kelasSnap.exists) {
-      return responsJson(404, {
-        ok: false,
-        alasan: 'DATA_TIDAK_DITEMUKAN',
-        pesan: 'Kelas praktikum tujuan tidak ditemukan.',
-      });
-    }
-
-    if (kelasSnap.data()?.diarsipkan === true) {
-      return responsJson(400, {
-        ok: false,
-        alasan: 'DATA_DIARSIPKAN',
-        pesan: 'Kelas sudah diarsipkan dan tidak dapat menerima praktikan baru.',
-      });
-    }
-
-    const daftar = body.daftarPraktikan as ItemPraktikanRequest[];
+    const daftar = daftarMentah as ItemPenggunaRequest[];
     let berhasil = 0;
     const detailGagal: DetailGagalItem[] = [];
     const akunDiproses: AkunDiprosesItem[] = [];
@@ -186,6 +243,7 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
       const nim = String(item?.nim ?? '').trim();
       const nama = String(item?.nama ?? '').trim();
       const email = String(item?.email ?? '').trim().toLowerCase();
+      const namaPraktikumBaris = String(item?.namaPraktikum ?? '').trim();
 
       if (!NIM_REGEX.test(nim)) {
         detailGagal.push({ nomorBaris, pesan: `NIM "${nim}" tidak valid.` });
@@ -201,6 +259,33 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
       if (!EMAIL_REGEX.test(email)) {
         detailGagal.push({ nomorBaris, pesan: `Format email "${email}" tidak valid.` });
         continue;
+      }
+
+      let targetKelas: InfoKelasTarget | null = kelasDefault;
+      if (!targetKelas) {
+        if (!namaPraktikumBaris) {
+          detailGagal.push({
+            nomorBaris,
+            pesan: 'Nama praktikum / kelas tujuan wajib diisi.',
+          });
+          continue;
+        }
+        const ditemukan = petaKelasByNama.get(namaPraktikumBaris.toLowerCase());
+        if (!ditemukan) {
+          detailGagal.push({
+            nomorBaris,
+            pesan: `Kelas "${namaPraktikumBaris}" tidak ditemukan.`,
+          });
+          continue;
+        }
+        if (ditemukan.diarsipkan) {
+          detailGagal.push({
+            nomorBaris,
+            pesan: `Kelas "${namaPraktikumBaris}" sudah diarsipkan dan tidak menerima asisten baru.`,
+          });
+          continue;
+        }
+        targetKelas = ditemukan;
       }
 
       try {
@@ -260,15 +345,15 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
             nama,
             nim,
             email,
-            peran: 'PRAKTIKAN',
+            peran: peranTarget,
             dibuatPada: FieldValue.serverTimestamp(),
           });
         } else {
           const dataProfil = penggunaSnap.data() ?? {};
-          if (dataProfil.peran !== 'PRAKTIKAN') {
+          if (dataProfil.peran !== peranTarget) {
             detailGagal.push({
               nomorBaris,
-              pesan: `Email ${email} terdaftar dengan peran ${dataProfil.peran}, bukan PRAKTIKAN.`,
+              pesan: `Email ${email} terdaftar dengan peran ${dataProfil.peran}, bukan ${peranTarget}.`,
             });
             continue;
           }
@@ -279,27 +364,45 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
         // Daftarkan atau aktifkan kembali keanggotaan kelas
         const anggotaRef = db
           .collection('keanggotaan')
-          .doc(`${kelasId}_${uidTarget}`);
+          .doc(`${targetKelas.idKelas}_${uidTarget}`);
         const anggotaSnap = await anggotaRef.get();
 
         if (anggotaSnap.exists) {
           if (anggotaSnap.data()?.status === 'AKTIF') {
             detailGagal.push({
               nomorBaris,
-              pesan: `Praktikan ${namaFinal} (${nimFinal}) sudah terdaftar aktif di kelas ini.`,
+              pesan: `${peranTarget === 'ASISTEN' ? 'Asisten' : 'Praktikan'} ${namaFinal} (${nimFinal}) sudah terdaftar aktif di kelas ${targetKelas.namaPraktikum}.`,
             });
             continue;
           }
-          await anggotaRef.update({ status: 'AKTIF' });
+          await anggotaRef.update({ status: 'AKTIF', peran: peranTarget });
         } else {
           await anggotaRef.set({
-            kelasId,
+            kelasId: targetKelas.idKelas,
             uid: uidTarget,
             nama: namaFinal,
             nim: nimFinal,
-            peran: 'PRAKTIKAN',
+            peran: peranTarget,
             status: 'AKTIF',
           });
+        }
+
+        // Khusus ASISTEN: sinkronkan asistenUid & asistenUids pada dokumen kelas
+        if (peranTarget === 'ASISTEN') {
+          const kelasRef = db.collection('kelas').doc(targetKelas.idKelas);
+          if (!targetKelas.asistenUtama) {
+            targetKelas.asistenUtama = uidTarget;
+            await kelasRef.update({
+              asistenUid: uidTarget,
+              asistenUids: FieldValue.arrayUnion(uidTarget),
+              diperbaruiPada: FieldValue.serverTimestamp(),
+            });
+          } else {
+            await kelasRef.update({
+              asistenUids: FieldValue.arrayUnion(targetKelas.asistenUtama, uidTarget),
+              diperbaruiPada: FieldValue.serverTimestamp(),
+            });
+          }
         }
 
         berhasil += 1;
@@ -308,6 +411,7 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
           nim: nimFinal,
           nama: namaFinal,
           email,
+          peran: peranTarget,
           passwordDefault,
           akunBaru,
         });
@@ -317,7 +421,7 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
           pesan:
             errBaris instanceof Error
               ? errBaris.message
-              : 'Gagal memproses akun praktikan.',
+              : `Gagal memproses akun ${peranTarget.toLowerCase()}.`,
         });
       }
     }
@@ -343,11 +447,11 @@ export default {
       handlerProduksi ??= buatHandlerProduksi();
       return await handlerProduksi(request);
     } catch (error) {
-      console.error('[import-praktikan] fatal:', error);
+      console.error('[import-pengguna] fatal:', error);
       return responsJson(503, {
         ok: false,
         alasan: 'JARINGAN',
-        pesan: 'Layanan import praktikan belum dikonfigurasi dengan benar.',
+        pesan: 'Layanan import pengguna belum dikonfigurasi dengan benar.',
       });
     }
   },

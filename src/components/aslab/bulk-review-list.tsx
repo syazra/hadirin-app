@@ -1,15 +1,15 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { IconCheck, IconEdit, IconTrash } from '@/components/ui/icons';
-import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
+import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type {
-    BarisBulkBase,
-    InputBulkAsisten,
-    InputBulkKelasLab,
-    InputBulkPraktikan,
-    JenisBulkInsert,
-    StatusBarisBulk,
+  BarisBulkBase,
+  InputBulkAsisten,
+  InputBulkKelasLab,
+  InputBulkPraktikan,
+  JenisBulkInsert,
+  StatusBarisBulk,
 } from '@/types';
 import { formatNamaPraktikum } from '@/utils/bulk-parser';
 
@@ -115,6 +115,10 @@ export function BulkReviewList({
             jenis === 'KELAS_LAB'
               ? (baris.data as Partial<InputBulkKelasLab>)
               : null;
+          const dataAsisten =
+            jenis === 'ASISTEN'
+              ? (baris.data as Partial<InputBulkAsisten>)
+              : null;
 
           return (
             <View
@@ -149,6 +153,15 @@ export function BulkReviewList({
                       <View style={styles.compactBadge}>
                         <Text style={styles.compactBadgeText}>
                           Denda Rp{NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+                  {dataAsisten ? (
+                    <View style={styles.compactBadgeRow}>
+                      <View style={styles.compactBadge}>
+                        <Text style={styles.compactBadgeText} numberOfLines={1}>
+                          Kelas: {dataAsisten.namaPraktikum?.trim() || 'Belum diisi'}
                         </Text>
                       </View>
                     </View>
@@ -246,11 +259,6 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 15,
     color: Colors.light.text,
-  },
-  sectionSub: {
-    fontFamily: Fonts.sans,
-    fontSize: 12,
-    color: Colors.light.textSecondary,
   },
   counterGrid: {
     flexDirection: 'row',
