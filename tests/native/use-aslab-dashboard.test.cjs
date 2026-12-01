@@ -1,3 +1,4 @@
+/* global __dirname */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -288,6 +289,9 @@ test('dashboard hook integrates live sources, retries, filters, timer, identity 
   assert.equal(view.ringkasanPraktikan.jumlahUnikPerLab['lab-01'], 1);
   assert.equal(view.aktivitasAkanDatang[0].judul, 'Pertemuan 1');
   assert.equal(view.aktivitasAkanDatang[0].lokasi, 'Gedung A');
+  assert.equal(view.kegiatanLaboratorium.length, 1);
+  assert.equal(view.kegiatanLaboratorium[0].status, 'AKAN DATANG');
+  assert.equal(view.kegiatanLaboratorium[0].aktivitas.idSesi, 'sesi-01');
   assert.ok(sessionListener.target.constraints.some((item) => item.field === 'kelasId'));
 
   memberListener.onData([
@@ -330,6 +334,7 @@ test('dashboard hook integrates live sources, retries, filters, timer, identity 
   f.advanceTo('2026-12-01T04:30:00.010Z');
   view = f.renderer.render();
   assert.equal(view.aktivitasSaatIni.length, 1);
+  assert.equal(view.kegiatanLaboratorium[0].status, 'SEDANG BERLANGSUNG');
 
   nextSessionListener.onData({ docs: [doc('sesi-01', {
     kelasId: 'kelas-01',

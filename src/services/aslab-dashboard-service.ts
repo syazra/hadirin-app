@@ -3,6 +3,7 @@ import type {
   Keanggotaan,
   Kelas,
   Laboratorium,
+  TagihanDenda,
   Sesi,
 } from '@/types';
 import { termasukDalamPeriodeWib } from '@/utils/periode-waktu';
@@ -27,6 +28,65 @@ export type AktivitasSesiDashboard = Sesi & {
   waktuSelesaiEstimasi: boolean;
   sesiBelumDitutup: boolean;
 };
+
+export type StatusKegiatanLaboratoriumDashboard =
+  | 'SEDANG BERLANGSUNG'
+  | 'AKAN DATANG'
+  | 'RIWAYAT'
+  | 'TIDAK ADA KEGIATAN';
+
+export interface KegiatanLaboratoriumDashboard {
+  laboratorium: Laboratorium;
+  status: StatusKegiatanLaboratoriumDashboard;
+  aktivitas: AktivitasSesiDashboard | null;
+}
+
+export function ringkasKegiatanPerLaboratoriumDashboard(
+  laboratorium: readonly Laboratorium[],
+  aktivitas: readonly AktivitasSesiDashboard[],
+): KegiatanLaboratoriumDashboard[] {
+  const prioritas: Record<KategoriWaktuAktivitas, number> = {
+    SAAT_INI: 0,
+    AKAN_DATANG: 1,
+    RIWAYAT: 2,
+  };
+  const status: Record<KategoriWaktuAktivitas, StatusKegiatanLaboratoriumDashboard> = {
+    SAAT_INI: 'SEDANG BERLANGSUNG',
+    AKAN_DATANG: 'AKAN DATANG',
+    RIWAYAT: 'RIWAYAT',
+  };
+
+  return laboratorium.map((lab) => {
+    const untukLab = aktivitas
+      .filter((item) => item.labId === lab.idLab)
+      .sort((a, b) => {
+        const bedaPrioritas = prioritas[a.kategoriWaktu] - prioritas[b.kategoriWaktu];
+        if (bedaPrioritas !== 0) return bedaPrioritas;
+        return a.kategoriWaktu === 'RIWAYAT'
+          ? b.waktuMulai.getTime() - a.waktuMulai.getTime()
+          : a.waktuMulai.getTime() - b.waktuMulai.getTime();
+      });
+    const pilihan = untukLab[0] ?? null;
+
+    return {
+      laboratorium: lab,
+      status: pilihan ? status[pilihan.kategoriWaktu] : 'TIDAK ADA KEGIATAN',
+      aktivitas: pilihan,
+    };
+  });
+}
+
+/** Satu presensi hanya boleh menyumbang satu tagihan pada ringkasan dashboard. */
+export function deduplikasiTagihanDashboard(
+  tagihan: readonly TagihanDenda[],
+): TagihanDenda[] {
+  const unik = new Map<string, TagihanDenda>();
+  for (const item of tagihan) {
+    const key = item.presensiId.trim() || item.idTagihan.trim();
+    if (key && !unik.has(key)) unik.set(key, item);
+  }
+  return Array.from(unik.values());
+}
 
 function dateKeMs(value: Date | null | undefined): number | null {
   if (!(value instanceof Date)) return null;

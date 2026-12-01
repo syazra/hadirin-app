@@ -1,22 +1,30 @@
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 
+import { KeuanganItemCard } from '@/components/aslab/keuangan-item-card';
 import { AppCard } from '@/components/ui/app-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
-import { IconCalendar, IconClock, IconFlask, IconMapPin, IconUsers } from '@/components/ui/icons';
+import { IconCalendar, IconClock, IconFlask, IconMapPin, IconUsers, IconWallet } from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 import { useAslabDashboard } from '@/hooks/use-aslab-dashboard';
-import type { AktivitasSesiDashboard } from '@/services/aslab-dashboard-service';
+import { useAuth } from '@/hooks/use-auth';
+import { useKeuanganAslab } from '@/hooks/use-keuangan-aslab';
+import {
+  deduplikasiTagihanDashboard,
+  type AktivitasSesiDashboard,
+  type KegiatanLaboratoriumDashboard,
+} from '@/services/aslab-dashboard-service';
 import type { FilterPeriodeDashboard } from '@/types';
-import { formatTanggalJamWib } from '@/utils/periode-waktu';
+import { formatRupiah, formatTanggalJamWib, hitungRingkasanKeuangan } from '@/utils/periode-waktu';
 
 const PERIODE_OPTIONS: readonly { key: FilterPeriodeDashboard; label: string }[] = [
-  { key: 'HARI', label: 'Hari' },
-  { key: 'MINGGU', label: 'Minggu' },
-  { key: 'BULAN', label: 'Bulan' },
+  { key: 'HARI', label: 'Hari ini' },
+  { key: 'MINGGU', label: 'Minggu ini' },
+  { key: 'BULAN', label: 'Bulan ini' },
 ];
 
 function RingkasanKartu({
@@ -123,9 +131,66 @@ function BagianAktivitas({
   );
 }
 
+function KartuKegiatanLaboratorium({
+  kegiatan,
+}: {
+  kegiatan: KegiatanLaboratoriumDashboard;
+}) {
+  const { laboratorium, status, aktivitas } = kegiatan;
+  const labelLab = laboratorium.namaLab?.trim() || laboratorium.nama || laboratorium.kodeLab;
+  const waktuSelesai = aktivitas?.waktuSelesai ?? aktivitas?.waktuSelesaiEfektif;
+
+  return (
+    <AppCard style={styles.labActivityCard}>
+      <View style={styles.activityHeading}>
+        <View style={styles.activityTitleWrap}>
+          <Text style={styles.activityClass} numberOfLines={1}>
+            {laboratorium.kodeLab}
+          </Text>
+          <Text style={styles.activityTitle} numberOfLines={1}>
+            {labelLab}
+          </Text>
+        </View>
+        <View style={styles.labStatusPill}>
+          <Text style={styles.labStatusText}>{status}</Text>
+        </View>
+      </View>
+
+      <View style={styles.activityMeta}>
+        <IconMapPin size={15} color={Colors.light.teal} />
+        <Text style={styles.activityMetaText} numberOfLines={2}>
+          {laboratorium.lokasiGedung?.trim() || 'Lokasi belum ditentukan'}
+        </Text>
+      </View>
+
+      {aktivitas ? (
+        <View style={styles.labSchedule}>
+          <Text style={styles.labScheduleTitle} numberOfLines={2}>
+            {aktivitas.namaPraktikum?.trim() || 'Kelas praktikum'} · {aktivitas.judul.trim() || 'Sesi praktikum'}
+          </Text>
+          <Text style={styles.activityMetaText}>
+            {formatTanggalJamWib(aktivitas.waktuMulai)} – {formatTanggalJamWib(waktuSelesai)}
+          </Text>
+        </View>
+      ) : (
+        <Text style={styles.noSchedule}>Tidak ada jadwal pada periode ini.</Text>
+      )}
+    </AppCard>
+  );
+}
+
 export default function DashboardAslabScreen() {
   const insets = useSafeAreaInsets();
   const dashboard = useAslabDashboard();
+  const { pengguna } = useAuth();
+  const keuangan = useKeuanganAslab({
+    peran: pengguna?.peran,
+    periode: dashboard.periode,
+  });
+  const tagihanUnik = deduplikasiTagihanDashboard(keuangan.tagihanTersaring);
+  const ringkasanKeuangan = hitungRingkasanKeuangan(tagihanUnik);
+  const labelPeriodeAktif =
+    PERIODE_OPTIONS.find((option) => option.key === dashboard.periode)?.label ?? 'Periode ini';
 
   const errorRingkasanPraktikan =
     dashboard.status.laboratorium.error ??
@@ -159,7 +224,7 @@ export default function DashboardAslabScreen() {
         </View>
         <View style={styles.heroText}>
           <Text style={styles.eyebrow}>OPERASIONAL LABORATORIUM</Text>
-          <Text style={styles.heroTitle}>Ringkasan hari ini</Text>
+          <Text style={styles.heroTitle}>Ringkasan operasional</Text>
           <Text style={styles.heroDescription}>
             Pantau laboratorium, praktikan, dan aktivitas praktikum.
           </Text>
@@ -221,6 +286,41 @@ export default function DashboardAslabScreen() {
         ) : null}
       </View>
 
+      <View style={styles.activitySection}>
+        <View style={styles.sectionHeading}>
+          <View>
+            <Text style={styles.sectionTitle}>Status kegiatan laboratorium</Text>
+            <Text style={styles.periodLabel}>Periode: {labelPeriodeAktif}</Text>
+          </View>
+          {!dashboard.status.laboratorium.loading && !dashboard.status.aktivitas.loading &&
+          !dashboard.status.laboratorium.error && !dashboard.status.aktivitas.error ? (
+            <Text style={styles.sectionCount}>{dashboard.kegiatanLaboratorium.length}</Text>
+          ) : null}
+        </View>
+        {dashboard.status.laboratorium.error || dashboard.status.aktivitas.error ? (
+          <ErrorState
+            judul="Status kegiatan belum lengkap"
+            pesan={dashboard.status.laboratorium.error ?? dashboard.status.aktivitas.error ?? ''}
+            onCobaLagi={dashboard.status.laboratorium.error ? dashboard.cobaLagiLaboratorium : dashboard.cobaLagiSesi}
+            layarPenuh={false}
+          />
+        ) : dashboard.status.laboratorium.loading || dashboard.status.aktivitas.loading ? (
+          <LoadingState pesan="Memuat status laboratorium…" layarPenuh={false} />
+        ) : dashboard.kegiatanLaboratorium.length === 0 ? (
+          <EmptyState
+            judul="Belum ada laboratorium"
+            pesan="Laboratorium akan muncul setelah datanya tersedia."
+            icon={<IconFlask size={27} color={Colors.light.warm} strokeWidth={1.8} />}
+          />
+        ) : (
+          <View style={styles.activityList}>
+            {dashboard.kegiatanLaboratorium.map((kegiatan) => (
+              <KartuKegiatanLaboratorium key={kegiatan.laboratorium.idLab} kegiatan={kegiatan} />
+            ))}
+          </View>
+        )}
+      </View>
+
       <View style={styles.activityHeader}>
         <View>
           <Text style={styles.sectionTitle}>Aktivitas sesi</Text>
@@ -278,6 +378,66 @@ export default function DashboardAslabScreen() {
           loading={dashboard.status.aktivitas.loading}
           error={dashboard.status.aktivitas.error}
         />
+      </View>
+
+      <View style={styles.activitySection}>
+        <View style={styles.sectionHeading}>
+          <View>
+            <Text style={styles.sectionTitle}>Riwayat keuangan denda</Text>
+            <Text style={styles.periodLabel}>
+              Periode {keuangan.rentangPeriode.label.toLowerCase()} · {tagihanUnik.length} tagihan unik
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/(aslab)/keuangan')}
+            hitSlop={8}
+          >
+            <Text style={styles.seeAll}>Lihat semua</Text>
+          </Pressable>
+        </View>
+
+        {keuangan.galat ? (
+          <ErrorState
+            judul="Data keuangan tidak tersedia"
+            pesan={keuangan.galat}
+            layarPenuh={false}
+          />
+        ) : keuangan.memuat ? (
+          <LoadingState pesan="Memuat riwayat denda…" layarPenuh={false} />
+        ) : tagihanUnik.length === 0 ? (
+          <EmptyState
+            judul="Belum ada riwayat denda"
+            pesan="Tidak ada tagihan pada periode yang dipilih."
+            icon={<IconWallet size={27} color={Colors.light.primary} strokeWidth={1.8} />}
+          />
+        ) : (
+          <>
+            <AppCard style={styles.financeSummary}>
+              <View style={styles.activityMeta}>
+                <IconWallet size={17} color={Colors.light.primary} />
+                <Text style={styles.financeSummaryLabel}>Total denda</Text>
+              </View>
+              <Text style={styles.financeSummaryValue}>
+                {formatRupiah(ringkasanKeuangan.totalTertagih)}
+              </Text>
+              <Text style={styles.activityMetaText}>
+                {ringkasanKeuangan.jumlahTertagih} tagihan · {ringkasanKeuangan.jumlahLunas} lunas
+              </Text>
+            </AppCard>
+            <View style={styles.activityList}>
+              {tagihanUnik.slice(0, 3).map((tagihan) => (
+                <KeuanganItemCard
+                  key={tagihan.idTagihan}
+                  tagihan={tagihan}
+                  pembayaran={tagihan.latestOrderId
+                    ? keuangan.pembayaranByOrderId[tagihan.latestOrderId]
+                    : undefined}
+                />
+              ))}
+            </View>
+          </>
+        )}
       </View>
     </ScrollView>
   );
@@ -450,6 +610,58 @@ const styles = StyleSheet.create({
   activityCard: {
     gap: 10,
     padding: 14,
+  },
+  labActivityCard: {
+    gap: 10,
+    padding: 14,
+  },
+  labStatusPill: {
+    maxWidth: '48%',
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.light.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  labStatusText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 10.5,
+    color: Colors.light.primary,
+    textAlign: 'center',
+  },
+  labSchedule: {
+    gap: 3,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+    paddingTop: 8,
+  },
+  labScheduleTitle: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Colors.light.text,
+  },
+  noSchedule: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    color: Colors.light.textSecondary,
+  },
+  seeAll: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12.5,
+    color: Colors.light.primary,
+  },
+  financeSummary: {
+    gap: 5,
+  },
+  financeSummaryLabel: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12,
+    color: Colors.light.textSecondary,
+  },
+  financeSummaryValue: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 23,
+    color: Colors.light.text,
   },
   activityHeading: {
     flexDirection: 'row',
