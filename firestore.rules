@@ -700,7 +700,7 @@ service cloud.firestore {
           && resource.data.uid == request.auth.uid
           && resource.data.status == 'AKTIF'
         )
-        || isAsisten();
+        || (isAsisten() && isPemilikKelas(resource.data.kelasId));
       allow create: if anggotaBaruValid(anggotaId) || anggotaAsistenBaruValid(anggotaId);
       allow update: if anggotaStatusUpdateValid(anggotaId);
       allow delete: if false;
@@ -715,7 +715,7 @@ service cloud.firestore {
           resource.data.diarsipkan
         );
       allow list: if isAslab()
-        || isAsisten()
+        || (isAsisten() && isPemilikKelas(resource.data.kelasId))
         || (
           praktikanDapatBacaSesi(
             sesiId,
