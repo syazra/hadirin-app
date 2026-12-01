@@ -59,7 +59,7 @@ function resetState() {
     status: 'AKTIF',
   });
 
-  state.collections.keanggotaan.set('angg-asp-1', {
+  state.collections.keanggotaan.set('kelas-c1_uid-asp-1', {
     kelasId: 'kelas-c1',
     uid: 'uid-asp-1',
     nama: 'Farhan Pratama',
@@ -109,6 +109,9 @@ const firestoreMock = {
   where(field, op, value) {
     return { tipe: 'where', field, op, value };
   },
+  limit(count) {
+    return { tipe: 'limit', count };
+  },
   query(colRef, ...clauses) {
     return { tipe: 'query', namaKoleksi: colRef.namaKoleksi, clauses };
   },
@@ -152,6 +155,9 @@ const firestoreMock = {
   async runTransaction(_db, callback) {
     const tx = {
       async get(docRef) {
+        if (docRef.tipe === 'query') {
+          return firestoreMock.getDocs(docRef);
+        }
         const col = state.collections[docRef.namaKoleksi];
         const data = col ? col.get(docRef.id) : undefined;
         return {
@@ -247,7 +253,7 @@ describe('Fase 4: Distribusi & Perpindahan Praktikan / Asprak', () => {
 
   it('memindahkan ASISTEN dan memperbarui asistenUid pada kelas asal & tujuan', async () => {
     const hasil = await pindahkanAnggotaKelas({
-      idKeanggotaan: 'angg-asp-1',
+      idKeanggotaan: 'kelas-c1_uid-asp-1',
       uidPengguna: 'uid-asp-1',
       peran: 'ASISTEN',
       kelasIdAsal: 'kelas-c1',
@@ -261,13 +267,41 @@ describe('Fase 4: Distribusi & Perpindahan Praktikan / Asprak', () => {
 
     assert.equal(kelasC1.asistenUid, '');
     assert.equal(kelasC2.asistenUid, 'uid-asp-1');
+    assert.equal(state.collections.keanggotaan.get('kelas-c1_uid-asp-1').status, 'NONAKTIF');
+    assert.equal(state.collections.keanggotaan.get('kelas-c2_uid-asp-1').status, 'AKTIF');
   });
 
   it('menolak memindahkan ASISTEN ke kelas yang sudah memiliki asisten aktif', async () => {
     state.collections.kelas.get('kelas-c2').asistenUid = 'uid-asp-2';
 
     const hasil = await pindahkanAnggotaKelas({
-      idKeanggotaan: 'angg-asp-1',
+      idKeanggotaan: 'kelas-c1_uid-asp-1',
+      uidPengguna: 'uid-asp-1',
+      peran: 'ASISTEN',
+      kelasIdAsal: 'kelas-c1',
+      kelasIdTujuan: 'kelas-c2',
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'INPUT_TIDAK_VALID');
+      assert.match(hasil.pesan, /sudah memiliki asisten/);
+    }
+    assert.equal(state.collections.kelas.get('kelas-c1').asistenUid, 'uid-asp-1');
+  });
+
+  it('menolak pemindahan jika keanggotaan Asisten aktif tujuan tidak sinkron dengan field kelas', async () => {
+    state.collections.keanggotaan.set('kelas-c2_uid-asp-2', {
+      kelasId: 'kelas-c2',
+      uid: 'uid-asp-2',
+      nama: 'Asisten Dua',
+      nim: '24060122140102',
+      peran: 'ASISTEN',
+      status: 'AKTIF',
+    });
+
+    const hasil = await pindahkanAnggotaKelas({
+      idKeanggotaan: 'kelas-c1_uid-asp-1',
       uidPengguna: 'uid-asp-1',
       peran: 'ASISTEN',
       kelasIdAsal: 'kelas-c1',

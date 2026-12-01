@@ -287,6 +287,9 @@ export function buatHandlerImportPengguna(
         targetKelas = ditemukan;
       }
 
+      let uidTarget = '';
+      let akunBaru = false;
+      let profilBaru = false;
       try {
         if (peranTarget === 'ASISTEN') {
           const asistenAktifSnap = await db
@@ -325,8 +328,6 @@ export function buatHandlerImportPengguna(
         }
 
         // Cari atau buat akun Firebase Auth
-        let uidTarget = '';
-        let akunBaru = false;
         const passwordDefault = buatPasswordDefault(nim);
 
         try {
@@ -365,6 +366,7 @@ export function buatHandlerImportPengguna(
             peran: peranTarget,
             dibuatPada: FieldValue.serverTimestamp(),
           });
+          profilBaru = true;
         } else {
           const dataProfil = penggunaSnap.data() ?? {};
           if (dataProfil.peran !== peranTarget) {
@@ -382,36 +384,114 @@ export function buatHandlerImportPengguna(
         const anggotaRef = db
           .collection('keanggotaan')
           .doc(`${targetKelas.idKelas}_${uidTarget}`);
-        const anggotaSnap = await anggotaRef.get();
 
-        if (anggotaSnap.exists) {
-          if (anggotaSnap.data()?.status === 'AKTIF') {
-            detailGagal.push({
-              nomorBaris,
-              pesan: `${peranTarget === 'ASISTEN' ? 'Asisten' : 'Praktikan'} ${namaFinal} (${nimFinal}) sudah terdaftar aktif di kelas ${targetKelas.namaPraktikum}.`,
-            });
-            continue;
-          }
-          await anggotaRef.update({ status: 'AKTIF', peran: peranTarget });
-        } else {
-          await anggotaRef.set({
-            kelasId: targetKelas.idKelas,
-            uid: uidTarget,
-            nama: namaFinal,
-            nim: nimFinal,
-            peran: peranTarget,
-            status: 'AKTIF',
-          });
-        }
-
-        // Khusus ASISTEN: catat penugasan tunggal pada dokumen kelas
         if (peranTarget === 'ASISTEN') {
           const kelasRef = db.collection('kelas').doc(targetKelas.idKelas);
-          await kelasRef.update({
-            asistenUid: uidTarget,
-            diperbaruiPada: FieldValue.serverTimestamp(),
-          });
+          const queryAsistenAktif = db
+            .collection('keanggotaan')
+            .where('kelasId', '==', targetKelas.idKelas)
+            .where('peran', '==', 'ASISTEN')
+            .where('status', '==', 'AKTIF')
+            .limit(2);
+
+          try {
+            await db.runTransaction(async (transaction) => {
+              const [kelasSnap, asistenAktif, anggotaSnap] = await Promise.all([
+                transaction.get(kelasRef),
+                transaction.get(queryAsistenAktif),
+                transaction.get(anggotaRef),
+              ]);
+
+              if (!kelasSnap.exists) {
+                throw new Error(`Kelas "${targetKelas.namaPraktikum}" tidak ditemukan.`);
+              }
+              const kelasData = kelasSnap.data() ?? {};
+              if (kelasData.diarsipkan === true) {
+                throw new Error(`Kelas "${targetKelas.namaPraktikum}" sudah diarsipkan.`);
+              }
+
+              const asistenUidAktif = String(kelasData.asistenUid ?? '').trim();
+              const adaAsistenAktifLain = asistenAktif.docs.some(
+                (dokumen) => dokumen.id !== anggotaRef.id,
+              );
+              if (
+                (asistenUidAktif && asistenUidAktif !== uidTarget)
+                || adaAsistenAktifLain
+              ) {
+                throw new Error(
+                  `Kelas ${targetKelas.namaPraktikum} sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.`,
+                );
+              }
+
+              if (anggotaSnap.exists && anggotaSnap.data()?.status === 'AKTIF') {
+                throw new Error(
+                  `Asisten ${namaFinal} (${nimFinal}) sudah terdaftar aktif di kelas ${targetKelas.namaPraktikum}.`,
+                );
+              }
+
+              transaction.set(anggotaRef, {
+                kelasId: targetKelas.idKelas,
+                uid: uidTarget,
+                nama: namaFinal,
+                nim: nimFinal,
+                peran: 'ASISTEN',
+                status: 'AKTIF',
+              });
+              transaction.update(kelasRef, {
+                asistenUid: uidTarget,
+                diperbaruiPada: FieldValue.serverTimestamp(),
+              });
+            });
+          } catch (error) {
+            const cleanupErrors: string[] = [];
+            if (profilBaru) {
+              try {
+                await penggunaRef.delete();
+              } catch (cleanupError) {
+                cleanupErrors.push(
+                  cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+                );
+              }
+            }
+            if (akunBaru) {
+              try {
+                await auth.deleteUser(uidTarget);
+              } catch (cleanupError) {
+                cleanupErrors.push(
+                  cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+                );
+              }
+            }
+            if (cleanupErrors.length > 0) {
+              const pesanAwal = error instanceof Error ? error.message : String(error);
+              throw new Error(
+                `${pesanAwal} Pembersihan akun gagal: ${cleanupErrors.join('; ')}`,
+              );
+            }
+            throw error;
+          }
           targetKelas.asistenUtama = uidTarget;
+        } else {
+          const anggotaSnap = await anggotaRef.get();
+          if (anggotaSnap.exists) {
+            if (anggotaSnap.data()?.status === 'AKTIF') {
+              detailGagal.push({
+                nomorBaris,
+                pesan: `Praktikan ${namaFinal} (${nimFinal}) sudah terdaftar aktif di kelas ${targetKelas.namaPraktikum}.`,
+              });
+              continue;
+            }
+            await anggotaRef.update({ status: 'AKTIF', peran: peranTarget });
+          } else {
+            await anggotaRef.set({
+              kelasId: targetKelas.idKelas,
+              uid: uidTarget,
+              nama: namaFinal,
+              nim: nimFinal,
+              peran: peranTarget,
+              status: 'AKTIF',
+            });
+          }
         }
 
         berhasil += 1;

@@ -22,7 +22,7 @@ import {
   where,
 } from 'firebase/firestore';
 
-const PROJECT_ID = 'demo-hadirin';
+const PROJECT_ID = 'demo-hadirin-denda-pembayaran';
 let testEnv: RulesTestEnvironment;
 
 const profil = (peran: string) => ({
@@ -30,7 +30,6 @@ const profil = (peran: string) => ({
   nim: '24060122120001',
   email: `${peran.toLowerCase()}@example.com`,
   peran,
-  kodePeserta: 'TEST1234',
   dibuatPada: new Date(),
 });
 

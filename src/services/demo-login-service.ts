@@ -53,6 +53,12 @@ function gagal(
   return { ok: false, alasan, pesan };
 }
 
+function uidPenggunaAktif(
+  auth: ReturnType<typeof getFirebaseServices>['auth'],
+): string | null {
+  return auth.currentUser?.uid ?? null;
+}
+
 export async function masukDemo(peran: Peran): Promise<Hasil<Pengguna>> {
   if (!demoLoginTersedia) {
     return gagal(
@@ -132,6 +138,14 @@ export async function masukDemo(peran: Peran): Promise<Hasil<Pengguna>> {
     }
 
     const profil = await ambilProfil(credential.user.uid);
+
+    if (uidPenggunaAktif(auth) !== uidSesi) {
+      uidSesi = null;
+      return gagal(
+        'TIDAK_BERWENANG',
+        'Sesi akun berubah selama proses login demo.',
+      );
+    }
 
     if (!profil.ok) {
       await signOut(auth);

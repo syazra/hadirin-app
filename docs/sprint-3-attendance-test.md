@@ -21,7 +21,7 @@ Dokumen ini mencatat verifikasi akhir pada branch `feature/s3-location-attendanc
 ### B. Firestore Security Rules (`firestore.rules`)
 - **Koleksi `presensi`:** Direct client `create`, `update`, dan `delete` diblokir (`permission-denied`); pembacaan tetap terbatas untuk praktikan pemilik riwayat dan asisten pemilik kelas.
 - **Koleksi `laboratorium`:** Dapat dibaca (`get`/`list`) oleh pengguna yang sudah login; seluruh penulisan klien ditolak.
-- **Proyeksi `kodePeserta`:** Asisten dapat melakukan `list` terbatas pada proyeksi `PRAKTIKAN` untuk *student picker*; praktikan tidak dapat melakukan `list`.
+- **Koleksi keanggotaan:** Roster hanya dapat dibaca oleh Aslab, asisten pemilik kelas, dan praktikan terkait sesuai Rules; pembuatan/perubahan keanggotaan dilakukan oleh Aslab atau Admin SDK.
 - **Subkoleksi `pengguna/{uid}/perangkat/{installationId}`:** Hanya pemilik `uid` yang dapat membaca, menambah, memperbarui, dan menghapus token FCM miliknya.
 
 ---

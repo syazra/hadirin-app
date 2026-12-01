@@ -5,47 +5,75 @@ const vm = require('node:vm');
 const test = require('node:test');
 const ts = require('typescript');
 
+const DEMO_ACCOUNTS = {
+  ASISTEN: {
+    uid: 'demo-asisten',
+    email: 'asisten@example.test',
+    password: 'synthetic-asisten-password',
+  },
+  PRAKTIKAN: {
+    uid: 'demo-praktikan',
+    email: 'praktikan@example.test',
+    password: 'synthetic-praktikan-password',
+  },
+};
+
+function loadErrorMapper() {
+  const source = fs.readFileSync(
+    path.join(__dirname, '../../src/utils/error-firebase.ts'),
+    'utf8',
+  );
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const module = { exports: {} };
+  vm.runInNewContext(outputText, { module, exports: module.exports });
+  return module.exports.hasilErrorFirebase;
+}
+
+const hasilErrorFirebase = loadErrorMapper();
+
 function fixture(options = {}) {
   const calls = [];
   const auth = { currentUser: options.currentUser ?? null };
-  const profile = { uid: 'demo-asisten', peran: 'ASISTEN', nama: 'Demo' };
+  const profile = {
+    uid: DEMO_ACCOUNTS.ASISTEN.uid,
+    email: DEMO_ACCOUNTS.ASISTEN.email,
+    peran: 'ASISTEN',
+    nama: 'Demo',
+  };
   const f = {
     auth, calls, profile,
-    response: { data: { customToken: 'synthetic-test-token' } },
-    callable: async () => f.response,
     readProfile: async () => ({ ok: true, data: profile }),
-    signIn: async () => {
-      auth.currentUser = { uid: profile.uid };
+    signIn: async (_receivedAuth, email, password) => {
+      calls.push(['signIn', email, password]);
+      const account = Object.values(DEMO_ACCOUNTS).find(
+        (candidate) => candidate.email === email && candidate.password === password,
+      );
+      assert.ok(account, 'Akun demo harus memakai kredensial yang dikonfigurasi.');
+      auth.currentUser = { uid: account.uid, email: account.email };
       return { user: auth.currentUser };
     },
   };
   const adapters = {
     '@react-native-firebase/auth': {
-      signInWithCustomToken: async (receivedAuth, token) => {
+      signInWithEmailAndPassword: async (receivedAuth, email, password) => {
         assert.equal(receivedAuth, auth);
-        calls.push(['signIn', token]);
-        return f.signIn();
+        return f.signIn(receivedAuth, email, password);
       },
       signOut: async receivedAuth => {
         assert.equal(receivedAuth, auth); calls.push(['signOut']); auth.currentUser = null;
-      },
-    },
-    '@react-native-firebase/functions': {
-      getFunctions: (app, region) => { calls.push(['region', region]); return { app }; },
-      httpsCallable: (_, name, opts) => {
-        calls.push(['callable', name, opts.limitedUseAppCheckTokens]);
-        return async data => { calls.push(['request', data.peran, Object.keys(data).join(',')]); return f.callable(); };
       },
     },
     '@/lib/firebase': {
       isFirebaseAvailable: options.available ?? true,
       getFirebaseServices: () => ({
         app: { options: { projectId: options.projectId ?? 'hadirin-staging' } },
-        appCheck: options.appCheck === null ? null : {}, auth,
+        auth,
       }),
     },
     '@/services/auth-service': { ambilProfil: async () => f.readProfile() },
-    '@/utils/error-firebase': { hasilErrorFirebase: () => ({ ok: false, alasan: 'TIDAK_DIKENAL', pesan: 'Generic error' }) },
+    '@/utils/error-firebase': { hasilErrorFirebase },
   };
   const source = fs.readFileSync(path.join(__dirname, '../../src/services/demo-login-service.ts'), 'utf8');
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
@@ -54,7 +82,12 @@ function fixture(options = {}) {
     module, exports: module.exports,
     process: { env: {
       EXPO_PUBLIC_DEMO_LOGIN_ENABLED: 'true', EXPO_PUBLIC_DEMO_LOGIN_ENVIRONMENT: 'staging',
-      EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: 'hadirin-staging', ...options.env,
+      EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: 'hadirin-staging',
+      EXPO_PUBLIC_DEMO_ASISTEN_EMAIL: DEMO_ACCOUNTS.ASISTEN.email,
+      EXPO_PUBLIC_DEMO_ASISTEN_PASSWORD: DEMO_ACCOUNTS.ASISTEN.password,
+      EXPO_PUBLIC_DEMO_PRAKTIKAN_EMAIL: DEMO_ACCOUNTS.PRAKTIKAN.email,
+      EXPO_PUBLIC_DEMO_PRAKTIKAN_PASSWORD: DEMO_ACCOUNTS.PRAKTIKAN.password,
+      ...options.env,
     } },
     require: name => { assert.ok(name in adapters, name); return adapters[name]; },
   });
@@ -63,17 +96,18 @@ function fixture(options = {}) {
 }
 
 for (const peran of ['ASISTEN', 'PRAKTIKAN']) {
-  test(`demo ${peran} uses attested callable and returns profile, never token`, async () => {
+  test(`demo ${peran} signs in with configured email/password and returns profile`, async () => {
     const f = fixture();
-    f.profile.peran = peran;
+    const account = DEMO_ACCOUNTS[peran];
+    Object.assign(f.profile, {
+      uid: account.uid,
+      email: account.email,
+      peran,
+    });
     const result = await f.service.masukDemo(peran);
     assert.equal(result.ok, true);
     assert.equal(result.data, f.profile);
-    assert.equal('customToken' in result.data, false);
-    assert.deepEqual(f.calls, [
-      ['region', 'asia-southeast2'], ['callable', 'demoLogin', true],
-      ['request', peran, 'peran'], ['signIn', 'synthetic-test-token'],
-    ]);
+    assert.deepEqual(f.calls, [['signIn', account.email, account.password]]);
   });
 }
 
@@ -81,37 +115,35 @@ for (const options of [
   { available: false }, { env: { EXPO_PUBLIC_DEMO_LOGIN_ENABLED: undefined } },
   { env: { EXPO_PUBLIC_DEMO_LOGIN_ENVIRONMENT: 'production' } },
   { env: { EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: '' } },
-  { projectId: 'hadirin-production' }, { appCheck: null }, { currentUser: { uid: 'manual' } },
+  { env: { EXPO_PUBLIC_DEMO_ASISTEN_PASSWORD: '' } },
+  { projectId: 'hadirin-production' }, { currentUser: { uid: 'manual' } },
 ]) {
-  test(`disabled or unsafe client config cannot call demo ${JSON.stringify(options)}`, async () => {
+  test(`disabled or unsafe client config cannot sign in to demo ${JSON.stringify(options)}`, async () => {
     const f = fixture(options);
     assert.equal((await f.service.masukDemo('ASISTEN')).ok, false);
     assert.equal(f.calls.length, 0);
   });
 }
 
-test('invalid role and malformed token response cannot sign in', async () => {
+test('invalid role cannot sign in', async () => {
   const f = fixture();
   assert.equal((await f.service.masukDemo('ADMIN')).alasan, 'INPUT_TIDAK_VALID');
   assert.equal(f.calls.length, 0);
-  for (const data of [null, {}, { customToken: '' }, { customToken: 42 }, { customToken: 'x'.repeat(8193) }]) {
-    f.response = { data };
-    assert.equal((await f.service.masukDemo('ASISTEN')).alasan, 'RESPONS_TIDAK_VALID');
-  }
-  assert.ok(!f.calls.some(([name]) => name === 'signIn'));
 });
 
-test('concurrent demo requests and a manual login during a pending call are protected', async () => {
+test('concurrent demo requests are rejected while the first login is pending', async () => {
   const f = fixture();
-  let resolve;
-  f.callable = () => new Promise(done => { resolve = done; });
+  let resolveSignIn;
+  f.signIn = (_auth, email) => new Promise((resolve) => {
+    resolveSignIn = () => {
+      f.auth.currentUser = { uid: DEMO_ACCOUNTS.ASISTEN.uid, email };
+      resolve({ user: f.auth.currentUser });
+    };
+  });
   const pending = f.service.masukDemo('ASISTEN');
   assert.equal((await f.service.masukDemo('PRAKTIKAN')).alasan, 'INPUT_TIDAK_VALID');
-  f.auth.currentUser = { uid: 'manual' };
-  resolve(f.response);
-  assert.equal((await pending).alasan, 'TIDAK_BERWENANG');
-  assert.equal(f.auth.currentUser.uid, 'manual');
-  assert.ok(!f.calls.some(([name]) => name === 'signIn'));
+  resolveSignIn();
+  assert.equal((await pending).ok, true);
 });
 
 for (const mode of ['missing', 'wrong-role', 'throws', 'account-changed']) {
@@ -136,18 +168,23 @@ for (const mode of ['missing', 'wrong-role', 'throws', 'account-changed']) {
 }
 
 for (const [code, alasan] of [
-  ['functions/resource-exhausted', 'KUOTA_HABIS'], ['functions/unavailable', 'JARINGAN'],
-  ['functions/deadline-exceeded', 'TIMEOUT'], ['functions/unauthenticated', 'TIDAK_BERWENANG'],
-  ['functions/failed-precondition', 'TIDAK_BERWENANG'], ['appCheck/token-error', 'TIDAK_BERWENANG'],
-  ['auth/invalid-custom-token', 'TIDAK_DIKENAL'],
+  ['auth/network-request-failed', 'JARINGAN'],
+  ['firestore/unavailable', 'JARINGAN'],
+  ['firestore/deadline-exceeded', 'TIMEOUT'],
+  ['auth/operation-not-allowed', 'TIDAK_BERWENANG'],
+  ['auth/invalid-credential', 'AUTENTIKASI_GAGAL'],
 ]) {
-  test(`error ${code} is redacted and releases the in-flight lock`, async () => {
+  test(`error ${code} is mapped safely and releases the in-flight lock`, async () => {
     const f = fixture();
-    f.callable = async () => { throw { code, message: 'PRIVATE' }; };
+    f.signIn = async () => { throw { code, message: 'PRIVATE' }; };
     const result = await f.service.masukDemo('ASISTEN');
     assert.equal(result.alasan, alasan);
     assert.ok(!result.pesan.includes('PRIVATE'));
-    f.callable = async () => f.response;
+    f.signIn = async (_auth, email, _password) => {
+      const account = DEMO_ACCOUNTS.ASISTEN;
+      f.auth.currentUser = { uid: account.uid, email: account.email };
+      return { user: f.auth.currentUser };
+    };
     assert.equal((await f.service.masukDemo('ASISTEN')).ok, true);
   });
 }

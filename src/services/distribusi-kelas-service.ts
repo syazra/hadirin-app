@@ -3,6 +3,7 @@ import {
     doc,
     getDoc,
     getDocs,
+    limit,
     query,
     runTransaction,
     serverTimestamp,
@@ -176,6 +177,24 @@ export async function pindahkanAnggotaKelas(
     );
     const refKelasAsal = doc(db, 'kelas', input.kelasIdAsal);
     const refKelasTujuan = doc(db, 'kelas', input.kelasIdTujuan);
+    if (input.peran === 'ASISTEN') {
+      const asistenAktifTujuan = await getDocs(
+        query(
+          collection(db, 'keanggotaan'),
+          where('kelasId', '==', input.kelasIdTujuan),
+          where('peran', '==', 'ASISTEN'),
+          where('status', '==', 'AKTIF'),
+          limit(2),
+        ),
+      );
+      if (asistenAktifTujuan.docs.some((anggota) => anggota.id !== refKeanggotaanBaru.id)) {
+        return {
+          ok: false,
+          alasan: 'INPUT_TIDAK_VALID',
+          pesan: 'Kelas tujuan sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.',
+        };
+      }
+    }
 
     await runTransaction(db, async (tx) => {
       const [
@@ -201,22 +220,31 @@ export async function pindahkanAnggotaKelas(
       if (String(dataAnggotaLama.kelasId ?? '') !== input.kelasIdAsal) {
         throw new Error('Keanggotaan tidak sesuai dengan kelas asal yang dipilih.');
       }
+      if (String(dataAnggotaLama.uid ?? '') !== input.uidPengguna) {
+        throw new Error('UID anggota tidak sesuai dengan pengguna yang dipilih.');
+      }
+      if (String(dataAnggotaLama.peran ?? 'PRAKTIKAN').toUpperCase() !== input.peran) {
+        throw new Error('Peran anggota tidak sesuai dengan perpindahan yang dipilih.');
+      }
 
       if (!snapKelasAsal.exists() || !snapKelasTujuan.exists()) {
         throw new Error('Kelas asal atau kelas tujuan tidak ditemukan.');
       }
 
+      const dataKelasAsal = snapKelasAsal.data() ?? {};
       const dataKelasTujuan = snapKelasTujuan.data() ?? {};
       if (dataKelasTujuan.diarsipkan === true) {
         throw new Error('Kelas tujuan sudah diarsipkan dan tidak menerima perpindahan.');
       }
-      if (
-        input.peran === 'ASISTEN' &&
-        String(dataKelasTujuan.asistenUid ?? '').trim()
-      ) {
-        throw new Error(
-          'Kelas tujuan sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.',
-        );
+      if (input.peran === 'ASISTEN') {
+        if (String(dataKelasAsal.asistenUid ?? '').trim() !== input.uidPengguna) {
+          throw new Error('Asisten pada kelas asal tidak sesuai dengan anggota yang dipilih.');
+        }
+        if (String(dataKelasTujuan.asistenUid ?? '').trim()) {
+          throw new Error(
+            'Kelas tujuan sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.',
+          );
+        }
       }
       if (snapAnggotaTujuan.exists()) {
         const dataTujuan = snapAnggotaTujuan.data() ?? {};

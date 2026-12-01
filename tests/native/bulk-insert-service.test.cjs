@@ -70,7 +70,6 @@ function resetState() {
     nim: '24060124130088',
     email: 'azka@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK-088',
   });
 
   state.collections.pengguna.set('uid-prk-2', {
@@ -78,7 +77,6 @@ function resetState() {
     nim: '24060124130089',
     email: 'binar@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK-089',
   });
 
   state.collections.pengguna.set('uid-asp-1', {
@@ -311,7 +309,7 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     assert.equal(tplKelas.kontenCsv.includes('nominalDenda'), false);
 
     assert.equal(tplPraktikan.namaFile, 'template-bulk-praktikan.csv');
-    assert.ok(tplPraktikan.kontenCsv.includes('nim,nama,email,kodePeserta'));
+    assert.ok(tplPraktikan.kontenCsv.includes('nim,nama,email'));
 
     assert.equal(tplAsisten.namaFile, 'template-bulk-asisten.csv');
     assert.ok(tplAsisten.kontenCsv.includes('nim,nama,email'));
@@ -407,9 +405,9 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
 
   it('menyimpan bulk PRAKTIKAN ke kelas tanpa mengubah jadwal/sesi', async () => {
     const csv = [
-      'nim,nama,email,kodePeserta',
-      '24060124130088,Syafira Azka Ramadhani,azka@hadirin.test,PRK-088',
-      '24060124130089,Binar Ridha Wiritanaya,binar@hadirin.test,PRK-089',
+      'nim,nama,email',
+      '24060124130088,Syafira Azka Ramadhani,azka@hadirin.test',
+      '24060124130089,Binar Ridha Wiritanaya,binar@hadirin.test',
     ].join('\n');
 
     const baris = parseBulkPraktikan(csv);

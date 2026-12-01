@@ -24,7 +24,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 
-const PROJECT_ID = 'demo-hadirin';
+const PROJECT_ID = 'demo-hadirin-presensi-izin';
 const ID_IZIN = 'sesi-01_praktikan-01';
 const ID_SESI = 'sesi-01';
 const ID_KELAS = 'kelas-01';
@@ -37,7 +37,6 @@ const profil = (peran: string) => ({
   nim: '1234567890',
   email: 'test@example.com',
   peran,
-  kodePeserta: 'TEST1234',
   dibuatPada: new Date(),
 });
 
@@ -129,7 +128,6 @@ async function siapkanDataPresensiIzin(
     statusAnggota?: string;
     diarsipkan?: boolean;
     asistenUid?: string;
-    asistenUids?: string[];
     statusIzin?: string | null;
     sudahPresensi?: boolean;
   } = {},
@@ -150,7 +148,6 @@ async function siapkanDataPresensiIzin(
     await setDoc(doc(db, 'kelas', ID_KELAS), {
       namaPraktikum: 'Pemrograman',
       asistenUid: opsi.asistenUid ?? 'asisten-01',
-      ...(opsi.asistenUids ? { asistenUids: opsi.asistenUids } : {}),
       diarsipkan: opsi.diarsipkan ?? false,
       dibuatPada: new Date(),
     });
@@ -320,26 +317,6 @@ test('B07-12: asisten pemilik dapat membaca daftar izin kelasnya', async () => {
   await siapkanIzinAwal();
 
   const db = dbSebagai('asisten-01');
-  await assertSucceeds(
-    getDocs(query(collection(db, 'izin'), where('kelasId', '==', ID_KELAS))),
-  );
-});
-
-test('B07-13: asisten sekunder dapat membaca izin kelas yang ditugaskan', async () => {
-  await siapkanDataPresensiIzin({ asistenUids: ['asisten-01', 'asisten-02'] });
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), 'izin', ID_IZIN), dataIzin());
-  });
-
-  const db = dbSebagai('asisten-02');
-  await assertSucceeds(
-    getDocs(
-      query(
-        collection(db, 'kelas'),
-        where('asistenUids', 'array-contains', 'asisten-02'),
-      ),
-    ),
-  );
   await assertSucceeds(
     getDocs(query(collection(db, 'izin'), where('kelasId', '==', ID_KELAS))),
   );
@@ -725,25 +702,6 @@ test('B04-17: asisten pemilik dapat membaca rekap presensi kelasnya, asisten lai
     getDocs(
       query(
         collection(dbAsistenLain, 'presensi'),
-        where('kelasId', '==', ID_KELAS),
-        where('sesiId', '==', ID_SESI),
-      ),
-    ),
-  );
-});
-
-test('B04-18: asisten sekunder dapat membaca presensi kelas yang ditugaskan', async () => {
-  await siapkanDataPresensiIzin({
-    asistenUids: ['asisten-01', 'asisten-02'],
-    sudahPresensi: true,
-  });
-
-  const db = dbSebagai('asisten-02');
-  await assertSucceeds(getDoc(doc(db, 'presensi', ID_IZIN)));
-  await assertSucceeds(
-    getDocs(
-      query(
-        collection(db, 'presensi'),
         where('kelasId', '==', ID_KELAS),
         where('sesiId', '==', ID_SESI),
       ),

@@ -73,8 +73,7 @@ export function createDemoLoginHandler(deps: DemoLoginDependencies) {
         || profile.peran !== data.peran || (profile.uid !== undefined && profile.uid !== uid)
         || typeof profile.nama !== 'string' || typeof profile.nim !== 'string'
         || typeof profile.email !== 'string' || !account.email
-        || profile.email.toLowerCase() !== account.email.toLowerCase()
-        || typeof profile.kodePeserta !== 'string' || !/^[A-Z0-9]{8}$/.test(profile.kodePeserta)) {
+        || profile.email.toLowerCase() !== account.email.toLowerCase()) {
         throw new HttpsError('failed-precondition', 'Akun demo belum siap digunakan.');
       }
       // No role claims or client-selected UID are passed to the signer.

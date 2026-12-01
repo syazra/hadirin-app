@@ -18,7 +18,7 @@ function fixture(overrides = {}) {
     getAccount: async uid => ({
       uid, disabled: false, email: 'demo@example.test',
       profile: { uid, peran: uid === 'demo-asisten' ? 'ASISTEN' : 'PRAKTIKAN',
-        nama: 'Demo', nim: '123', email: 'demo@example.test', kodePeserta: 'DEMO0001' },
+        nama: 'Demo', nim: '123', email: 'demo@example.test' },
     }),
     createCustomToken: async uid => { calls.push(['sign', uid]); return 'test-custom-token'; },
   };

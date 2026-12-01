@@ -6,7 +6,6 @@ export interface SeedPengguna {
   nim: string;
   email: string;
   peran: Peran;
-  kodePeserta: string;
 }
 
 export const DATA_PENGGUNA: SeedPengguna[] = [
@@ -17,7 +16,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140146',
     email: 'asisten1@hadirin.test',
     peran: 'ASISTEN',
-    kodePeserta: 'AST00001',
   },
   {
     uid: 'asisten-02',
@@ -25,7 +23,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140143',
     email: 'asisten2@hadirin.test',
     peran: 'ASISTEN',
-    kodePeserta: 'AST00002',
   },
 
   // Praktikan (22)
@@ -35,7 +32,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124120046',
     email: 'praktikan1@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00001',
   },
   {
     uid: 'praktikan-02',
@@ -43,7 +39,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140182',
     email: 'praktikan2@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00002',
   },
   {
     uid: 'praktikan-03',
@@ -51,7 +46,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130092',
     email: 'praktikan3@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00003',
   },
   {
     uid: 'praktikan-04',
@@ -59,7 +53,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130114',
     email: 'praktikan4@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00004',
   },
   {
     uid: 'praktikan-05',
@@ -67,7 +60,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140180',
     email: 'praktikan5@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00005',
   },
   {
     uid: 'praktikan-06',
@@ -75,7 +67,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130064',
     email: 'praktikan6@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00006',
   },
   {
     uid: 'praktikan-07',
@@ -83,7 +74,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124120029',
     email: 'praktikan7@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00007',
   },
   {
     uid: 'praktikan-08',
@@ -91,7 +81,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140150',
     email: 'praktikan8@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00008',
   },
   {
     uid: 'praktikan-09',
@@ -99,7 +88,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124120024',
     email: 'praktikan9@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00009',
   },
   {
     uid: 'praktikan-10',
@@ -107,7 +95,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130088',
     email: 'praktikan10@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00010',
   },
   {
     uid: 'praktikan-11',
@@ -115,7 +102,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130116',
     email: 'praktikan11@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00011',
   },
   {
     uid: 'praktikan-12',
@@ -123,7 +109,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140166',
     email: 'praktikan12@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00012',
   },
   {
     uid: 'praktikan-13',
@@ -131,7 +116,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130110',
     email: 'praktikan13@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00013',
   },
   {
     uid: 'praktikan-14',
@@ -139,7 +123,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140125',
     email: 'praktikan14@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00014',
   },
   {
     uid: 'praktikan-15',
@@ -147,7 +130,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140136',
     email: 'praktikan15@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00015',
   },
   {
     uid: 'praktikan-16',
@@ -155,7 +137,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130087',
     email: 'praktikan16@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00016',
   },
   {
     uid: 'praktikan-17',
@@ -163,7 +144,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124120038',
     email: 'praktikan17@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00017',
   },
   {
     uid: 'praktikan-18',
@@ -171,7 +151,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060123140063',
     email: 'praktikan18@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00018',
   },
   {
     uid: 'praktikan-19',
@@ -179,7 +158,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130123',
     email: 'praktikan19@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00019',
   },
   {
     uid: 'praktikan-20',
@@ -187,7 +165,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124120003',
     email: 'praktikan20@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00020',
   },
   {
     uid: 'praktikan-21',
@@ -195,7 +172,6 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124140149',
     email: 'praktikan21@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00021',
   },
   {
     uid: 'praktikan-22',
@@ -203,6 +179,5 @@ export const DATA_PENGGUNA: SeedPengguna[] = [
     nim: '24060124130099',
     email: 'praktikan22@hadirin.test',
     peran: 'PRAKTIKAN',
-    kodePeserta: 'PRK00022',
   },
 ];

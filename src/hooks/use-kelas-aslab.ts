@@ -100,7 +100,6 @@ export function useKelasAslab(opsi?: {
             nim: String(d.nim ?? ''),
             email: String(d.email ?? ''),
             peran: 'ASISTEN',
-            kodePeserta: String(d.kodePeserta ?? ''),
             dibuatPada: null,
           };
         });

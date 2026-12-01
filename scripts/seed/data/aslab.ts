@@ -4,7 +4,6 @@ export interface SeedAslab {
   nim: string;
   email: string;
   peran: 'ASLAB';
-  kodePeserta: string;
 }
 
 export const DATA_SEED_ASLAB: SeedAslab[] = [
@@ -14,7 +13,6 @@ export const DATA_SEED_ASLAB: SeedAslab[] = [
     nim: '24060123130001',
     email: 'aslab1@hadirin.test',
     peran: 'ASLAB',
-    kodePeserta: 'ASLAB001',
   },
   {
     uid: 'aslab-02',
@@ -22,6 +20,5 @@ export const DATA_SEED_ASLAB: SeedAslab[] = [
     nim: '24060123130002',
     email: 'aslab2@hadirin.test',
     peran: 'ASLAB',
-    kodePeserta: 'ASLAB002',
   },
 ];

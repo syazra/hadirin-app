@@ -56,7 +56,6 @@ export interface DependensiKlasifikasiIzin {
     ambilKelasIdSesi: (sesiId: string) => Promise<string | null>;
     ambilPenugasanKelas: (kelasId: string) => Promise<{
         asistenUid: string | null;
-        asistenUids: string[];
     } | null>;
     klasifikasikan: (alasan: string) => Promise<{ teks: string; model: string }>;
     simpanFieldAi: (idIzin: string, fields: FieldAiTersimpan) => Promise<void>;
@@ -154,7 +153,7 @@ export function buatHandlerKlasifikasiIzin(
             return respons(403, { ok: false, alasan: 'TIDAK_BERWENANG', pesan: 'Kelas pengajuan tidak cocok dengan kelas sesi asal.' });
         }
 
-        let penugasanKelas: { asistenUid: string | null; asistenUids: string[] } | null;
+        let penugasanKelas: { asistenUid: string | null } | null;
         try {
             penugasanKelas = await dependensi.ambilPenugasanKelas(izin.kelasId);
         } catch {
@@ -162,7 +161,7 @@ export function buatHandlerKlasifikasiIzin(
         }
         if (
             !penugasanKelas ||
-            (penugasanKelas.asistenUid !== uid && !penugasanKelas.asistenUids.includes(uid))
+            penugasanKelas.asistenUid !== uid
         ) {
             return respons(403, { ok: false, alasan: 'TIDAK_BERWENANG', pesan: 'Pengajuan ini bukan milik kelas yang dikelola akun asisten.' });
         }
@@ -363,9 +362,6 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
             if (!data) return null;
             return {
                 asistenUid: typeof data.asistenUid === 'string' ? data.asistenUid : null,
-                asistenUids: Array.isArray(data.asistenUids)
-                    ? data.asistenUids.filter((item): item is string => typeof item === 'string')
-                    : [],
             };
         },
         klasifikasikan: async (alasan) => {

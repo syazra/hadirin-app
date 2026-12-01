@@ -20,7 +20,6 @@ test('Auth event before profile save recovers practitioner session and routes to
         nim: '1234567890',
         email: 'shafa@example.com',
         peran: 'PRAKTIKAN',
-        kodePeserta: 'SHAFA123',
         dibuatPada: null,
     };
 
@@ -54,8 +53,7 @@ test('Auth event before profile save recovers practitioner session and routes to
     const stop = authSession.start();
     t.after(stop);
 
-    // Firebase Auth memancarkan event tepat setelah akun dibuat,
-    // sebelum batch profil dan kode peserta tersimpan.
+    // Firebase Auth may emit its event before Admin provisioning stores the profile.
     uidAktif = profilPraktikan.uid;
     kirimEventAuth({ uid: uidAktif });
     await pembacaanAwalDimulai;
@@ -64,8 +62,7 @@ test('Auth event before profile save recovers practitioner session and routes to
     assert.equal(authSession.getSnapshot().pengguna, null);
     assert.equal(authSession.getSnapshot().profilBelumLengkap, true);
 
-    // Simulasikan selesainya penyimpanan Firestore dan refresh yang dipanggil
-    // alur registrasi setelah batch commit selesai.
+    // Simulate profile provisioning completing after the initial Auth event.
     profilTersimpan = profilPraktikan;
     await authSession.muatUlangProfil();
 
@@ -88,7 +85,6 @@ function stateAuth(peran, overrides = {}) {
                   nim: '1234567890',
                   email: 'pengguna@example.com',
                   peran,
-                  kodePeserta: 'TEST123',
                   dibuatPada: null,
               }
             : null,

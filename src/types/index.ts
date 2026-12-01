@@ -88,7 +88,6 @@ export interface Pengguna {
   nim: string;
   email: string;
   peran: Peran;
-  kodePeserta: string;
   dibuatPada: Date | null;
 }
 

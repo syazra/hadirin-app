@@ -336,10 +336,7 @@ export async function putuskanIzin(
       if (!kelasSnap.exists()) throw new Error('DATA_TIDAK_DITEMUKAN');
 
       const kelas = kelasSnap.data();
-      const asistenTambahan = Array.isArray(kelas.asistenUids)
-        ? kelas.asistenUids
-        : [];
-      if (kelas.asistenUid !== user.uid && !asistenTambahan.includes(user.uid)) {
+      if (kelas.asistenUid !== user.uid) {
         throw new Error('TIDAK_BERWENANG');
       }
 

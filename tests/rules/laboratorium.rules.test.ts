@@ -29,13 +29,11 @@ const profil = (
   nama: string,
   nim: string,
   peran: 'ASLAB' | 'ASISTEN' | 'PRAKTIKAN',
-  kodePeserta: string,
 ) => ({
   nama,
   nim,
   email: `${nama.toLowerCase().replace(/\s+/g, '.')}@example.com`,
   peran,
-  kodePeserta,
   dibuatPada: new Date(),
 });
 
@@ -69,15 +67,15 @@ beforeEach(async () => {
 
     await setDoc(
       doc(db, 'pengguna', 'aslab-01'),
-      profil('Aslab Satu', '240601000000', 'ASLAB', 'ASLB0001'),
+      profil('Aslab Satu', '240601000000', 'ASLAB'),
     );
     await setDoc(
       doc(db, 'pengguna', 'asisten-01'),
-      profil('Asisten Satu', '240601000001', 'ASISTEN', 'ASST0001'),
+      profil('Asisten Satu', '240601000001', 'ASISTEN'),
     );
     await setDoc(
       doc(db, 'pengguna', 'praktikan-01'),
-      profil('Praktikan Satu', '24060124130088', 'PRAKTIKAN', 'PRKT0001'),
+      profil('Praktikan Satu', '24060124130088', 'PRAKTIKAN'),
     );
     await setDoc(doc(db, 'laboratorium', ID_LAB), labValid());
   });

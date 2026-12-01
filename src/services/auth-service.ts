@@ -29,18 +29,6 @@ import {
   validasiPassword,
 } from '@/utils/validasi-form';
 
-export type InputDaftar = {
-  nama: string;
-  nim: string;
-  email: string;
-  password: string;
-};
-
-export type InputLengkapiProfil = {
-  nama: string;
-  nim: string;
-};
-
 function gagal<T = never>(
   alasan: AlasanGagal,
   pesan: string,
@@ -93,7 +81,6 @@ function konversiPengguna(
     nim,
     email,
     peran,
-    kodePeserta,
     dibuatPada,
   } = data;
 
@@ -112,7 +99,6 @@ function konversiPengguna(
     nim,
     email,
     peran,
-    kodePeserta: typeof kodePeserta === 'string' ? kodePeserta : '',
     dibuatPada: konversiTanggal(dibuatPada),
   };
 }

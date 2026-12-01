@@ -40,7 +40,6 @@ export interface InputBulkPraktikan {
   nim: string;
   nama: string;
   email: string;
-  kodePeserta?: string;
 }
 
 export interface InputBulkAsisten {

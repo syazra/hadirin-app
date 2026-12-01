@@ -80,21 +80,22 @@ test('Asisten utama dapat memutuskan izin kelasnya', async () => {
   assert.equal(layanan.updateCount, 1);
 });
 
-test('Asisten sekunder pada asistenUids dapat memutuskan izin kelasnya', async () => {
+test('Asisten selain pemilik tunggal ditolak sebelum mengubah izin', async () => {
   const layanan = siapkanService({
     uid: 'asisten-sekunder',
-    kelas: { asistenUid: 'asisten-utama', asistenUids: ['asisten-utama', 'asisten-sekunder'] },
+    kelas: { asistenUid: 'asisten-utama' },
   });
 
   const hasil = await layanan.putuskanIzin('izin-1', 'DITOLAK');
-  assert.equal(hasil.ok, true);
-  assert.equal(layanan.updateCount, 1);
+  assert.equal(hasil.ok, false);
+  assert.equal(hasil.alasan, 'TIDAK_BERWENANG');
+  assert.equal(layanan.updateCount, 0);
 });
 
 test('Asisten yang tidak ditugaskan ditolak sebelum mengubah izin', async () => {
   const layanan = siapkanService({
     uid: 'asisten-lain',
-    kelas: { asistenUid: 'asisten-utama', asistenUids: ['asisten-utama'] },
+    kelas: { asistenUid: 'asisten-utama' },
   });
 
   const hasil = await layanan.putuskanIzin('izin-1', 'DISETUJUI');

@@ -711,7 +711,9 @@ export async function bukaSesi(
             const praktikanUids = Array.from(new Set(
                 anggotaSnap.docs
                     .map((anggota) => anggota.data())
-                    .filter((anggota) => anggota.status === 'AKTIF' && typeof anggota.uid === 'string')
+                    .filter((anggota) => anggota.status === 'AKTIF'
+                        && anggota.peran !== 'ASISTEN'
+                        && typeof anggota.uid === 'string')
                     .map((anggota) => anggota.uid as string),
             ));
             const lockRefs = [

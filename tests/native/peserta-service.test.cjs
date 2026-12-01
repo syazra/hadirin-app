@@ -48,7 +48,7 @@ function doc(id, data) {
   return { id, data: () => data };
 }
 
-test('listenPesertaKelas memetakan role PRAKTIKAN dan ASISTEN', () => {
+test('listenPesertaKelas memetakan praktikan dan mengecualikan asisten', () => {
   const layanan = siapkanLayanan();
   const snapshots = [];
   layanan.listenPesertaKelas(' kelas-01 ', snapshots.push.bind(snapshots), () => {});
@@ -64,8 +64,8 @@ test('listenPesertaKelas memetakan role PRAKTIKAN dan ASISTEN', () => {
     ],
   });
 
+  assert.equal(snapshots[0].length, 1);
   assert.equal(snapshots[0][0].peran, 'PRAKTIKAN');
-  assert.equal(snapshots[0][1].peran, 'ASISTEN');
   assert.deepEqual(
     { ...layanan.listeners[0].target.filters[0] },
     { field: 'kelasId', operator: '==', value: 'kelas-01' },

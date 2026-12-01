@@ -36,13 +36,11 @@ const profil = (
   nama: string,
   nim: string,
   peran: 'ASLAB' | 'ASISTEN' | 'PRAKTIKAN',
-  kodePeserta: string,
 ) => ({
   nama,
   nim,
   email: `${nama.toLowerCase().replace(/\s+/g, '.')}@example.com`,
   peran,
-  kodePeserta,
   dibuatPada: new Date(),
 });
 
@@ -66,31 +64,24 @@ beforeEach(async () => {
     // Profil pengguna uji
     await setDoc(
       doc(db, 'pengguna', 'aslab-01'),
-      profil('Aslab Satu', '240601000000', 'ASLAB', 'ASLB0001'),
+      profil('Aslab Satu', '240601000000', 'ASLAB'),
     );
     await setDoc(
       doc(db, 'pengguna', 'asisten-01'),
-      profil('Asisten Satu', '240601000001', 'ASISTEN', 'ASST0001'),
+      profil('Asisten Satu', '240601000001', 'ASISTEN'),
     );
     await setDoc(
       doc(db, 'pengguna', 'asisten-02'),
-      profil('Asisten Dua', '240601000002', 'ASISTEN', 'ASST0002'),
+      profil('Asisten Dua', '240601000002', 'ASISTEN'),
     );
     await setDoc(
       doc(db, 'pengguna', 'praktikan-01'),
-      profil('Praktikan Satu', '24060124130088', 'PRAKTIKAN', 'PRKT0001'),
+      profil('Praktikan Satu', '24060124130088', 'PRAKTIKAN'),
     );
     await setDoc(
       doc(db, 'pengguna', 'praktikan-02'),
-      profil('Praktikan Dua', '24060124120024', 'PRAKTIKAN', 'PRKT0002'),
+      profil('Praktikan Dua', '24060124120024', 'PRAKTIKAN'),
     );
-
-    // Mapping kode peserta
-    await setDoc(doc(db, 'kodePeserta', 'PRKT0001'), {
-      uid: 'praktikan-01',
-      nama: 'Praktikan Satu',
-      nim: '24060124130088',
-    });
 
     // Kelas default milik asisten-01
     await setDoc(doc(db, 'kelas', ID_KELAS), {
@@ -244,10 +235,31 @@ async function tandaiSesiAktifDenganGuard() {
 test('B02-01: aslab dapat membuat kelas baru dan asisten tidak dapat membuat kelas', async () => {
   const dbAslab = dbSebagai('aslab-01');
   const dbAsisten = dbSebagai('asisten-01');
+  const kelasRef = doc(dbAslab, 'kelas', 'kelas-baru');
+  const anggotaRef = doc(dbAslab, 'keanggotaan', 'kelas-baru_asisten-01');
+  const batch = writeBatch(dbAslab);
+  batch.set(kelasRef, {
+    namaPraktikum: 'Struktur Data',
+    asistenUid: 'asisten-01',
+    gracePeriodMenit: 15,
+    nominalDenda: 5000,
+    diarsipkan: false,
+    dibuatPada: serverTimestamp(),
+  });
+  batch.set(anggotaRef, {
+    kelasId: 'kelas-baru',
+    uid: 'asisten-01',
+    nama: 'Asisten Satu',
+    nim: '240601000001',
+    peran: 'ASISTEN',
+    status: 'AKTIF',
+  });
 
-  await assertSucceeds(
-    setDoc(doc(dbAslab, 'kelas', 'kelas-baru'), {
-      namaPraktikum: 'Struktur Data',
+  await assertSucceeds(batch.commit());
+
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-tanpa-keanggotaan'), {
+      namaPraktikum: 'Struktur Data B',
       asistenUid: 'asisten-01',
       gracePeriodMenit: 15,
       nominalDenda: 5000,
@@ -361,14 +373,46 @@ test('B02-05a: hanya Aslab yang dapat menugaskan anggota ber-role ASISTEN', asyn
   await assertFails(
     setDoc(doc(dbAsisten, 'keanggotaan', `${ID_KELAS}_asisten-02`), dataAsisten),
   );
-  await assertSucceeds(
+  await assertFails(
     setDoc(doc(dbAslab, 'keanggotaan', `${ID_KELAS}_asisten-02`), dataAsisten),
   );
-  await assertSucceeds(
-    updateDoc(doc(dbAslab, 'kelas', ID_KELAS), {
-      asistenUid: 'asisten-02',
-    }),
+  await assertFails(
+    updateDoc(doc(dbAslab, 'kelas', ID_KELAS), { asistenUid: 'asisten-02' }),
   );
+
+  const batch = writeBatch(dbAslab);
+  batch.set(doc(dbAslab, 'keanggotaan', `${ID_KELAS}_asisten-02`), dataAsisten);
+  batch.update(doc(dbAslab, 'kelas', ID_KELAS), { asistenUid: 'asisten-02' });
+  await assertSucceeds(batch.commit());
+});
+
+test('B02-05b: Aslab dapat memindahkan penugasan dan keanggotaan Asisten secara atomik', async () => {
+  const dbAslab = dbSebagai('aslab-01');
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'keanggotaan', `${ID_KELAS}_asisten-01`), {
+      kelasId: ID_KELAS,
+      uid: 'asisten-01',
+      nama: 'Asisten Satu',
+      nim: '240601000001',
+      peran: 'ASISTEN',
+      status: 'AKTIF',
+    });
+  });
+
+  const batch = writeBatch(dbAslab);
+  batch.update(doc(dbAslab, 'keanggotaan', `${ID_KELAS}_asisten-01`), {
+    status: 'NONAKTIF',
+  });
+  batch.set(doc(dbAslab, 'keanggotaan', `${ID_KELAS}_asisten-02`), {
+    kelasId: ID_KELAS,
+    uid: 'asisten-02',
+    nama: 'Asisten Dua',
+    nim: '240601000002',
+    peran: 'ASISTEN',
+    status: 'AKTIF',
+  });
+  batch.update(doc(dbAslab, 'kelas', ID_KELAS), { asistenUid: 'asisten-02' });
+  await assertSucceeds(batch.commit());
 });
 
 test('B02-06: Asisten tidak dapat mengubah status keanggotaan; hanya Aslab yang dapat mengubah status', async () => {
@@ -498,6 +542,10 @@ test('B02-11: get/list lock lintas kelas dibatasi pada kebutuhan deteksi konflik
     where('sesiId', '==', ID_SESI),
   )));
   assert.deepEqual(ownSessionLocks.docs.map((snap) => snap.id), ['praktikan-01']);
+  await assertFails(getDocs(query(
+    collection(db, 'activeSessionLocks'),
+    where('sesiId', '==', 'sesi-02'),
+  )));
   await assertFails(getDocs(collection(db, 'activeSessionLocks')));
 });
 

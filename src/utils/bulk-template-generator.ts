@@ -21,7 +21,7 @@ export const HEADER_TEMPLATE_BULK: Record<JenisBulkInsert, readonly string[]> = 
     'longitude',
     'radiusPresensi',
   ],
-  PRAKTIKAN: ['nim', 'nama', 'email', 'kodePeserta'],
+  PRAKTIKAN: ['nim', 'nama', 'email'],
   ASISTEN: ['nim', 'nama', 'email'],
 } as const;
 
@@ -63,8 +63,8 @@ export function buatTemplateBulk(jenis: JenisBulkInsert): DefinisiTemplateBulk {
   if (jenis === 'PRAKTIKAN') {
     const contoh: readonly (readonly string[])[] = [
       header,
-      ['24060124130088', 'Syafira Azka Ramadhani', 'azka@hadirin.test', 'PRK-088'],
-      ['24060124130089', 'Binar RIdha Wiritanaya', 'binar@hadirin.test', 'PRK-089'],
+      ['24060124130088', 'Syafira Azka Ramadhani', 'azka@hadirin.test'],
+      ['24060124130089', 'Binar RIdha Wiritanaya', 'binar@hadirin.test'],
     ];
 
     return {

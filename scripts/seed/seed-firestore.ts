@@ -114,10 +114,6 @@ async function bersihkanDataSeederLama(
       docSnap.id.startsWith('seed-');
 
     if (isDummySeeder) {
-      const kode = data?.kodePeserta;
-      if (typeof kode === 'string' && kode.length > 0) {
-        await db.collection('kodePeserta').doc(kode).delete();
-      }
       await db.recursiveDelete(docSnap.ref);
 
       try {
@@ -134,19 +130,6 @@ async function bersihkanDataSeederLama(
     }
   }
 
-  const kodeSnap = await db.collection('kodePeserta').get();
-  for (const docSnap of kodeSnap.docs) {
-    const uid = docSnap.data()?.uid;
-    if (
-      typeof uid === 'string' &&
-      (uid.startsWith('aslab-') ||
-        uid.startsWith('asisten-') ||
-        uid.startsWith('praktikan-') ||
-        uid.startsWith('seed-'))
-    ) {
-      await docSnap.ref.delete();
-    }
-  }
 }
 
 async function main() {
@@ -169,7 +152,6 @@ async function main() {
   const summary: Record<string, SeedStats> = {
     authUsers: { created: 0, updated: 0 },
     pengguna: { created: 0, updated: 0 },
-    kodePeserta: { created: 0, updated: 0 },
     laboratorium: { created: 0, updated: 0 },
     kelas: { created: 0, updated: 0 },
     keanggotaan: { created: 0, updated: 0 },
@@ -179,7 +161,7 @@ async function main() {
     izin: { created: 0, updated: 0 },
   };
 
-  // 1. Seed Firebase Auth + Koleksi pengguna + Proyeksi kodePeserta (termasuk ASLAB)
+  // 1. Seed Firebase Auth and user profiles
   const semuaPengguna = [...DATA_PENGGUNA, ...DATA_SEED_ASLAB];
   const petaPenggunaByUid = new Map(semuaPengguna.map((u) => [u.uid, u]));
 
@@ -218,22 +200,9 @@ async function main() {
         nim: user.nim,
         email: user.email,
         peran: user.peran,
-        kodePeserta: user.kodePeserta,
         dibuatPada: now,
       },
       summary.pengguna
-    );
-
-    await upsertDoc(
-      db.collection('kodePeserta').doc(user.kodePeserta),
-      {
-        uid: user.uid,
-        nama: user.nama,
-        nim: user.nim,
-        kodePeserta: user.kodePeserta,
-        peran: user.peran,
-      },
-      summary.kodePeserta
     );
   }
 

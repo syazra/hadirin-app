@@ -3,7 +3,6 @@ import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import type { AlasanGagal, Hasil, Kelas } from '@/types';
 import {
   Timestamp,
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -12,9 +11,11 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   where,
+  writeBatch,
 } from '@react-native-firebase/firestore';
 
 const PANJANG_MAKS_NAMA = 100;
@@ -206,7 +207,21 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
   }
 
   try {
-    await addDoc(collection(db, 'kelas'), {
+    const profilAsisten = await getDoc(doc(db, 'pengguna', asistenUid));
+    const dataAsisten = profilAsisten.data();
+    if (
+      !profilAsisten.exists()
+      || dataAsisten?.peran !== 'ASISTEN'
+      || typeof dataAsisten.nama !== 'string'
+      || typeof dataAsisten.nim !== 'string'
+    ) {
+      return gagal('INPUT_TIDAK_VALID', 'Profil asisten yang dipilih tidak valid.');
+    }
+
+    const kelasRef = doc(collection(db, 'kelas'));
+    const anggotaRef = doc(db, 'keanggotaan', `${kelasRef.id}_${asistenUid}`);
+    const batch = writeBatch(db);
+    batch.set(kelasRef, {
       namaPraktikum: nama,
       asistenUid,
       labId,
@@ -216,6 +231,15 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
       dibuatPada: serverTimestamp(),
       diperbaruiPada: serverTimestamp(),
     });
+    batch.set(anggotaRef, {
+      kelasId: kelasRef.id,
+      uid: asistenUid,
+      nama: dataAsisten.nama,
+      nim: dataAsisten.nim,
+      peran: 'ASISTEN',
+      status: 'AKTIF',
+    });
+    await batch.commit();
     return { ok: true, data: undefined };
   } catch (error) {
     return petakanError(error);
@@ -279,9 +303,6 @@ export async function ubahKelasAslab(
 
   if (data.asistenUid !== undefined) {
     const asistenUid = data.asistenUid.trim();
-    if (!asistenUid) {
-      return gagal('INPUT_TIDAK_VALID', 'Asisten pengampu wajib dipilih.');
-    }
     payload.asistenUid = asistenUid;
   }
 
@@ -341,6 +362,70 @@ export async function ubahKelasAslab(
     if (payload.diarsipkan === true) {
       const gagalSesi = await pastikanTidakAdaSesiDibuka(id);
       if (gagalSesi) return gagalSesi;
+    }
+
+    if (typeof payload.asistenUid === 'string') {
+      const asistenUidBaru = payload.asistenUid;
+      return await runTransaction(db, async (transaction) => {
+        const kelasAktifSnap = await transaction.get(kelasRef);
+        if (!kelasAktifSnap.exists()) {
+          return gagal('DATA_TIDAK_DITEMUKAN', 'Data kelas tidak ditemukan.');
+        }
+
+        const kelasAktifData = kelasAktifSnap.data();
+        if (kelasAktifData?.diarsipkan === true) {
+          return gagal(
+            'DATA_DIARSIPKAN',
+            'Kelas yang sudah diarsipkan tidak dapat diubah.',
+          );
+        }
+
+        const asistenUidLama = String(kelasAktifData?.asistenUid ?? '').trim();
+        const anggotaLamaRef = asistenUidLama && asistenUidLama !== asistenUidBaru
+          ? doc(db, 'keanggotaan', `${id}_${asistenUidLama}`)
+          : null;
+        const anggotaBaruRef = asistenUidBaru
+          ? doc(db, 'keanggotaan', `${id}_${asistenUidBaru}`)
+          : null;
+        const profilBaruRef = asistenUidBaru
+          ? doc(db, 'pengguna', asistenUidBaru)
+          : null;
+
+        const [anggotaLamaSnap, profilBaruSnap] = await Promise.all([
+          anggotaLamaRef ? transaction.get(anggotaLamaRef) : Promise.resolve(null),
+          profilBaruRef ? transaction.get(profilBaruRef) : Promise.resolve(null),
+        ]);
+        const dataProfilBaru = profilBaruSnap?.data();
+
+        if (
+          asistenUidBaru
+          && (
+            !profilBaruSnap?.exists()
+            || dataProfilBaru?.peran !== 'ASISTEN'
+            || typeof dataProfilBaru.nama !== 'string'
+            || typeof dataProfilBaru.nim !== 'string'
+          )
+        ) {
+          return gagal('INPUT_TIDAK_VALID', 'Profil asisten yang dipilih tidak valid.');
+        }
+
+        transaction.update(kelasRef, payload);
+        if (anggotaLamaRef && anggotaLamaSnap?.exists()) {
+          transaction.update(anggotaLamaRef, { status: 'NONAKTIF' });
+        }
+        if (anggotaBaruRef && dataProfilBaru) {
+          transaction.set(anggotaBaruRef, {
+            kelasId: id,
+            uid: asistenUidBaru,
+            nama: dataProfilBaru.nama,
+            nim: dataProfilBaru.nim,
+            peran: 'ASISTEN',
+            status: 'AKTIF',
+          });
+        }
+
+        return { ok: true, data: undefined };
+      });
     }
 
     await updateDoc(kelasRef, payload);
