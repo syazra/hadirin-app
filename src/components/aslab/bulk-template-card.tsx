@@ -1,8 +1,9 @@
 import * as Clipboard from 'expo-clipboard';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
+import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { IconCheck, IconCopy } from '@/components/ui/icons';
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
@@ -14,6 +15,8 @@ interface BulkTemplateCardProps {
   jenis: JenisBulkInsert;
 }
 
+const KEY_FOLDER_TEMPLATE_URI = 'hadirin_aslab_template_dir_uri_v1';
+
 const DESKRIPSI_TEMPLATE: Record<JenisBulkInsert, string> = {
   KELAS_LAB:
     `Kolom wajib: mataKuliah, kodeKelas, tahun, kodeLab (B/C/D/AP), gracePeriodMenit. Denda tetap Rp${NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis. Kolom fisik lab opsional jika kodeLab sudah terdaftar.`,
@@ -22,6 +25,20 @@ const DESKRIPSI_TEMPLATE: Record<JenisBulkInsert, string> = {
   ASISTEN:
     'Kolom wajib: nim, nama, email. Hanya akun dengan peran ASISTEN yang dapat diproses.',
 };
+
+function tulisKeDirektoriSaf(
+  dirUri: string,
+  namaFile: string,
+  konten: string,
+): void {
+  const direktori = new Directory(dirUri);
+  const fileLama = new File(direktori, namaFile);
+  if (fileLama.exists) {
+    fileLama.delete();
+  }
+  const fileBaru = direktori.createFile(namaFile, 'text/csv');
+  fileBaru.write(konten);
+}
 
 export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
   const [tersalin, setTersalin] = useState(false);
@@ -49,8 +66,84 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
     setTimeout(() => setTersalin(false), 2000);
   };
 
+  const pilihFolderDanSimpan = async () => {
+    try {
+      const direktoriTujuan = await Directory.pickDirectoryAsync();
+      tulisKeDirektoriSaf(
+        direktoriTujuan.uri,
+        template.namaFile,
+        template.konten,
+      );
+      await SecureStore.setItemAsync(
+        KEY_FOLDER_TEMPLATE_URI,
+        direktoriTujuan.uri,
+      );
+
+      Alert.alert(
+        'Template Tersimpan',
+        `File "${template.namaFile}" berhasil disimpan ke folder pilihan Anda. Unduhan berikutnya akan langsung disimpan ke folder yang sama.`,
+      );
+    } catch (err) {
+      const pesan = err instanceof Error ? err.message : '';
+      if (
+        pesan.toLowerCase().includes('cancel') ||
+        pesan.toLowerCase().includes('batal')
+      ) {
+        return;
+      }
+      Alert.alert(
+        'Gagal menyimpan template',
+        pesan || 'Pastikan Anda memilih folder tujuan lalu menekan "Gunakan folder ini".',
+      );
+    }
+  };
+
   const unduhTemplateFile = async () => {
     try {
+      if (Platform.OS === 'android') {
+        const savedDirUri = await SecureStore.getItemAsync(
+          KEY_FOLDER_TEMPLATE_URI,
+        );
+
+        if (savedDirUri) {
+          try {
+            tulisKeDirektoriSaf(
+              savedDirUri,
+              template.namaFile,
+              template.konten,
+            );
+            Alert.alert(
+              'Template Diunduh',
+              `File "${template.namaFile}" otomatis tersimpan di folder template Anda.`,
+              [
+                {
+                  text: 'Ganti Folder',
+                  style: 'cancel',
+                  onPress: () => void pilihFolderDanSimpan(),
+                },
+                { text: 'OK' },
+              ],
+            );
+            return;
+          } catch {
+            await SecureStore.deleteItemAsync(KEY_FOLDER_TEMPLATE_URI);
+          }
+        }
+
+        Alert.alert(
+          'Pilih Folder Penyimpanan',
+          'Pada layar berikutnya, pilih folder tujuan penyimpanan (misalnya Documents atau buat folder baru di Download), lalu tekan tombol "Gunakan folder ini" di bagian bawah.',
+          [
+            { text: 'Batal', style: 'cancel' },
+            {
+              text: 'Pilih Folder',
+              onPress: () => void pilihFolderDanSimpan(),
+            },
+          ],
+        );
+        return;
+      }
+
       const fileTarget = new File(Paths.cache, template.namaFile);
       fileTarget.write(template.konten);
 
@@ -59,7 +152,7 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
         await Clipboard.setStringAsync(template.konten);
         Alert.alert(
           'Template Disalin',
-          `Perangkat tidak mendukung dialog simpan file. Isi ${template.namaFile} telah disalin ke clipboard.`,
+          `Isi ${template.namaFile} telah disalin ke clipboard.`,
         );
         return;
       }
@@ -72,7 +165,7 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
     } catch (err) {
       Alert.alert(
         'Gagal mengunduh template',
-        err instanceof Error ? err.message : 'Terjadi kesalahan saat membuat file CSV.',
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan file CSV.',
       );
     }
   };

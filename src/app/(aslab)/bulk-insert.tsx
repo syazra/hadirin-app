@@ -1,7 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
+import { File } from 'expo-file-system';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -46,7 +45,6 @@ import {
   type StatusBarisBulk,
 } from '@/types';
 import {
-  TEMPLATE_CSV_BULK,
   formatNamaPraktikum,
   isKodeLabValid,
   parseBulkAsisten,
@@ -136,35 +134,6 @@ export default function BulkInsertScreen() {
       setDaftarBaris(parseBulkPraktikan(konten));
     } else {
       setDaftarBaris(parseBulkAsisten(konten));
-    }
-  };
-
-  const unduhTemplateCsv = async () => {
-    try {
-      const template = TEMPLATE_CSV_BULK[jenisAktif];
-      const fileTarget = new File(Paths.cache, template.namaFile);
-      fileTarget.write(template.konten);
-
-      const bisaShare = await Sharing.isAvailableAsync();
-      if (!bisaShare) {
-        await Clipboard.setStringAsync(template.konten);
-        Alert.alert(
-          'Template Disalin',
-          `Perangkat tidak mendukung dialog simpan file. Isi ${template.namaFile} telah disalin ke clipboard.`,
-        );
-        return;
-      }
-
-      await Sharing.shareAsync(fileTarget.uri, {
-        mimeType: 'text/csv',
-        dialogTitle: `Simpan ${template.namaFile}`,
-        UTI: 'public.comma-separated-values-text',
-      });
-    } catch (error) {
-      Alert.alert(
-        'Gagal mengunduh template',
-        error instanceof Error ? error.message : 'Terjadi kesalahan saat membuat file CSV.',
-      );
     }
   };
 
@@ -541,43 +510,32 @@ export default function BulkInsertScreen() {
             <>
               <BulkTemplateCard jenis={jenisAktif} />
 
-              <View style={styles.fileActionRow}>
-                <Pressable
-                  onPress={() => void unduhTemplateCsv()}
-                  style={({ pressed }) => [
-                    styles.fileActionBtn,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.fileActionText}>Unduh Template CSV</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => void pilihFileCsv()}
-                  style={({ pressed }) => [
-                    styles.fileActionBtnPrimary,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.fileActionPrimaryText}>Unggah File CSV</Text>
-                </Pressable>
-              </View>
-
               <View style={styles.csvInputCard}>
                 <View style={styles.csvHeaderRow}>
                   <Text style={styles.csvLabel} numberOfLines={1}>
                     {namaFileCsv ? `File: ${namaFileCsv}` : 'Data CSV'}
                   </Text>
-                  <Pressable
-                    onPress={() => void tempelDariClipboard()}
-                    style={({ pressed }) => [
-                      styles.pasteBtn,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <IconCopy size={13} color={Colors.light.primary} />
-                    <Text style={styles.pasteBtnText}>Tempel Clipboard</Text>
-                  </Pressable>
+                  <View style={styles.csvActionsRow}>
+                    <Pressable
+                      onPress={() => void pilihFileCsv()}
+                      style={({ pressed }) => [
+                        styles.uploadBtn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.uploadBtnText}>Unggah CSV</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => void tempelDariClipboard()}
+                      style={({ pressed }) => [
+                        styles.pasteBtn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <IconCopy size={13} color={Colors.light.primary} />
+                      <Text style={styles.pasteBtnText}>Tempel</Text>
+                    </Pressable>
+                  </View>
                 </View>
 
                 <TextInput
@@ -909,47 +867,13 @@ const styles = StyleSheet.create({
   modeTextActive: {
     color: Colors.light.primary,
   },
-  fileActionRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  fileActionBtn: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.light.primary,
-    backgroundColor: Colors.light.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  fileActionText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 12.5,
-    color: Colors.light.primary,
-  },
-  fileActionBtnPrimary: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.light.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  fileActionPrimaryText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 12.5,
-    color: '#FFFFFF',
-  },
   csvInputCard: {
     backgroundColor: Colors.light.card,
     borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Colors.light.border,
     padding: 10,
-    gap: 6,
+    gap: 8,
     ...Shadows.subtle,
   },
   csvHeaderRow: {
@@ -963,6 +887,22 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 13.5,
     color: Colors.light.text,
+  },
+  csvActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  uploadBtn: {
+    backgroundColor: Colors.light.primary,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  uploadBtnText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12,
+    color: '#FFFFFF',
   },
   pasteBtn: {
     flexDirection: 'row',
