@@ -15,6 +15,7 @@ vm.runInNewContext(transpile('utils/qr-payload.ts'), { exports: qrPayload });
 const serviceSource = transpile('services/presensi-service.ts');
 
 function siapkanLayanan(respond, envOverride = {}, currentUser = { uid: 'praktikan-01' }) {
+  const listeners = [];
   const exports = {};
   const imports = {
     '@react-native-firebase/auth': { getIdToken: async () => 'id-token-uji' },
@@ -22,7 +23,13 @@ function siapkanLayanan(respond, envOverride = {}, currentUser = { uid: 'praktik
       collection: () => ({}),
       doc: () => ({}),
       getDoc: async () => ({ exists: () => false }),
-      onSnapshot: () => () => {},
+      onSnapshot: (target, onNext, onError) => {
+        const listener = { target, onNext, onError, unsubscribed: false };
+        listeners.push(listener);
+        return () => {
+          listener.unsubscribed = true;
+        };
+      },
       query: () => ({}),
       where: () => ({}),
     },
@@ -51,7 +58,10 @@ function siapkanLayanan(respond, envOverride = {}, currentUser = { uid: 'praktik
     require: (name) => imports[name],
   });
 
-  return exports.catatPresensiDariQr;
+  const catatPresensiDariQr = exports.catatPresensiDariQr;
+  catatPresensiDariQr.listenPresensiPengguna = exports.listenPresensiPengguna;
+  catatPresensiDariQr.listeners = listeners;
+  return catatPresensiDariQr;
 }
 
 function posisiValid(override = {}) {
@@ -65,6 +75,51 @@ function posisiValid(override = {}) {
 }
 
 const QR_VALID = 'hadirin:sesi-01:0123456789abcdef0123456789abcdef';
+
+test('listenPresensiPengguna mengirim snapshot kosong dan snapshot presensi, lalu unsubscribe', () => {
+  const layanan = siapkanLayanan(async () => Response.json({}));
+  const snapshots = [];
+  const unsubscribe = layanan.listenPresensiPengguna(
+    'praktikan-01',
+    (presensi) => snapshots.push(presensi),
+    () => assert.fail('Tidak seharusnya menerima error listener.'),
+  );
+
+  assert.equal(layanan.listeners.length, 1);
+  layanan.listeners[0].onNext({ docs: [] });
+  assert.equal(snapshots[0].length, 0);
+
+  layanan.listeners[0].onNext({
+    docs: [{
+      id: 'sesi-01_praktikan-01',
+      data: () => ({
+        sesiId: 'sesi-01',
+        kelasId: 'kelas-01',
+        uid: 'praktikan-01',
+        waktuHadir: null,
+      }),
+    }],
+  });
+  assert.equal(snapshots[1][0].idPresensi, 'sesi-01_praktikan-01');
+  assert.equal(snapshots[1][0].sesiId, 'sesi-01');
+
+  unsubscribe();
+  assert.equal(layanan.listeners[0].unsubscribed, true);
+});
+
+test('listenPresensiPengguna meneruskan error listener ke callback error', () => {
+  const layanan = siapkanLayanan(async () => Response.json({}));
+  const errors = [];
+  layanan.listenPresensiPengguna(
+    'praktikan-01',
+    () => assert.fail('Tidak seharusnya menerima snapshot.'),
+    (error) => errors.push(error),
+  );
+
+  const errorListener = new Error('permission denied');
+  layanan.listeners[0].onError(errorListener);
+  assert.equal(errors[0], errorListener);
+});
 
 test('mengirim Bearer token + metadata GPS ke /api/presensi dan mengembalikan Presensi', async () => {
   const waktuIso = '2026-11-25T08:00:00.000Z';
