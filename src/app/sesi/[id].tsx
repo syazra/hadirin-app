@@ -52,12 +52,16 @@ export default function DetailSesiScreen() {
       status: 'loading',
       data: [],
     });
+  const [retryListenerPresensi, setRetryListenerPresensi] = useState(0);
   const [caraMemindaiTerbuka, setCaraMemindaiTerbuka] = useState(false);
 
   const idSesi = Array.isArray(id) ? id[0] : id;
   const identitasListenerPresensi = useMemo(
-    () => Symbol(`listener-presensi:${peran ?? ''}:${pengguna?.uid ?? ''}:${idSesi ?? ''}`),
-    [peran, pengguna?.uid, idSesi],
+    () =>
+      Symbol(
+        `listener-presensi:${peran ?? ''}:${pengguna?.uid ?? ''}:${idSesi ?? ''}:${retryListenerPresensi}`,
+      ),
+    [peran, pengguna?.uid, idSesi, retryListenerPresensi],
   );
   const {
     sesi,
@@ -244,8 +248,9 @@ export default function DetailSesiScreen() {
             ) : statusListenerPresensi === 'error' ? (
               <ErrorState
                 judul="Status presensi tidak dapat dimuat"
-                pesan="Kami belum dapat memantau status presensimu. Periksa koneksi internet dan buka kembali halaman ini."
+                pesan="Kami belum dapat memantau status presensimu. Periksa koneksi internet lalu coba lagi."
                 layarPenuh={false}
+                onCobaLagi={() => setRetryListenerPresensi((nilai) => nilai + 1)}
               />
             ) : (
               <PanelAksiPraktikan
