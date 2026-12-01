@@ -1,4 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
+import * as DocumentPicker from 'expo-document-picker';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -43,6 +46,7 @@ import {
   type StatusBarisBulk,
 } from '@/types';
 import {
+  TEMPLATE_CSV_BULK,
   formatNamaPraktikum,
   isKodeLabValid,
   parseBulkAsisten,
@@ -73,6 +77,7 @@ export default function BulkInsertScreen() {
 
   // State Bulk CSV & Review
   const [teksCsv, setTeksCsv] = useState('');
+  const [namaFileCsv, setNamaFileCsv] = useState<string | null>(null);
   const [daftarBaris, setDaftarBaris] = useState<AnyBarisBulk[]>([]);
   const [barisDiedit, setBarisDiedit] = useState<AnyBarisBulk | null>(null);
   const [menyimpan, setMenyimpan] = useState(false);
@@ -88,7 +93,6 @@ export default function BulkInsertScreen() {
   const [singleNim, setSingleNim] = useState('');
   const [singleNama, setSingleNama] = useState('');
   const [singleEmail, setSingleEmail] = useState('');
-  const [singleKodePeserta, setSingleKodePeserta] = useState('');
 
   const laboratoriumAktif = useMemo(
     () => daftarLaboratorium.filter((lab) => lab.aktif),
@@ -109,6 +113,7 @@ export default function BulkInsertScreen() {
     if (menyimpan) return;
     setJenisAktif(jenisBaru);
     setTeksCsv('');
+    setNamaFileCsv(null);
     setDaftarBaris([]);
     setBarisDiedit(null);
   };
@@ -134,12 +139,80 @@ export default function BulkInsertScreen() {
     }
   };
 
+  const unduhTemplateCsv = async () => {
+    try {
+      const template = TEMPLATE_CSV_BULK[jenisAktif];
+      const fileTarget = new File(Paths.cache, template.namaFile);
+      fileTarget.write(template.konten);
+
+      const bisaShare = await Sharing.isAvailableAsync();
+      if (!bisaShare) {
+        await Clipboard.setStringAsync(template.konten);
+        Alert.alert(
+          'Template Disalin',
+          `Perangkat tidak mendukung dialog simpan file. Isi ${template.namaFile} telah disalin ke clipboard.`,
+        );
+        return;
+      }
+
+      await Sharing.shareAsync(fileTarget.uri, {
+        mimeType: 'text/csv',
+        dialogTitle: `Simpan ${template.namaFile}`,
+        UTI: 'public.comma-separated-values-text',
+      });
+    } catch (error) {
+      Alert.alert(
+        'Gagal mengunduh template',
+        error instanceof Error ? error.message : 'Terjadi kesalahan saat membuat file CSV.',
+      );
+    }
+  };
+
+  const pilihFileCsv = async () => {
+    try {
+      const hasil = await DocumentPicker.getDocumentAsync({
+        type: ['text/csv', 'text/comma-separated-values', 'application/csv', '*/*'],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+
+      if (hasil.canceled || !hasil.assets || hasil.assets.length === 0) {
+        return;
+      }
+
+      const aset = hasil.assets[0];
+      if (!aset.name.toLowerCase().endsWith('.csv')) {
+        Alert.alert(
+          'Format file tidak didukung',
+          'Pilih file berekstensi .csv sesuai template yang tersedia.',
+        );
+        return;
+      }
+
+      const fileDipilih = new File(aset.uri);
+      const konten = await fileDipilih.text();
+      if (!konten.trim()) {
+        Alert.alert('File CSV kosong', 'File yang dipilih tidak berisi data.');
+        return;
+      }
+
+      setNamaFileCsv(aset.name);
+      prosesParseCsv(konten);
+    } catch (error) {
+      Alert.alert(
+        'Gagal membaca file CSV',
+        error instanceof Error ? error.message : 'Pastikan file CSV dapat diakses.',
+      );
+    }
+  };
+
   const tempelDariClipboard = async () => {
     const isi = await Clipboard.getStringAsync();
     if (!isi.trim()) {
       Alert.alert('Clipboard kosong', 'Salin isi file CSV terlebih dahulu.');
       return;
     }
+    setNamaFileCsv(null);
     prosesParseCsv(isi);
   };
 
@@ -298,7 +371,6 @@ export default function BulkInsertScreen() {
           nim: singleNim.trim(),
           nama: singleNama.trim(),
           email: singleEmail.trim().toLowerCase(),
-          kodePeserta: singleKodePeserta.trim() || undefined,
         });
 
         if (!hasil.ok) {
@@ -314,7 +386,6 @@ export default function BulkInsertScreen() {
         setSingleNim('');
         setSingleNama('');
         setSingleEmail('');
-        setSingleKodePeserta('');
         return;
       }
 
@@ -470,9 +541,33 @@ export default function BulkInsertScreen() {
             <>
               <BulkTemplateCard jenis={jenisAktif} />
 
+              <View style={styles.fileActionRow}>
+                <Pressable
+                  onPress={() => void unduhTemplateCsv()}
+                  style={({ pressed }) => [
+                    styles.fileActionBtn,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.fileActionText}>Unduh Template CSV</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => void pilihFileCsv()}
+                  style={({ pressed }) => [
+                    styles.fileActionBtnPrimary,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.fileActionPrimaryText}>Unggah File CSV</Text>
+                </Pressable>
+              </View>
+
               <View style={styles.csvInputCard}>
                 <View style={styles.csvHeaderRow}>
-                  <Text style={styles.csvLabel}>Data CSV</Text>
+                  <Text style={styles.csvLabel} numberOfLines={1}>
+                    {namaFileCsv ? `File: ${namaFileCsv}` : 'Data CSV'}
+                  </Text>
                   <Pressable
                     onPress={() => void tempelDariClipboard()}
                     style={({ pressed }) => [
@@ -490,8 +585,11 @@ export default function BulkInsertScreen() {
                   multiline
                   numberOfLines={5}
                   value={teksCsv}
-                  onChangeText={prosesParseCsv}
-                  placeholder="Tempel isi file CSV di sini untuk pratinjau baris…"
+                  onChangeText={(val) => {
+                    setNamaFileCsv(null);
+                    prosesParseCsv(val);
+                  }}
+                  placeholder="Unggah file .csv atau tempel isi CSV di sini untuk pratinjau baris…"
                   placeholderTextColor={Colors.light.textSecondary}
                   textAlignVertical="top"
                   autoCapitalize="none"
@@ -506,7 +604,6 @@ export default function BulkInsertScreen() {
                 onEditBaris={setBarisDiedit}
                 onTerimaSemuaValid={terimaSemuaValid}
               />
-
             </>
           ) : (
             <View style={styles.singleCard}>
@@ -607,14 +704,6 @@ export default function BulkInsertScreen() {
                     placeholder="nama@hadirin.test"
                     onChangeText={setSingleEmail}
                   />
-                  {jenisAktif === 'PRAKTIKAN' ? (
-                    <TextField
-                      label="Kode Peserta (Opsional)"
-                      value={singleKodePeserta}
-                      placeholder="Contoh: PRK-088"
-                      onChangeText={setSingleKodePeserta}
-                    />
-                  ) : null}
                 </View>
               )}
 
@@ -820,6 +909,40 @@ const styles = StyleSheet.create({
   modeTextActive: {
     color: Colors.light.primary,
   },
+  fileActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  fileActionBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.light.primary,
+    backgroundColor: Colors.light.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  fileActionText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12.5,
+    color: Colors.light.primary,
+  },
+  fileActionBtnPrimary: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.light.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  fileActionPrimaryText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12.5,
+    color: '#FFFFFF',
+  },
   csvInputCard: {
     backgroundColor: Colors.light.card,
     borderRadius: Radii.lg,
@@ -833,8 +956,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   csvLabel: {
+    flex: 1,
     fontFamily: Fonts.sansBold,
     fontSize: 13.5,
     color: Colors.light.text,

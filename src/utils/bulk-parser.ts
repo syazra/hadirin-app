@@ -1,17 +1,48 @@
 import { BATAS_LABORATORIUM } from '@/constants/laboratorium';
 import {
-    DAFTAR_KODE_LAB,
-    type BarisBulkAsisten,
-    type BarisBulkKelasLab,
-    type BarisBulkPraktikan,
-    type InputBulkAsisten,
-    type InputBulkKelasLab,
-    type InputBulkPraktikan,
-    type KodeLab,
+  DAFTAR_KODE_LAB,
+  type BarisBulkAsisten,
+  type BarisBulkKelasLab,
+  type BarisBulkPraktikan,
+  type InputBulkAsisten,
+  type InputBulkKelasLab,
+  type InputBulkPraktikan,
+  type JenisBulkInsert,
+  type KodeLab,
 } from '@/types';
 
 const POLA_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const POLA_NIM = /^\d{8,20}$/;
+
+export const TEMPLATE_CSV_BULK: Record<
+  JenisBulkInsert,
+  { namaFile: string; konten: string }
+> = {
+  KELAS_LAB: {
+    namaFile: 'template-bulk-kelas-lab.csv',
+    konten: [
+      'mataKuliah,kodeKelas,tahun,kodeLab,gracePeriodMenit',
+      'Jaringan Komputer,C1,2026,B,15',
+      'Jaringan Komputer,C2,2026,C,15',
+    ].join('\n'),
+  },
+  PRAKTIKAN: {
+    namaFile: 'template-bulk-praktikan.csv',
+    konten: [
+      'nim,nama,email',
+      '24060124130088,Syafira Azka Ramadhani,azka@hadirin.test',
+      '24060124120024,Ruth Septriana Sipangkar,ruth@hadirin.test',
+    ].join('\n'),
+  },
+  ASISTEN: {
+    namaFile: 'template-bulk-asisten.csv',
+    konten: [
+      'nim,nama,email',
+      '24060123140011,Binar Pratama,binar@hadirin.test',
+      '24060123140012,Qilla Ananda,qilla@hadirin.test',
+    ].join('\n'),
+  },
+};
 
 export function formatNamaPraktikum(
   mataKuliah: string,
@@ -315,7 +346,6 @@ export function parseBulkPraktikan(kontenCsv: string): BarisBulkPraktikan[] {
       nim: (row.nim ?? '').trim(),
       nama: (row.nama ?? '').trim(),
       email: (row.email ?? '').trim().toLowerCase(),
-      kodePeserta: row.kodePeserta ? row.kodePeserta.trim() : undefined,
     };
 
     const { pesanError, lengkap } = validasiBarisPraktikan(data, nimTerpakai);
