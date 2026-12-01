@@ -12,7 +12,63 @@ import {
 import { getFirebaseServices } from '@/lib/firebase';
 import type { AlasanGagal, Hasil, Izin, StatusIzin } from '@/types';
 import { normalisasiKategoriIzinTersimpan } from '@/utils/kategori-izin';
+import { createSentimentClassifier } from '../../sentiment.js';
+import modelSentimen from '../../model-edom.json';
 import { buatReferensiNotifikasi, catatNotifikasi } from './notification-intent';
+
+const VERSI_SENTIMEN_LOKAL = 'edom-linearsvc-v1';
+const MODEL_SENTIMEN_LOKAL = 'model-edom-linearsvc';
+
+type HasilSentimenLokal = Pick<
+  Izin,
+  | 'sentimenLokal'
+  | 'statusSentimenLokal'
+  | 'versiSentimenLokal'
+  | 'modelSentimenLokal'
+>;
+
+function analisisSentimenLokal(alasan: string): HasilSentimenLokal {
+  const metadata = {
+    versiSentimenLokal: VERSI_SENTIMEN_LOKAL,
+    modelSentimenLokal: MODEL_SENTIMEN_LOKAL,
+  };
+
+  try {
+    const hasil = createSentimentClassifier(modelSentimen)(alasan);
+    if (hasil.status === 'unknown_vocabulary' || hasil.status === 'empty_input') {
+      return {
+        ...metadata,
+        sentimenLokal: null,
+        statusSentimenLokal: 'TIDAK_DIKENAL',
+      };
+    }
+
+    const sentimen =
+      typeof hasil.label === 'string' ? hasil.label.toUpperCase() : null;
+    if (
+      hasil.status !== 'predicted' ||
+      (sentimen !== 'POSITIF' && sentimen !== 'NETRAL' && sentimen !== 'NEGATIF')
+    ) {
+      return {
+        ...metadata,
+        sentimenLokal: null,
+        statusSentimenLokal: 'GAGAL',
+      };
+    }
+
+    return {
+      ...metadata,
+      sentimenLokal: sentimen,
+      statusSentimenLokal: 'SUKSES',
+    };
+  } catch {
+    return {
+      ...metadata,
+      sentimenLokal: null,
+      statusSentimenLokal: 'GAGAL',
+    };
+  }
+}
 
 function gagal(alasan: AlasanGagal, pesan: string): Hasil<Izin> {
   return { ok: false, alasan, pesan };
@@ -38,6 +94,19 @@ function petakanIzin(
   id: string,
   data: Record<string, unknown>,
 ): Izin {
+  const sentimen =
+    data.sentimenLokal === 'POSITIF' ||
+    data.sentimenLokal === 'NETRAL' ||
+    data.sentimenLokal === 'NEGATIF'
+      ? data.sentimenLokal
+      : null;
+  const statusSentimen =
+    data.statusSentimenLokal === 'SUKSES' ||
+    data.statusSentimenLokal === 'GAGAL' ||
+    data.statusSentimenLokal === 'TIDAK_DIKENAL'
+      ? data.statusSentimenLokal
+      : 'TIDAK_DIKENAL';
+
   return {
     idIzin: id,
     sesiId: String(data.sesiId),
@@ -52,6 +121,13 @@ function petakanIzin(
     statusAi: data.statusAi as Izin['statusAi'],
     modelAi: (data.modelAi as string | null) ?? null,
     waktuAi: tanggal(data.waktuAi),
+    sentimenLokal: sentimen,
+    statusSentimenLokal: statusSentimen,
+    versiSentimenLokal:
+      typeof data.versiSentimenLokal === 'string' ? data.versiSentimenLokal : null,
+    modelSentimenLokal:
+      typeof data.modelSentimenLokal === 'string' ? data.modelSentimenLokal : null,
+    waktuSentimenLokal: tanggal(data.waktuSentimenLokal),
     dibuatPada: tanggal(data.dibuatPada),
   };
 }
@@ -88,6 +164,7 @@ export async function ajukanIzin(
     const izinRef = doc(db, 'izin', idIzin);
     const presensiRef = doc(db, 'presensi', idIzin);
     let kelasIdHasil = '';
+    let hasilSentimenTersimpan: HasilSentimenLokal | null = null;
     const profilSnap = await getDoc(penggunaRef);
     if (!profilSnap.exists() || profilSnap.data()?.peran !== 'PRAKTIKAN') {
       return gagal('TIDAK_BERWENANG', 'Hanya praktikan yang dapat mengajukan izin.');
@@ -143,6 +220,9 @@ export async function ajukanIzin(
         throw new Error('SUDAH_PRESENSI');
       }
 
+      const hasilSentimen = analisisSentimenLokal(alasanBersih);
+      hasilSentimenTersimpan = hasilSentimen;
+
       transaction.set(izinRef, {
         sesiId,
         kelasId,
@@ -155,6 +235,8 @@ export async function ajukanIzin(
         statusAi: 'BELUM',
         modelAi: null,
         waktuAi: null,
+        ...hasilSentimen,
+        waktuSentimenLokal: serverTimestamp(),
         dibuatPada: serverTimestamp(),
       });
     });
@@ -175,6 +257,8 @@ export async function ajukanIzin(
       statusAi: 'BELUM',
       modelAi: null,
       waktuAi: null,
+      ...(hasilSentimenTersimpan ?? analisisSentimenLokal(alasanBersih)),
+      waktuSentimenLokal: null,
       dibuatPada: null,
     };
 
@@ -251,7 +335,13 @@ export async function putuskanIzin(
       const kelasSnap = await transaction.get(kelasRef);
       if (!kelasSnap.exists()) throw new Error('DATA_TIDAK_DITEMUKAN');
 
-      if (kelasSnap.data().asistenUid !== user.uid) throw new Error('TIDAK_BERWENANG');
+      const kelas = kelasSnap.data();
+      const asistenTambahan = Array.isArray(kelas.asistenUids)
+        ? kelas.asistenUids
+        : [];
+      if (kelas.asistenUid !== user.uid && !asistenTambahan.includes(user.uid)) {
+        throw new Error('TIDAK_BERWENANG');
+      }
 
       transaction.update(izinRef, {
         statusIzin: status,

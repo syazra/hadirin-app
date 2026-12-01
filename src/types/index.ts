@@ -26,6 +26,10 @@ export type StatusAi =
   | 'SUKSES'
   | 'GAGAL';
 
+export type SentimenLokal = 'POSITIF' | 'NETRAL' | 'NEGATIF';
+
+export type StatusSentimenLokal = 'SUKSES' | 'GAGAL' | 'TIDAK_DIKENAL';
+
 export type KategoriIzin =
   | 'SAKIT'
   | 'IZIN'
@@ -237,5 +241,10 @@ export interface Izin {
   statusAi: StatusAi;
   modelAi: string | null;
   waktuAi: Date | null;
+  sentimenLokal: SentimenLokal | null;
+  statusSentimenLokal: StatusSentimenLokal;
+  versiSentimenLokal: string | null;
+  modelSentimenLokal: string | null;
+  waktuSentimenLokal: Date | null;
   dibuatPada: Date | null;
 }
