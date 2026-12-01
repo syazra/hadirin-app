@@ -242,7 +242,7 @@ export interface Izin {
   modelAi: string | null;
   waktuAi: Date | null;
   sentimenLokal: SentimenLokal | null;
-  statusSentimenLokal: StatusSentimenLokal;
+  statusSentimenLokal: StatusSentimenLokal | null;
   versiSentimenLokal: string | null;
   modelSentimenLokal: string | null;
   waktuSentimenLokal: Date | null;

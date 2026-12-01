@@ -105,7 +105,7 @@ function petakanIzin(
     data.statusSentimenLokal === 'GAGAL' ||
     data.statusSentimenLokal === 'TIDAK_DIKENAL'
       ? data.statusSentimenLokal
-      : 'TIDAK_DIKENAL';
+      : null;
 
   return {
     idIzin: id,
