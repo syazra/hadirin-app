@@ -1,5 +1,5 @@
-import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
+import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import type { AlasanGagal, Hasil, Kelas } from '@/types';
 import {
   Timestamp,
@@ -68,7 +68,10 @@ function normalisasiLabId(labId: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-async function pastikanAslabAktif(db: ReturnType<typeof getFirebaseServices>['db'], uid: string): Promise<Hasil | null> {
+async function pastikanAslabAktif(
+  db: ReturnType<typeof getFirebaseServices>['db'],
+  uid: string,
+): Promise<Hasil | null> {
   const profil = await getDoc(doc(db, 'pengguna', uid));
   if (!profil.exists() || profil.data()?.peran !== 'ASLAB') {
     return gagal(
@@ -206,6 +209,7 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
     await addDoc(collection(db, 'kelas'), {
       namaPraktikum: nama,
       asistenUid,
+      asistenUids: [asistenUid],
       labId,
       gracePeriodMenit: input.gracePeriodMenit,
       nominalDenda: NOMINAL_DENDA_TETAP_RUPIAH,
@@ -280,6 +284,7 @@ export async function ubahKelasAslab(
       return gagal('INPUT_TIDAK_VALID', 'Asisten pengampu wajib dipilih.');
     }
     payload.asistenUid = asistenUid;
+    payload.asistenUids = [asistenUid];
   }
 
   if (data.labId !== undefined) {
