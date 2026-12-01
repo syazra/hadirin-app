@@ -39,7 +39,6 @@ export default function AsistenLayout() {
       <Stack.Screen name="rekap" options={{ title: 'Rekap Kehadiran' }} />
       <Stack.Screen name="izin-asisten" options={{ title: 'Perizinan' }} />
       <Stack.Screen name="maps" options={{ title: 'Peta Lab' }} />
-      <Stack.Screen name="laboratorium" options={{ title: 'Laboratorium' }} />
     </Stack>
   );
 }

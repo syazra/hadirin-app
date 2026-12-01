@@ -1,4 +1,3 @@
-import { Link, Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -29,13 +28,17 @@ import { EnterView, PressableScale } from '@/components/ui/motion';
 import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { masuk } from '@/services/auth-service';
-import { demoLoginTersedia, masukDemo } from '@/services/demo-login-service';
+import {
+  demoAslabTersedia,
+  demoLoginTersedia,
+  masukDemo,
+} from '@/services/demo-login-service';
 import { simpanRememberMe } from '@/services/remember-me-service';
 
-type PeranDemo = 'ASISTEN' | 'PRAKTIKAN';
+type PeranDemo = 'ASLAB' | 'ASISTEN' | 'PRAKTIKAN';
 
 export default function LoginScreen() {
-  const { profilBelumLengkap, error: errorAuth } = useAuth();
+  const { error: errorAuth } = useAuth();
   const [pesan, setPesan] = useState<string | null>(null);
   const [mengirim, setMengirim] = useState(false);
   const [demoMemuat, setDemoMemuat] = useState<PeranDemo | null>(null);
@@ -70,8 +73,6 @@ export default function LoginScreen() {
       { translateY: interpolate(orbDrift.get(), [0, 1], [6, -6]) },
     ],
   }));
-
-  if (profilBelumLengkap) return <Redirect href="/(auth)/daftar" />;
 
   async function handleMasuk(email: string, password: string, rememberMe: boolean) {
     setMengirim(true);
@@ -110,7 +111,7 @@ export default function LoginScreen() {
   function handleLupaPassword() {
     Alert.alert(
       'Reset Password',
-      'Hubungi koordinator asisten praktikum atau gunakan fitur reset password melalui email kampus UNDIP Anda.',
+      'Hubungi Asisten Laboratorium (Aslab) atau koordinator praktikum untuk bantuan pengaturan ulang akun Anda.',
     );
   }
 
@@ -190,11 +191,12 @@ export default function LoginScreen() {
           </EnterView>
 
           <EnterView delay={160}>
-            <View style={styles.registerRow}>
-              <Text style={styles.registerText}>Belum punya akun?</Text>
-              <Link href="/(auth)/daftar" style={styles.registerLink}>
-                Daftar
-              </Link>
+            <View style={styles.infoAkunBox}>
+              <Text style={styles.infoAkunTeks}>
+                Akun praktikan didaftarkan oleh Asisten Laboratorium (Aslab).
+                Gunakan email terdaftar dan password awal{' '}
+                <Text style={styles.infoAkunMono}>hadirin&lt;NIM&gt;</Text>.
+              </Text>
             </View>
           </EnterView>
 
@@ -245,6 +247,29 @@ export default function LoginScreen() {
                     )}
                   </PressableScale>
                 </View>
+
+                {demoAslabTersedia && (
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel="Masuk sebagai Aslab"
+                    disabled={mengirim || demoMemuat !== null}
+                    onPress={() => void handleMasukDemo('ASLAB')}
+                    scaleTo={0.96}
+                    style={[
+                      styles.demoAslabButton,
+                      (mengirim || demoMemuat !== null) &&
+                        styles.demoButtonDisabled,
+                    ]}
+                  >
+                    {demoMemuat === 'ASLAB' ? (
+                      <ActivityIndicator color={Colors.light.primary} />
+                    ) : (
+                      <Text style={styles.demoAslabButtonText}>
+                        Masuk sebagai Aslab
+                      </Text>
+                    )}
+                  </PressableScale>
+                )}
               </View>
             </EnterView>
           )}
@@ -326,22 +351,24 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
     ...Shadows.card,
   },
-  registerRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: Spacing.one + 2,
-    marginTop: Spacing.one,
+  infoAkunBox: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.light.backgroundElement,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
   },
-  registerText: {
+  infoAkunTeks: {
     fontFamily: Fonts.sans,
+    fontSize: 12.5,
+    lineHeight: 18,
     color: Colors.light.textSecondary,
-    fontSize: 14,
+    textAlign: 'center',
   },
-  registerLink: {
-    fontFamily: Fonts.sansBold,
-    color: Colors.light.primary,
-    fontSize: 14,
+  infoAkunMono: {
+    fontFamily: Fonts.mono,
+    color: Colors.light.text,
   },
   demoSection: {
     gap: Spacing.two,
@@ -376,8 +403,22 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
     textAlign: 'center',
   },
-  demoButtonPressed: {
-    opacity: 0.75,
+  demoAslabButton: {
+    minHeight: 48,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.light.primary,
+    backgroundColor: Colors.light.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  demoAslabButtonText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13.5,
+    color: Colors.light.primary,
+    textAlign: 'center',
   },
   demoButtonDisabled: {
     opacity: 0.55,

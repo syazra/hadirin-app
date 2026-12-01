@@ -8,7 +8,7 @@ import {
   where,
 } from '@react-native-firebase/firestore';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { PresensiBerhasilSheet } from '@/components/praktikan/presensi-berhasil-sheet';
@@ -24,6 +24,7 @@ import { useUserLocation } from '@/hooks/use-user-location';
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import { catatPresensiDariQr } from '@/services/presensi-service';
 import type { Hasil, Presensi } from '@/types';
+import { formatRupiah } from '@/utils/periode-waktu';
 import { bacaPayloadQr } from '@/utils/qr-payload';
 
 const BATAS_USIA_LOKASI_MS = 30_000;
@@ -43,10 +44,13 @@ type HasilTampilan = {
 
 function buatPesanHasil(hasil: Hasil<Presensi>): HasilTampilan {
   if (hasil.ok) {
+    const infoDenda = hasil.data.denda
+      ? ` Kamu terlambat ${hasil.data.denda.keterlambatanMenit} menit dan dikenakan denda ${formatRupiah(hasil.data.denda.nominal)}. Cek menu Tagihan & Denda untuk pembayaran.`
+      : '';
     return {
       berhasil: true,
       judul: 'Presensi berhasil',
-      pesan: 'Kehadiranmu berhasil dicatat.',
+      pesan: `Kehadiranmu berhasil dicatat.${infoDenda}`,
       // Kirim ISO string mentah agar PresensiBerhasilSheet memformatnya sekali saja
       waktuPresensi: (hasil.data.waktuHadir ?? new Date()).toISOString(),
     };
@@ -154,6 +158,7 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
   const [errorMuatLab, setErrorMuatLab] = useState<string | null>(null);
   const [waktuSekarangMs, setWaktuSekarangMs] = useState(() => Date.now());
   const [permission, requestPermission] = useCameraPermissions();
+  const prosesScanRef = useRef(false);
 
   const lokasi = useUserLocation({ watch: true });
 
@@ -331,7 +336,8 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
     !diLuarRadiusLokal;
 
   async function prosesScan(payloadQr: string) {
-    if (sedangMemproses || sudahDipindai) return;
+    if (prosesScanRef.current || sedangMemproses || sudahDipindai) return;
+    prosesScanRef.current = true;
 
     const staleSaatScan =
       lokasi.isStale ||
@@ -355,6 +361,7 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
               'Pastikan GPS aktif, akurasi stabil, dan izin lokasi diberikan sebelum memindai QR.',
       });
       setSheetTerbuka(true);
+      prosesScanRef.current = false;
       return;
     }
 
@@ -367,6 +374,7 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
         pesan: 'QR bukan untuk sesi praktikum ini.',
       });
       setSheetTerbuka(true);
+      prosesScanRef.current = false;
       return;
     }
 
@@ -384,6 +392,7 @@ export function ScannerQr({ idSesi, onBerhasil, onBatal }: ScannerQrProps) {
       });
     } finally {
       setSedangMemproses(false);
+      prosesScanRef.current = false;
       setSheetTerbuka(true);
     }
   }

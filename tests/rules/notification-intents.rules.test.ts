@@ -70,6 +70,31 @@ function commit(db: ReturnType<typeof asUser>, source: string, eventId: string,
   return batch.commit();
 }
 
+function bukaSesiDenganIntent(db: ReturnType<typeof asUser>, eventId: string) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'sesi/session-1'), {
+    statusSesi: 'DIBUKA', notificationEventId: eventId,
+  });
+  batch.set(doc(db, 'notificationIntents', eventId), intent('session-1', 'SESI_DIBUKA'));
+  batch.set(doc(db, 'sessionMembershipGuards/class-1'), {
+    kelasId: 'class-1', revision: 1, activeSesiId: 'session-1',
+  });
+  batch.set(doc(db, 'activeSessionLocks/owner'), {
+    uid: 'owner', peran: 'ASISTEN', sesiId: 'session-1', kelasId: 'class-1',
+  });
+  return batch.commit();
+}
+
+function tutupSesi(db: ReturnType<typeof asUser>) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'sesi/session-1'), { statusSesi: 'DITUTUP' });
+  batch.update(doc(db, 'sessionMembershipGuards/class-1'), {
+    revision: 2, activeSesiId: null,
+  });
+  batch.delete(doc(db, 'activeSessionLocks/owner'));
+  return batch.commit();
+}
+
 test('compatibility permits old writes, strict rollout requires all four linked intents', async () => {
   const db = asUser();
   const sesi = doc(db, 'sesi/session-1');
@@ -81,8 +106,7 @@ test('compatibility permits old writes, strict rollout requires all four linked 
     statusIzin: 'DISETUJUI', diperiksaOleh: 'owner', waktuPeriksa: serverTimestamp(),
   }));
 
-  await assertSucceeds(commit(db, 'sesi/session-1', OPEN_EVENT,
-    { statusSesi: 'DIBUKA' }, intent('session-1', 'SESI_DIBUKA')));
+  await assertSucceeds(bukaSesiDenganIntent(db, OPEN_EVENT));
   // A retained pointer cannot authorize a later legacy update.
   await assertFails(updateDoc(sesi, { judul: 'Pointer reuse' }));
   await assertSucceeds(commit(db, 'sesi/session-1', EDIT_EVENT,
@@ -94,7 +118,7 @@ test('compatibility permits old writes, strict rollout requires all four linked 
       statusIzin: status, diperiksaOleh: 'owner', waktuPeriksa: serverTimestamp(),
     }, intent(id, `IZIN_${status}`)));
   }
-  await assertSucceeds(updateDoc(sesi, { statusSesi: 'DITUTUP' }));
+  await assertSucceeds(tutupSesi(db));
   await assertSucceeds(updateDoc(sesi, { diarsipkan: true }));
   await env.withSecurityRulesDisabled(async context => {
     const stored = await getDoc(doc(context.firestore(), 'notificationIntents', OPEN_EVENT));
@@ -125,10 +149,12 @@ test('forged events and unauthorized actors are rejected on both sides of the wr
     intent('leave-1', 'IZIN_DITOLAK')));
   await assertFails(commit(asUser('stranger'), sesi, OPEN_EVENT, open, event));
   await assertFails(commit(asUser('student'), sesi, OPEN_EVENT, open, event));
-  await assertSucceeds(commit(db, sesi, OPEN_EVENT, open, event));
+  await assertSucceeds(bukaSesiDenganIntent(db, OPEN_EVENT));
   await assertFails(commit(db, sesi, OPEN_EVENT, { judul: 'Replay' }, intent('session-1', 'JADWAL_BERUBAH')));
   await assertFails(getDoc(eventRef));
   await assertFails(updateDoc(eventRef, { state: 'COMPLETE' }));
   await assertFails(deleteDoc(eventRef));
   await assertFails(setDoc(doc(db, 'notificationConfig/runtime'), { requireIntent: false }));
+  await assertFails(getDoc(doc(db, 'notificationConfig/runtime')));
+  await assertFails(setDoc(doc(db, 'notificationConfig/runtime'), { deliveryBackend: 'firebase' }, { merge: true }));
 });

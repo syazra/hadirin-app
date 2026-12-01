@@ -5,10 +5,13 @@ import {
     getFirebaseServices,
     isFirebaseAvailable,
 } from '@/lib/firebase';
+import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
+import { useAuth } from '@/hooks/use-auth';
 import { listenSesiById } from '@/services/sesi-service';
 import type { Kelas, Sesi } from '@/types';
 
 interface StateSesi {
+    identitas: string;
     idSesi: string;
     retryKey: number;
     data: Sesi | null;
@@ -83,8 +86,11 @@ function konversiKeDate(nilai: unknown): Date | null {
 export function useSesiDetail(
     idSesi: string | null,
 ): HasilUseSesiDetail {
+    const { pengguna, peran } = useAuth();
     const [state, setState] = useState<StateSesi | null>(null);
     const [retryKey, setRetryKey] = useState(0);
+    const identitasAktif =
+        pengguna?.uid && peran ? `${pengguna.uid}:${peran}` : null;
 
     const muatUlang = useCallback(() => {
         setRetryKey((prev) => prev + 1);
@@ -92,10 +98,11 @@ export function useSesiDetail(
 
     useEffect(() => {
         const idSesiRapi = typeof idSesi === 'string' ? idSesi.trim() : '';
-        if (idSesiRapi.length === 0) {
+        if (idSesiRapi.length === 0 || !identitasAktif) {
             return;
         }
 
+        const identitasListener = identitasAktif;
         const retryAktif = retryKey;
         let aktif = true;
         let kelasIdAktif: string | null = null;
@@ -117,6 +124,7 @@ export function useSesiDetail(
                 if (!dataSesi) {
                     bersihkanListenerKelas();
                     setState({
+                        identitas: identitasListener,
                         idSesi: idSesiRapi,
                         retryKey: retryAktif,
                         data: null,
@@ -137,10 +145,12 @@ export function useSesiDetail(
                     kelasIdAktif = dataSesi.kelasId;
 
                     setState((prev) => ({
+                        identitas: identitasListener,
                         idSesi: idSesiRapi,
                         retryKey: retryAktif,
                         data: dataSesi,
                         kelas:
+                            prev?.identitas === identitasListener &&
                             prev?.idSesi === idSesiRapi &&
                             prev.kelas?.idKelas === dataSesi.kelasId
                                 ? prev.kelas
@@ -171,14 +181,25 @@ export function useSesiDetail(
                                           'string'
                                               ? kelasData.asistenUid
                                               : '',
+                                      gracePeriodMenit:
+                                          typeof kelasData.gracePeriodMenit ===
+                                          'number'
+                                              ? kelasData.gracePeriodMenit
+                                              : 0,
+                                      nominalDenda:
+                                          NOMINAL_DENDA_TETAP_RUPIAH,
                                       diarsipkan: Boolean(kelasData.diarsipkan),
                                       dibuatPada: konversiKeDate(
                                           kelasData.dibuatPada,
+                                      ),
+                                      diperbaruiPada: konversiKeDate(
+                                          kelasData.diperbaruiPada,
                                       ),
                                   }
                                 : null;
 
                             setState((prev) => ({
+                                identitas: identitasListener,
                                 idSesi: idSesiRapi,
                                 retryKey: retryAktif,
                                 data:
@@ -196,6 +217,7 @@ export function useSesiDetail(
                             }
 
                             setState((prev) => ({
+                                identitas: identitasListener,
                                 idSesi: idSesiRapi,
                                 retryKey: retryAktif,
                                 data:
@@ -212,6 +234,7 @@ export function useSesiDetail(
                 }
 
                 setState((prev) => ({
+                    identitas: identitasListener,
                     idSesi: idSesiRapi,
                     retryKey: retryAktif,
                     data: dataSesi,
@@ -228,6 +251,7 @@ export function useSesiDetail(
 
                 bersihkanListenerKelas();
                 setState({
+                    identitas: identitasListener,
                     idSesi: idSesiRapi,
                     retryKey: retryAktif,
                     data: null,
@@ -243,11 +267,12 @@ export function useSesiDetail(
             unsubscribeSesi();
             bersihkanListenerKelas();
         };
-    }, [idSesi, retryKey]);
+    }, [idSesi, retryKey, identitasAktif]);
 
     const idSesiRapi = typeof idSesi === 'string' ? idSesi.trim() : '';
     const stateAktif =
         idSesiRapi.length > 0 &&
+        state?.identitas === identitasAktif &&
         state?.idSesi === idSesiRapi &&
         state.retryKey === retryKey
             ? state
@@ -256,7 +281,10 @@ export function useSesiDetail(
     return {
         sesi: stateAktif?.data ?? null,
         kelas: stateAktif?.kelas ?? null,
-        loading: idSesiRapi.length > 0 ? (stateAktif?.loading ?? true) : false,
+        loading:
+            idSesiRapi.length > 0 && identitasAktif !== null
+                ? (stateAktif?.loading ?? true)
+                : false,
         error: stateAktif?.error ?? null,
         muatUlang,
     };

@@ -7,6 +7,7 @@ import {
 
 interface StateAktivitasLab {
   labId: string;
+  kelasKey: string | undefined;
   retryKey: number;
   data: RingkasanAktivitasLaboratorium;
   loading: boolean;
@@ -28,8 +29,10 @@ export interface UseLaboratoryActivitiesResult {
 
 export function useLaboratoryActivities(
   labId: string | null | undefined,
+  kelasIds?: string[],
 ): UseLaboratoryActivitiesResult {
   const labIdBersih = typeof labId === 'string' ? labId.trim() : '';
+  const kelasIdsKey = kelasIds?.slice().sort().join(',');
   const [retryKey, setRetryKey] = useState(0);
   const [state, setState] = useState<StateAktivitasLab | null>(null);
 
@@ -50,6 +53,7 @@ export function useLaboratoryActivities(
       (ringkasan) => {
         setState({
           labId: targetLab,
+          kelasKey: kelasIdsKey,
           retryKey: targetRetry,
           data: ringkasan,
           loading: false,
@@ -59,6 +63,7 @@ export function useLaboratoryActivities(
       (err) => {
         setState({
           labId: targetLab,
+          kelasKey: kelasIdsKey,
           retryKey: targetRetry,
           data: RINGKASAN_KOSONG,
           loading: false,
@@ -67,12 +72,13 @@ export function useLaboratoryActivities(
             'Gagal memuat jadwal aktivitas laboratorium.',
         });
       },
+      kelasIdsKey === undefined ? undefined : kelasIdsKey ? kelasIdsKey.split(',') : [],
     );
 
     return () => {
       unsubscribe();
     };
-  }, [labIdBersih, retryKey]);
+  }, [labIdBersih, retryKey, kelasIdsKey]);
 
   if (!labIdBersih) {
     return {
@@ -85,7 +91,11 @@ export function useLaboratoryActivities(
   }
 
   const stateCocok =
-    state?.labId === labIdBersih && state.retryKey === retryKey ? state : null;
+    state?.labId === labIdBersih &&
+    state.kelasKey === kelasIdsKey &&
+    state.retryKey === retryKey
+      ? state
+      : null;
 
   return {
     currentActivities: stateCocok?.data.currentActivities ?? [],

@@ -9,6 +9,8 @@ import {
     collection,
     doc,
     getDoc,
+    getDocs,
+    limit,
     onSnapshot,
     query,
     setDoc,
@@ -16,15 +18,34 @@ import {
     where,
 } from '@react-native-firebase/firestore';
 
-const KODE_PESERTA_REGEX = /^[A-Z0-9]{8}$/;
+const NIM_REGEX = /^[0-9]{6,32}$/;
+
+async function kelasMemilikiSesiDibuka(
+    db: ReturnType<typeof getFirebaseServices>['db'],
+    kelasId: string,
+): Promise<boolean> {
+    const sesiTerbuka = await getDocs(
+        query(
+            collection(db, 'sesi'),
+            where('kelasId', '==', kelasId),
+            where('statusSesi', '==', 'DIBUKA'),
+        ),
+    );
+    return !sesiTerbuka.empty;
+}
 
 function gagal(alasan: AlasanGagal, pesan: string): Hasil {
     return { ok: false, alasan, pesan };
 }
 
-/**
- * Memetakan error Firebase/jaringan ke tipe Hasil sesuai Kontrak Data v1.1.
- */
+async function adalahAslabAktif(
+    db: ReturnType<typeof getFirebaseServices>['db'],
+    uid: string,
+): Promise<boolean> {
+    const profil = await getDoc(doc(db, 'pengguna', uid));
+    return profil.data()?.peran === 'ASLAB';
+}
+
 function petakanError(error: unknown): Hasil {
     const rawKode =
         error !== null && typeof error === 'object' && 'code' in error
@@ -36,7 +57,7 @@ function petakanError(error: unknown): Hasil {
         case 'permission-denied':
             return gagal(
                 'TIDAK_BERWENANG',
-                'Anda tidak memiliki izin untuk mengelola peserta kelas ini.',
+                'Hanya Aslab yang memiliki izin untuk mengelola peserta kelas ini.',
             );
         case 'unauthenticated':
             return gagal(
@@ -65,14 +86,14 @@ function petakanError(error: unknown): Hasil {
 }
 
 /**
- * Menambahkan praktikan ke kelas menggunakan 8 karakter kode peserta.
+ * Menambahkan praktikan ke kelas menggunakan NIM (khusus Aslab).
  * - ID dokumen deterministik: {kelasId}_{uid}
  * - Jika sudah ada dan NONAKTIF -> diaktifkan kembali (snapshot tetap dipertahankan)
  * - Jika sudah ada dan AKTIF -> ditolak dengan PESERTA_SUDAH_AKTIF
  */
-export async function tambahPesertaByKode(
+export async function tambahPesertaByNim(
     idKelas: string,
-    kode: string,
+    nimInput: string,
 ): Promise<Hasil> {
     if (!isFirebaseAvailable) {
         return gagal(
@@ -95,26 +116,30 @@ export async function tambahPesertaByKode(
         return gagal('INPUT_TIDAK_VALID', 'ID kelas tidak valid.');
     }
 
-    const kodeBersih = kode.trim().toUpperCase();
-    if (!KODE_PESERTA_REGEX.test(kodeBersih)) {
+    const nimBersih = nimInput.trim();
+    if (!NIM_REGEX.test(nimBersih)) {
         return gagal(
             'INPUT_TIDAK_VALID',
-            'Kode peserta harus 8 karakter huruf kapital atau angka.',
+            'NIM harus berupa angka yang valid (6–32 digit).',
         );
     }
 
     try {
+        if (!(await adalahAslabAktif(db, user.uid))) {
+            return gagal(
+                'TIDAK_BERWENANG',
+                'Hanya Aslab yang berwenang menambahkan peserta ke kelas.',
+            );
+        }
+
         const kelasSnap = await getDoc(doc(db, 'kelas', idKelasBersih));
         if (!kelasSnap.exists()) {
             return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
         }
 
         const kelasData = kelasSnap.data();
-        if (!kelasData || kelasData.asistenUid !== user.uid) {
-            return gagal(
-                'TIDAK_BERWENANG',
-                'Anda tidak berwenang menambahkan peserta ke kelas ini.',
-            );
+        if (!kelasData) {
+            return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
         }
         if (kelasData.diarsipkan === true) {
             return gagal(
@@ -122,24 +147,39 @@ export async function tambahPesertaByKode(
                 'Kelas sudah diarsipkan dan tidak dapat menerima peserta baru.',
             );
         }
-
-        const kodeSnap = await getDoc(doc(db, 'kodePeserta', kodeBersih));
-        if (!kodeSnap.exists()) {
+        if (await kelasMemilikiSesiDibuka(db, idKelasBersih)) {
             return gagal(
-                'DATA_TIDAK_DITEMUKAN',
-                'Kode peserta tidak ditemukan. Periksa kembali kode dari profil praktikan.',
+                'INPUT_TIDAK_VALID',
+                'Tutup sesi aktif terlebih dahulu sebelum menambahkan atau mengaktifkan praktikan.',
             );
         }
 
-        const kodeData = kodeSnap.data();
-        const targetUid = String(kodeData?.uid ?? '').trim();
-        const nama = String(kodeData?.nama ?? '').trim();
-        const nim = String(kodeData?.nim ?? '').trim();
+        const penggunaSnap = await getDocs(
+            query(
+                collection(db, 'pengguna'),
+                where('peran', '==', 'PRAKTIKAN'),
+                where('nim', '==', nimBersih),
+                limit(2),
+            ),
+        );
+
+        if (penggunaSnap.empty) {
+            return gagal(
+                'DATA_TIDAK_DITEMUKAN',
+                'Akun praktikan dengan NIM tersebut belum terdaftar di aplikasi.',
+            );
+        }
+
+        const targetDoc = penggunaSnap.docs[0];
+        const targetUid = targetDoc.id;
+        const targetData = targetDoc.data();
+        const nama = String(targetData?.nama ?? '').trim();
+        const nim = String(targetData?.nim ?? '').trim();
 
         if (!targetUid || !nama || !nim) {
             return gagal(
                 'DATA_TIDAK_DITEMUKAN',
-                'Data profil untuk kode peserta ini belum lengkap.',
+                'Data profil praktikan untuk NIM ini belum lengkap.',
             );
         }
 
@@ -148,11 +188,10 @@ export async function tambahPesertaByKode(
         const keanggotaanSnap = await getDoc(keanggotaanRef);
 
         if (keanggotaanSnap.exists()) {
-            const statusSaatIni = keanggotaanSnap.data()?.status;
-            if (statusSaatIni === 'AKTIF') {
+            if (keanggotaanSnap.data()?.status === 'AKTIF') {
                 return gagal(
                     'PESERTA_SUDAH_AKTIF',
-                    'Peserta sudah terdaftar aktif di kelas ini.',
+                    'Praktikan dengan NIM ini sudah terdaftar aktif di kelas.',
                 );
             }
 
@@ -176,7 +215,7 @@ export async function tambahPesertaByKode(
 
 /**
  * Mengubah status keanggotaan peserta ('AKTIF' | 'NONAKTIF').
- * Hanya diizinkan jika kelas belum diarsipkan dan dimiliki oleh asisten aktif.
+ * Hanya diizinkan untuk Aslab dan jika kelas belum diarsipkan.
  */
 export async function ubahStatusPeserta(
     idKeanggotaan: string,
@@ -208,6 +247,13 @@ export async function ubahStatusPeserta(
     }
 
     try {
+        if (!(await adalahAslabAktif(db, user.uid))) {
+            return gagal(
+                'TIDAK_BERWENANG',
+                'Hanya Aslab yang berwenang mengubah status peserta di kelas.',
+            );
+        }
+
         const keanggotaanRef = doc(db, 'keanggotaan', idBersih);
         const keanggotaanSnap = await getDoc(keanggotaanRef);
 
@@ -230,13 +276,7 @@ export async function ubahStatusPeserta(
         }
 
         const kelasData = kelasSnap.data();
-        if (!kelasData || kelasData.asistenUid !== user.uid) {
-            return gagal(
-                'TIDAK_BERWENANG',
-                'Anda tidak berwenang mengubah status peserta di kelas ini.',
-            );
-        }
-        if (kelasData.diarsipkan === true) {
+        if (kelasData?.diarsipkan === true) {
             return gagal(
                 'DATA_DIARSIPKAN',
                 'Kelas sudah diarsipkan sehingga status peserta tidak dapat diubah.',
@@ -245,6 +285,16 @@ export async function ubahStatusPeserta(
 
         if (keanggotaanData?.status === status) {
             return { ok: true, data: undefined };
+        }
+
+        if (
+            status === 'AKTIF' &&
+            (await kelasMemilikiSesiDibuka(db, kelasId))
+        ) {
+            return gagal(
+                'INPUT_TIDAK_VALID',
+                'Tutup sesi aktif terlebih dahulu sebelum mengaktifkan kembali praktikan.',
+            );
         }
 
         await updateDoc(keanggotaanRef, { status });
@@ -261,6 +311,16 @@ export async function nonaktifkanPeserta(
     idKeanggotaan: string,
 ): Promise<Hasil> {
     return ubahStatusPeserta(idKeanggotaan, 'NONAKTIF');
+}
+
+/**
+ * Mengaktifkan kembali praktikan yang sebelumnya dinonaktifkan.
+ * Dokumen keanggotaan lama dan riwayat presensi tidak dihapus.
+ */
+export async function aktifkanPeserta(
+    idKeanggotaan: string,
+): Promise<Hasil> {
+    return ubahStatusPeserta(idKeanggotaan, 'AKTIF');
 }
 
 /**
@@ -301,6 +361,12 @@ export function listenPesertaKelas(
                     uid: String(d.uid ?? ''),
                     nama: String(d.nama ?? ''),
                     nim: String(d.nim ?? ''),
+                    peran:
+                        d.peran === 'ASISTEN' || d.peran === 'PRAKTIKAN'
+                            ? d.peran
+                            : d.peran === undefined
+                                ? 'PRAKTIKAN'
+                                : undefined,
                     status: d.status === 'AKTIF' ? 'AKTIF' : 'NONAKTIF',
                 };
             });

@@ -1,0 +1,1 @@
+export const NOMINAL_DENDA_TETAP_RUPIAH = 5_000;

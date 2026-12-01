@@ -7,11 +7,13 @@ import {
   where,
 } from '@react-native-firebase/firestore';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Text,
   View,
 } from 'react-native';
 
@@ -30,16 +32,20 @@ import {
   SesiAktifSkeleton,
 } from '@/components/shared/sesi-aktif-card';
 import {
+  IconChevronRight,
   IconClipboardCheck,
   IconFileCheck,
   IconMap,
   IconMonitor,
+  IconWallet,
 } from '@/components/ui/icons';
 import { EnterView } from '@/components/ui/motion';
-import { Colors, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { useJadwalPraktikan } from '@/hooks/use-jadwal-praktikan';
+import { useTagihanDendaPraktikan } from '@/hooks/use-tagihan-denda-praktikan';
 import { getFirebaseServices } from '@/lib/firebase';
+import { formatRupiah, hitungRingkasanKeuangan } from '@/utils/periode-waktu';
 
 function formatRentangWaktuSesi(mulai: Date, selesai?: Date | string | null): string {
   const jamMulai = mulai
@@ -169,6 +175,19 @@ export default function BerandaPraktikanScreen() {
       : {};
 
   const sedangMemuat = authLoading || jadwalLoading;
+  const { tagihanList } = useTagihanDendaPraktikan(pengguna?.uid);
+  const ringkasanDenda = useMemo(
+    () => hitungRingkasanKeuangan(tagihanList),
+    [tagihanList],
+  );
+  const totalDendaBelumLunas =
+    ringkasanDenda.totalBelumDibayar +
+    ringkasanDenda.totalPending +
+    ringkasanDenda.totalGagal;
+  const jumlahDendaBelumLunas =
+    ringkasanDenda.jumlahBelumDibayar +
+    ringkasanDenda.jumlahPending +
+    ringkasanDenda.jumlahGagal;
 
   const sesiAktifList = sesi.filter(
     (item) => !item.diarsipkan && item.statusSesi === 'DIBUKA',
@@ -295,6 +314,52 @@ export default function BerandaPraktikanScreen() {
         <BerandaMenuGrid items={menuItems} columns={4} />
       </EnterView>
 
+      {/* 2b. Ringkasan Tagihan & Denda */}
+      <EnterView delay={170}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Buka halaman Tagihan dan Denda"
+          onPress={() => router.push('/(praktikan)/denda')}
+          style={({ pressed }) => [
+            styles.dendaBanner,
+            jumlahDendaBelumLunas > 0 && styles.dendaBannerWarning,
+            pressed && styles.dendaBannerPressed,
+          ]}
+        >
+          <View
+            style={[
+              styles.dendaIconWrap,
+              jumlahDendaBelumLunas > 0 && styles.dendaIconWrapWarning,
+            ]}
+          >
+            <IconWallet
+              size={20}
+              color={
+                jumlahDendaBelumLunas > 0
+                  ? Colors.light.warning
+                  : Colors.light.primary
+              }
+              strokeWidth={2}
+            />
+          </View>
+          <View style={styles.dendaCopy}>
+            <Text style={styles.dendaTitle}>Tagihan & Denda</Text>
+            <Text style={styles.dendaSubtitle} numberOfLines={1}>
+              {jumlahDendaBelumLunas > 0
+                ? `${jumlahDendaBelumLunas} tagihan belum lunas · ${formatRupiah(totalDendaBelumLunas)}`
+                : tagihanList.length > 0
+                  ? 'Semua tagihan denda sudah lunas'
+                  : 'Tidak ada tagihan denda aktif'}
+            </Text>
+          </View>
+          <IconChevronRight
+            size={18}
+            color={Colors.light.textSecondary}
+            strokeWidth={2}
+          />
+        </Pressable>
+      </EnterView>
+
       {/* 3. Section Praktikum Mendatang */}
       <EnterView delay={200}>
         <PraktikumMendatangCard
@@ -326,5 +391,49 @@ const styles = StyleSheet.create({
   },
   activeSessionList: {
     gap: Spacing.three,
+  },
+  dendaBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: Radii.xl,
+    backgroundColor: Colors.light.card,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    ...Shadows.card,
+  },
+  dendaBannerWarning: {
+    borderColor: Colors.light.warning,
+    backgroundColor: Colors.light.warningSoft,
+  },
+  dendaBannerPressed: {
+    opacity: 0.85,
+  },
+  dendaIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.light.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dendaIconWrapWarning: {
+    backgroundColor: Colors.light.card,
+  },
+  dendaCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  dendaTitle: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 14.5,
+    color: Colors.light.text,
+  },
+  dendaSubtitle: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12.5,
+    color: Colors.light.textSecondary,
   },
 });

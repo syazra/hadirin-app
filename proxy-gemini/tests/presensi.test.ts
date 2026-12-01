@@ -409,3 +409,78 @@ test('mendukung fallback pencarian laboratorium berdasarkan field nama saat labI
   assert.equal(res.status, 200);
   assert.equal((await json(res)).ok, true);
 });
+
+
+test('menerbitkan tagihanDenda dan notifikasi saat presensi melewati batas grace period, dan nol jika tepat waktu', async () => {
+  const mulaiMs = WAKTU_SERVER - 20 * 60_000;
+  const tepatWaktuEntries: StoreEntry[] = [
+    ...ubahEntri(`kelas/${KELAS_ID}`, (v) => ({
+      ...v,
+      gracePeriodMenit: 20,
+      nominalDenda: 15_000,
+    })).filter(([k]) => k !== `sesi/${SESI_ID}`),
+    [
+      `sesi/${SESI_ID}`,
+      {
+        kelasId: KELAS_ID,
+        judul: 'Pertemuan 2',
+        labId: LAB_ID,
+        lokasi: 'Lab B',
+        statusSesi: 'DIBUKA',
+        diarsipkan: false,
+        waktuMulai: new Date(mulaiMs),
+      },
+    ],
+  ];
+
+  const { handler: tepatHandler, store: tepatStore } = siapkanHandler(tepatWaktuEntries);
+  const resTepat = await tepatHandler(buatRequest());
+  assert.equal(resTepat.status, 200);
+  const tepatBody = await json(resTepat);
+  const tepatData = tepatBody.data as Record<string, unknown>;
+  assert.equal(tepatData.denda, null);
+  assert.equal(tepatStore.get(`tagihanDenda/${SESI_ID}_${PRAKTIKAN_UID}`), undefined);
+
+  const terlambatEntries: StoreEntry[] = [
+    ...ubahEntri(`kelas/${KELAS_ID}`, (v) => ({
+      ...v,
+      gracePeriodMenit: 15,
+      nominalDenda: 15_000,
+    })).filter(([k]) => k !== `sesi/${SESI_ID}`),
+    [
+      `sesi/${SESI_ID}`,
+      {
+        kelasId: KELAS_ID,
+        judul: 'Pertemuan 2',
+        labId: LAB_ID,
+        lokasi: 'Lab B',
+        statusSesi: 'DIBUKA',
+        diarsipkan: false,
+        waktuMulai: new Date(mulaiMs),
+      },
+    ],
+  ];
+
+  const { handler: telatHandler, store: telatStore } = siapkanHandler(terlambatEntries);
+  const resTelat = await telatHandler(buatRequest());
+  assert.equal(resTelat.status, 200);
+  const telatBody = await json(resTelat);
+  const telatData = telatBody.data as Record<string, unknown>;
+  assert.deepEqual(telatData.denda, {
+    idTagihan: `${SESI_ID}_${PRAKTIKAN_UID}`,
+    nominal: 15_000,
+    keterlambatanMenit: 5,
+  });
+
+  const savedTagihan = telatStore.get(`tagihanDenda/${SESI_ID}_${PRAKTIKAN_UID}`);
+  assert.ok(savedTagihan);
+  assert.equal(savedTagihan.nominal, 15_000);
+  assert.equal(savedTagihan.statusPembayaran, 'UNPAID');
+
+  const notifKeys = [...telatStore.keys()].filter((k) =>
+    k.startsWith('notificationEvents/'),
+  );
+  assert.equal(notifKeys.length, 1);
+  const notifDoc = telatStore.get(notifKeys[0]) as { input?: { type?: string } } | undefined;
+  assert.equal(notifDoc?.input?.type, 'DENDA_TERBIT');
+});

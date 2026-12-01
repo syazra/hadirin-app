@@ -11,6 +11,9 @@ export type HasilCekKesiapanLokasi =
       pesan: string;
     };
 
+let activeSubscription: Location.LocationSubscription | null = null;
+let lokasiWatcherGeneration = 0;
+
 export function petakanLokasiKeKoordinat(
   lokasi: Location.LocationObject,
 ): KoordinatPengguna {
@@ -83,11 +86,30 @@ export async function ambilPosisiSekarang(): Promise<KoordinatPengguna> {
 }
 
 /**
+ * Menghentikan pemantauan lokasi yang sedang aktif (jika ada).
+ */
+export function hentikanSemuaPantauanLokasi(): void {
+  lokasiWatcherGeneration += 1;
+  if (activeSubscription) {
+    try {
+      activeSubscription.remove();
+    } catch {
+      // Abaikan error jika subscription sudah dibersihkan oleh native layer
+    } finally {
+      activeSubscription = null;
+    }
+  }
+}
+
+/**
  * Memulai pemantauan lokasi secara realtime dan mengembalikan fungsi pembersih (unsubscribe).
  */
 export async function mulaiPantauLokasi(
   onUpdate: (posisi: KoordinatPengguna) => void,
 ): Promise<() => void> {
+  hentikanSemuaPantauanLokasi();
+  const generation = lokasiWatcherGeneration;
+
   const subscription = await Location.watchPositionAsync(
     {
       accuracy: Location.Accuracy.High,
@@ -99,7 +121,30 @@ export async function mulaiPantauLokasi(
     },
   );
 
+  if (generation !== lokasiWatcherGeneration) {
+    try {
+      subscription.remove();
+    } catch {
+      // Abaikan error teardown subscription yang sudah tidak aktif.
+    }
+    return () => {};
+  }
+
+  activeSubscription = subscription;
+  let sudahDibersihkan = false;
+
   return () => {
-    subscription.remove();
+    if (sudahDibersihkan) return;
+    sudahDibersihkan = true;
+
+    try {
+      subscription.remove();
+    } catch {
+      // Abaikan error saat teardown
+    }
+
+    if (activeSubscription === subscription) {
+      activeSubscription = null;
+    }
   };
 }

@@ -1,5 +1,5 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -30,6 +30,14 @@ import { listenPresensiPengguna } from '@/services/presensi-service';
 import type { Presensi } from '@/types';
 import { formatWaktu } from '@/utils/format-waktu';
 
+type StatusListenerPresensi = 'loading' | 'ready' | 'error';
+
+type StateListenerPresensi = {
+  identitas: symbol | null;
+  status: StatusListenerPresensi;
+  data: Presensi[];
+};
+
 export default function DetailSesiScreen() {
   const { id } = useLocalSearchParams<{
     id?: string | string[];
@@ -38,10 +46,23 @@ export default function DetailSesiScreen() {
   const router = useRouter();
   const { pengguna, peran, loading: authLoading } = useAuth();
   const { izin, loading: izinLoading } = useIzinPengguna(pengguna?.uid ?? null);
-  const [daftarPresensi, setDaftarPresensi] = useState<Presensi[]>([]);
+  const [stateListenerPresensi, setStateListenerPresensi] =
+    useState<StateListenerPresensi>({
+      identitas: null,
+      status: 'loading',
+      data: [],
+    });
+  const [retryListenerPresensi, setRetryListenerPresensi] = useState(0);
   const [caraMemindaiTerbuka, setCaraMemindaiTerbuka] = useState(false);
 
   const idSesi = Array.isArray(id) ? id[0] : id;
+  const identitasListenerPresensi = useMemo(
+    () =>
+      Symbol(
+        `listener-presensi:${peran ?? ''}:${pengguna?.uid ?? ''}:${idSesi ?? ''}:${retryListenerPresensi}`,
+      ),
+    [peran, pengguna?.uid, idSesi, retryListenerPresensi],
+  );
   const {
     sesi,
     kelas,
@@ -51,16 +72,48 @@ export default function DetailSesiScreen() {
   } = useSesiDetail(idSesi ?? null);
 
   useEffect(() => {
-    if (peran !== 'PRAKTIKAN' || !pengguna?.uid) {
+    const uid = pengguna?.uid ?? null;
+    const sesiId = idSesi ?? null;
+
+    if (peran !== 'PRAKTIKAN' || !uid || !sesiId) {
       return;
     }
 
-    return listenPresensiPengguna(
-      pengguna.uid,
-      (data) => setDaftarPresensi(data),
-      () => {},
+    let aktif = true;
+
+    const unsubscribe = listenPresensiPengguna(
+      uid,
+      (data) => {
+        if (!aktif) return;
+        setStateListenerPresensi({
+          identitas: identitasListenerPresensi,
+          status: 'ready',
+          data,
+        });
+      },
+      (errorListener) => {
+        if (!aktif) return;
+        console.error('[DetailSesi] Listener presensi Praktikan gagal.', errorListener);
+        setStateListenerPresensi({
+          identitas: identitasListenerPresensi,
+          status: 'error',
+          data: [],
+        });
+      },
     );
-  }, [peran, pengguna?.uid]);
+
+    return () => {
+      aktif = false;
+      unsubscribe();
+    };
+  }, [peran, pengguna?.uid, idSesi, identitasListenerPresensi]);
+
+  const stateListenerSesuai =
+    stateListenerPresensi.identitas === identitasListenerPresensi;
+  const statusListenerPresensi = stateListenerSesuai
+    ? stateListenerPresensi.status
+    : 'loading';
+  const daftarPresensi = stateListenerSesuai ? stateListenerPresensi.data : [];
 
   const rekap = useRekapSesi(
     peran === 'ASISTEN' ? (sesi?.idSesi ?? null) : null,
@@ -132,7 +185,12 @@ export default function DetailSesiScreen() {
       ) : null}
 
       <EnterView delay={0}>
-        <DetailSesi sesi={sesi} namaPraktikum={kelas?.namaPraktikum} />
+        <DetailSesi
+          sesi={sesi}
+          namaPraktikum={kelas?.namaPraktikum}
+          gracePeriodMenit={kelas?.gracePeriodMenit}
+          nominalDenda={kelas?.nominalDenda}
+        />
       </EnterView>
 
       {peran === 'ASISTEN' && (
@@ -148,10 +206,10 @@ export default function DetailSesiScreen() {
             <View style={styles.rekapSection}>
               <Text style={styles.sectionTitle}>Rekap Kehadiran</Text>
 
-              {rekap.loading ? (
-                <LoadingState pesan="Memuat rekap kehadiran..." layarPenuh={false} />
-              ) : rekap.error ? (
+              {rekap.error ? (
                 <ErrorState pesan={rekap.error} layarPenuh={false} />
+              ) : rekap.loading ? (
+                <LoadingState pesan="Memuat rekap kehadiran..." layarPenuh={false} />
               ) : (
                 <>
                   <RingkasanHadir
@@ -185,32 +243,43 @@ export default function DetailSesiScreen() {
       {peran === 'PRAKTIKAN' && !dataDiarsipkan && (
         <>
           <EnterView delay={70}>
-            <PanelAksiPraktikan
-              statusSesi={sesi.statusSesi}
-              statusIzin={
-                izin.find((item) => item.sesiId === sesi.idSesi)?.statusIzin ??
-                null
-              }
-              izinLoading={izinLoading}
-              sudahPresensi={Boolean(presensiSesiIni)}
-              waktuPresensi={
-                presensiSesiIni?.waktuHadir
-                  ? formatWaktu(presensiSesiIni.waktuHadir)
-                  : undefined
-              }
-              onPressPresensi={() =>
-                router.push({
-                  pathname: '/scan-qr',
-                  params: { idSesi: sesi.idSesi },
-                })
-              }
-              onPressAjukanIzin={() =>
-                router.push({
-                  pathname: '/izin/ajukan',
-                  params: { sesiId: sesi.idSesi },
-                })
-              }
-            />
+            {statusListenerPresensi === 'loading' ? (
+              <LoadingState pesan="Memuat status presensi..." layarPenuh={false} />
+            ) : statusListenerPresensi === 'error' ? (
+              <ErrorState
+                judul="Status presensi tidak dapat dimuat"
+                pesan="Kami belum dapat memantau status presensimu. Periksa koneksi internet lalu coba lagi."
+                layarPenuh={false}
+                onCobaLagi={() => setRetryListenerPresensi((nilai) => nilai + 1)}
+              />
+            ) : (
+              <PanelAksiPraktikan
+                statusSesi={sesi.statusSesi}
+                statusIzin={
+                  izin.find((item) => item.sesiId === sesi.idSesi)?.statusIzin ??
+                  null
+                }
+                izinLoading={izinLoading}
+                sudahPresensi={Boolean(presensiSesiIni)}
+                waktuPresensi={
+                  presensiSesiIni?.waktuHadir
+                    ? formatWaktu(presensiSesiIni.waktuHadir)
+                    : undefined
+                }
+                onPressPresensi={() =>
+                  router.push({
+                    pathname: '/scan-qr',
+                    params: { idSesi: sesi.idSesi },
+                  })
+                }
+                onPressAjukanIzin={() =>
+                  router.push({
+                    pathname: '/izin/ajukan',
+                    params: { sesiId: sesi.idSesi },
+                  })
+                }
+              />
+            )}
           </EnterView>
 
           <EnterView delay={130}>

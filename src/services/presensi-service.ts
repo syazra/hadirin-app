@@ -293,6 +293,19 @@ export async function catatPresensiDariQr(
           ? waktuParsed
           : new Date();
 
+      const dendaRaw = adalahObjek(data.denda) ? data.denda : null;
+      const denda =
+        dendaRaw &&
+        typeof dendaRaw.idTagihan === 'string' &&
+        typeof dendaRaw.nominal === 'number' &&
+        typeof dendaRaw.keterlambatanMenit === 'number'
+          ? {
+              idTagihan: dendaRaw.idTagihan,
+              nominal: dendaRaw.nominal,
+              keterlambatanMenit: dendaRaw.keterlambatanMenit,
+            }
+          : null;
+
       return {
         ok: true,
         data: {
@@ -310,6 +323,7 @@ export async function catatPresensiDariQr(
               ? data.uid
               : user.uid,
           waktuHadir,
+          denda,
         },
       };
     }

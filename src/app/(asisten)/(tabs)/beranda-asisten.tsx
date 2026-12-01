@@ -79,7 +79,7 @@ function KartuSesiAktifAsisten({
   namaPraktikum: string;
   onPressKelola: () => void;
 }) {
-  const { jumlahHadir, totalPeserta } = useRekapSesi(
+  const { jumlahHadir, totalPeserta, loading, error } = useRekapSesi(
     sesi.idSesi,
     sesi.kelasId,
     sesi.statusSesi,
@@ -96,7 +96,13 @@ function KartuSesiAktifAsisten({
         new Date(sesi.waktuMulai),
         sesiData.waktuSelesai,
       )}
-      infoKananAtas={`${jumlahHadir}/${totalPeserta} hadir`}
+      infoKananAtas={
+        error
+          ? 'Rekap gagal dimuat'
+          : loading
+            ? 'Memuat rekap…'
+            : `${jumlahHadir}/${totalPeserta} hadir`
+      }
       labelTombol="Kelola sesi"
       onPressTombol={onPressKelola}
     />
@@ -111,10 +117,13 @@ export default function BerandaAsistenScreen() {
     loading: jadwalLoading,
     muatUlang,
   } = useJadwalAsisten(pengguna?.uid ?? null);
-  const { kelas } = useKelasAsisten(pengguna?.uid ?? null, { sertakanArsip: true });
+  const {
+    kelas,
+    loading: kelasLoading,
+  } = useKelasAsisten(pengguna?.uid ?? null, { sertakanArsip: true });
   const { izin } = useIzinAsisten(pengguna?.uid ?? null);
 
-  const sedangMemuat = authLoading || jadwalLoading;
+  const sedangMemuat = authLoading || jadwalLoading || kelasLoading;
 
   const kelasById = Object.fromEntries(
     kelas.map((item) => [item.idKelas, item]),
@@ -147,7 +156,8 @@ export default function BerandaAsistenScreen() {
         hariSingkat: getHariSingkat(tanggalMulai),
         angkaTanggal: tanggalMulai.getDate(),
         judul: item.judul,
-        namaPraktikum: kelasById[item.kelasId]?.namaPraktikum,
+        namaPraktikum:
+          kelasById[item.kelasId]?.namaPraktikum ?? item.namaPraktikum,
         rentangWaktu: formatRentangWaktuSesi(tanggalMulai, sesiData.waktuSelesai),
         lokasi: item.lokasi,
       };
@@ -228,7 +238,11 @@ export default function BerandaAsistenScreen() {
               <KartuSesiAktifAsisten
                 key={item.idSesi}
                 sesi={item}
-                namaPraktikum={kelasById[item.kelasId]?.namaPraktikum ?? 'Praktikum'}
+                namaPraktikum={
+                  kelasById[item.kelasId]?.namaPraktikum ??
+                  item.namaPraktikum ??
+                  'Praktikum'
+                }
                 onPressKelola={() =>
                   router.push({
                     pathname: '/sesi/[id]',

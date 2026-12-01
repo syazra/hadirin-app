@@ -1,10 +1,12 @@
 import {
     collection,
+    type DocumentData,
     doc,
     getDoc,
     onSnapshot,
     orderBy,
     query,
+    type QueryDocumentSnapshot,
     Timestamp,
     where,
 } from '@react-native-firebase/firestore';
@@ -164,6 +166,7 @@ export function listenAktivitasLaboratorium(
   labId: string,
   onData: (ringkasan: RingkasanAktivitasLaboratorium) => void,
   onError: (error: Error) => void,
+  kelasIds?: readonly string[],
 ): () => void {
   const labIdBersih = typeof labId === 'string' ? labId.trim() : '';
   if (!labIdBersih) {
@@ -179,6 +182,10 @@ export function listenAktivitasLaboratorium(
   }
 
   const { db } = getFirebaseServices();
+  if (kelasIds && kelasIds.length === 0) {
+    onData({ currentActivities: [], nextActivities: [] });
+    return () => {};
+  }
   const cacheKelas = new Map<
     string,
     { namaPraktikum: string; diarsipkan: boolean }
@@ -186,17 +193,8 @@ export function listenAktivitasLaboratorium(
   let aktif = true;
   let versiSnapshot = 0;
 
-  // Query composite: labId == labIdBersih, diarsipkan == false, orderBy waktuMulai asc
-  const q = query(
-    collection(db, 'sesi'),
-    where('labId', '==', labIdBersih),
-    where('diarsipkan', '==', false),
-    orderBy('waktuMulai', 'asc'),
-  );
-
-  const unsubscribe = onSnapshot(
-    q,
-    (snapshot) => {
+  const snapshots = new Map<string, QueryDocumentSnapshot<DocumentData>[]>();
+  const handleDocs = (docs: QueryDocumentSnapshot<DocumentData>[]) => {
       versiSnapshot += 1;
       const versiSaatIni = versiSnapshot;
 
@@ -216,8 +214,9 @@ export function listenAktivitasLaboratorium(
 
           const kelasIdsBelumAda = new Set<string>();
 
-          for (const docSnap of snapshot.docs) {
+          for (const docSnap of docs) {
             const data = docSnap.data();
+            if (data.labId !== labIdBersih) continue;
             const waktuMulai = konversiKeDate(data.waktuMulai);
             if (!waktuMulai) {
               continue;
@@ -236,7 +235,7 @@ export function listenAktivitasLaboratorium(
                 typeof data.judul === 'string' && data.judul.trim().length > 0
                   ? data.judul.trim()
                   : 'Sesi Praktikum',
-              labId: labIdBersih,
+              labId: typeof data.labId === 'string' ? data.labId : labIdBersih,
               lokasi: typeof data.lokasi === 'string' ? data.lokasi.trim() : '',
               waktuMulai,
               waktuSelesai: konversiKeDate(data.waktuSelesai),
@@ -300,17 +299,36 @@ export function listenAktivitasLaboratorium(
           );
         }
       })();
+  };
+
+  const daftarKelas = kelasIds?.map((id) => id.trim()).filter(Boolean);
+  const queries = daftarKelas
+    ? daftarKelas.map((kelasId) => [kelasId, query(
+        collection(db, 'sesi'),
+        where('kelasId', '==', kelasId),
+        where('diarsipkan', '==', false),
+        orderBy('waktuMulai', 'asc'),
+      )] as const)
+    : [['semua', query(
+        collection(db, 'sesi'),
+        where('labId', '==', labIdBersih),
+        where('diarsipkan', '==', false),
+        orderBy('waktuMulai', 'asc'),
+      )] as const];
+
+  const unsubscribers = queries.map(([key, q]) => onSnapshot(
+    q,
+    (snapshot) => {
+      snapshots.set(key, snapshot.docs);
+      handleDocs(Array.from(snapshots.values()).flat());
     },
     (error) => {
-      if (!aktif) {
-        return;
-      }
-      onError(error);
+      if (aktif) onError(error);
     },
-  );
+  ));
 
   return () => {
     aktif = false;
-    unsubscribe();
+    unsubscribers.forEach((unsubscribe) => unsubscribe());
   };
 }

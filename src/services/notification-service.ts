@@ -109,7 +109,7 @@ export function claimNotification(payload: PushPayload, phase: 'shown' | 'opened
 }
 
 export const notificationAccess = {
-    async read(collection: 'sesi' | 'izin' | 'kelas' | 'keanggotaan', id: string) {
+    async read(collection: 'sesi' | 'izin' | 'kelas' | 'keanggotaan' | 'tagihanDenda', id: string) {
         const snapshot = await withNotificationTimeout(getDocFromServer(doc(getFirebaseServices().db, collection, id)));
         return snapshot.exists() ? snapshot.data() ?? null : null;
     },
