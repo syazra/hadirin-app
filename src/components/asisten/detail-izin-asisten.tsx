@@ -131,6 +131,38 @@ export function DetailIzinAsisten({ izin }: Props) {
         )}
       </View>
 
+      <View style={styles.card}>
+        <View style={styles.aiTitleRow}>
+          <IconSparkles size={16} color={Colors.light.brandMid} />
+          <Text style={styles.title}>Analisis Sentimen Lokal</Text>
+        </View>
+
+        <View style={styles.sentimentResult}>
+          <Text style={styles.sentimentLabel}>
+            {izin.statusSentimenLokal === 'SUKSES' && izin.sentimenLokal
+              ? izin.sentimenLokal
+              : izin.statusSentimenLokal === 'GAGAL'
+                ? 'Analisis model gagal'
+                : izin.statusSentimenLokal === 'TIDAK_DIKENAL'
+                  ? 'Alasan tidak dapat diklasifikasikan'
+                  : 'Hasil belum tersedia'}
+          </Text>
+          {izin.modelSentimenLokal && (
+            <Text style={styles.modelMeta}>
+              {izin.modelSentimenLokal}
+              {izin.versiSentimenLokal
+                ? ` · ${izin.versiSentimenLokal}`
+                : ''}
+            </Text>
+          )}
+        </View>
+
+        <Text style={styles.note}>
+          Hasil model lokal bersifat eksperimental dan hanya sebagai informasi
+          pendukung. Keputusan tetap dilakukan oleh Asisten.
+        </Text>
+      </View>
+
       {/* Decision Action Buttons */}
       {izin.statusIzin === 'MENUNGGU' ? (
         <View style={styles.actions}>
@@ -213,6 +245,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.light.textSecondary,
     lineHeight: 17,
+  },
+  sentimentResult: {
+    borderRadius: Radii.md,
+    backgroundColor: Colors.light.backgroundElement,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 4,
+  },
+  sentimentLabel: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 15,
+    color: Colors.light.text,
+  },
+  modelMeta: {
+    fontFamily: Fonts.sans,
+    fontSize: 11,
+    color: Colors.light.textSecondary,
   },
   aiButton: {
     flexDirection: 'row',

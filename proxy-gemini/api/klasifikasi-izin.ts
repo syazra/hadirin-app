@@ -54,7 +54,10 @@ export interface DependensiKlasifikasiIzin {
     ambilPeran: (uid: string) => Promise<string | null>;
     ambilIzin: (idIzin: string) => Promise<IzinTersimpan | null>;
     ambilKelasIdSesi: (sesiId: string) => Promise<string | null>;
-    ambilPemilikKelas: (kelasId: string) => Promise<string | null>;
+    ambilPenugasanKelas: (kelasId: string) => Promise<{
+        asistenUid: string | null;
+        asistenUids: string[];
+    } | null>;
     klasifikasikan: (alasan: string) => Promise<{ teks: string; model: string }>;
     simpanFieldAi: (idIzin: string, fields: FieldAiTersimpan) => Promise<void>;
     model: string;
@@ -151,13 +154,16 @@ export function buatHandlerKlasifikasiIzin(
             return respons(403, { ok: false, alasan: 'TIDAK_BERWENANG', pesan: 'Kelas pengajuan tidak cocok dengan kelas sesi asal.' });
         }
 
-        let pemilikKelas: string | null;
+        let penugasanKelas: { asistenUid: string | null; asistenUids: string[] } | null;
         try {
-            pemilikKelas = await dependensi.ambilPemilikKelas(izin.kelasId);
+            penugasanKelas = await dependensi.ambilPenugasanKelas(izin.kelasId);
         } catch {
             return respons(503, { ok: false, alasan: 'JARINGAN', pesan: 'Kepemilikan kelas belum dapat diperiksa. Coba lagi.' });
         }
-        if (pemilikKelas !== uid) {
+        if (
+            !penugasanKelas ||
+            (penugasanKelas.asistenUid !== uid && !penugasanKelas.asistenUids.includes(uid))
+        ) {
             return respons(403, { ok: false, alasan: 'TIDAK_BERWENANG', pesan: 'Pengajuan ini bukan milik kelas yang dikelola akun asisten.' });
         }
 
@@ -350,11 +356,17 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
                 ? snapshot.get('kelasId') as string
                 : null;
         },
-        ambilPemilikKelas: async (kelasId) => {
+        ambilPenugasanKelas: async (kelasId) => {
             const snapshot = await db.collection('kelas').doc(kelasId).get();
-            return snapshot.exists && typeof snapshot.get('asistenUid') === 'string'
-                ? snapshot.get('asistenUid') as string
-                : null;
+            if (!snapshot.exists) return null;
+            const data = snapshot.data();
+            if (!data) return null;
+            return {
+                asistenUid: typeof data.asistenUid === 'string' ? data.asistenUid : null,
+                asistenUids: Array.isArray(data.asistenUids)
+                    ? data.asistenUids.filter((item): item is string => typeof item === 'string')
+                    : [],
+            };
         },
         klasifikasikan: async (alasan) => {
             try {
