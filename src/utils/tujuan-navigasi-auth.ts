@@ -2,7 +2,7 @@ import type { Pengguna } from '@/types';
 
 export type TujuanNavigasiAuth =
   | '/(auth)/login'
-  | '/(aslab)/kelas'
+  | '/(aslab)/dashboard'
   | '/(asisten)/(tabs)/beranda-asisten'
   | '/(praktikan)/(tabs)/beranda-praktikan';
 
@@ -15,7 +15,7 @@ export function tentukanTujuanNavigasiAuth(state: {
   if (!state.pengguna || state.profilBelumLengkap) return '/(auth)/login';
 
   if (state.pengguna.peran === 'ASLAB') {
-    return '/(aslab)/kelas';
+    return '/(aslab)/dashboard';
   }
 
   return state.pengguna.peran === 'ASISTEN'

@@ -361,6 +361,12 @@ export function listenPesertaKelas(
                     uid: String(d.uid ?? ''),
                     nama: String(d.nama ?? ''),
                     nim: String(d.nim ?? ''),
+                    peran:
+                        d.peran === 'ASISTEN' || d.peran === 'PRAKTIKAN'
+                            ? d.peran
+                            : d.peran === undefined
+                                ? 'PRAKTIKAN'
+                                : undefined,
                     status: d.status === 'AKTIF' ? 'AKTIF' : 'NONAKTIF',
                 };
             });

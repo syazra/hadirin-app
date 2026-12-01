@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { AuthSessionController } from '../../src/context/auth-session-controller.ts';
 import { tentukanTujuanNavigasiAuth } from '../../src/utils/tujuan-navigasi-auth.ts';
 
-test('Auth event before profile save recovers practitioner session and routes to schedule', async (t) => {
+test('Auth event before profile save recovers practitioner session and routes to home', async (t) => {
     let kirimEventAuth;
     let uidAktif = null;
     let profilTersimpan = null;
@@ -75,6 +75,64 @@ test('Auth event before profile save recovers practitioner session and routes to
     assert.equal(stateAkhir.loading, false);
     assert.equal(
         tentukanTujuanNavigasiAuth(stateAkhir),
-        '/(praktikan)/jadwal-praktikan',
+        '/(praktikan)/(tabs)/beranda-praktikan',
+    );
+});
+
+function stateAuth(peran, overrides = {}) {
+    return {
+        pengguna: peran
+            ? {
+                  uid: 'uid-test',
+                  nama: 'Pengguna Test',
+                  nim: '1234567890',
+                  email: 'pengguna@example.com',
+                  peran,
+                  kodePeserta: 'TEST123',
+                  dibuatPada: null,
+              }
+            : null,
+        loading: false,
+        profilBelumLengkap: false,
+        ...overrides,
+    };
+}
+
+test('auth navigation routes each valid role to its existing landing page', () => {
+    assert.equal(
+        tentukanTujuanNavigasiAuth(stateAuth('ASLAB')),
+        '/(aslab)/dashboard',
+    );
+    assert.equal(
+        tentukanTujuanNavigasiAuth(stateAuth('PRAKTIKAN')),
+        '/(praktikan)/(tabs)/beranda-praktikan',
+    );
+    assert.equal(
+        tentukanTujuanNavigasiAuth(stateAuth('ASISTEN')),
+        '/(asisten)/(tabs)/beranda-asisten',
+    );
+});
+
+test('auth navigation preserves loading and incomplete-profile destinations', () => {
+    assert.equal(
+        tentukanTujuanNavigasiAuth(stateAuth(null, { loading: true })),
+        null,
+    );
+    assert.equal(
+        tentukanTujuanNavigasiAuth(stateAuth(null)),
+        '/(auth)/login',
+    );
+    assert.equal(
+        tentukanTujuanNavigasiAuth(
+            stateAuth('ASLAB', { profilBelumLengkap: true }),
+        ),
+        '/(auth)/login',
+    );
+});
+
+test('auth navigation keeps the previous fallback for an unknown runtime role', () => {
+    assert.equal(
+        tentukanTujuanNavigasiAuth(stateAuth('ROLE_TIDAK_VALID')),
+        '/(praktikan)/(tabs)/beranda-praktikan',
     );
 });

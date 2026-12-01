@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
-import { IconMapPin, IconPlus, IconUsers, IconWallet } from '@/components/ui/icons';
+import { IconHome, IconMapPin, IconPlus, IconUsers, IconWallet } from '@/components/ui/icons';
 import { Colors, Fonts } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { keluar } from '@/services/auth-service';
@@ -94,6 +94,15 @@ export default function AslabLayout() {
           },
         }}
       >
+        <Tabs.Screen
+          name="dashboard"
+          options={{
+            title: 'Dashboard',
+            tabBarIcon: ({ color, size }) => (
+              <IconHome size={size} color={color} />
+            ),
+          }}
+        />
         <Tabs.Screen
           name="kelas"
           options={{
