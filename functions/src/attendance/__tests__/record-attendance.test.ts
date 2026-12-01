@@ -7,6 +7,7 @@ import {
     evaluasiKelayakanPresensi,
     hitungJarakHaversineMeter,
     prosesRecordAttendance,
+    recordAttendance,
 } from '../record-attendance';
 
 const WAKTU_SERVER = 1_763_560_000_000;
@@ -41,6 +42,181 @@ function buatPayloadValid(override: Record<string, unknown> = {}) {
     ...override,
   };
 }
+
+function buatDbValidasiCallable(opsi: {
+  peran?: string;
+  kelasTersedia?: boolean;
+  kelasDiarsipkan?: boolean;
+  statusIzin?: string | null;
+} = {}) {
+  const uid = 'praktikan-callable';
+  const sesiId = 'sesi-callable';
+  const kelasId = 'kelas-callable';
+  const docs = new Map<string, Record<string, unknown>>([
+    [`sesi/${sesiId}`, {
+      kelasId,
+      labId: 'lab-callable',
+      statusSesi: 'DIBUKA',
+      tokenQrAktif: 'QR-CALLABLE-VALID',
+    }],
+    [`pengguna/${uid}`, { uid, peran: opsi.peran ?? 'PRAKTIKAN' }],
+    [`laboratorium/lab-callable`, {
+      latitude: LAB_RPL.latitude,
+      longitude: LAB_RPL.longitude,
+      radiusPresensi: LAB_RPL.radiusPresensi,
+      aktif: true,
+    }],
+    [`keanggotaan/${kelasId}_${uid}`, { status: 'AKTIF' }],
+  ]);
+  if (opsi.kelasTersedia !== false) {
+    docs.set(`kelas/${kelasId}`, {
+      diarsipkan: opsi.kelasDiarsipkan === true,
+    });
+  }
+
+  const buatRef = (path: string) => ({
+    path,
+    collection: (subCollection: string) => ({
+      doc: (id: string) => buatRef(`${path}/${subCollection}/${id}`),
+    }),
+  });
+  const buatQuery = (collectionPath: string, filters: Array<[string, unknown]> = []) => ({
+    __query: true,
+    collectionPath,
+    filters,
+    where: (field: string, _operator: string, value: unknown) =>
+      buatQuery(collectionPath, [...filters, [field, value]]),
+    limit: () => buatQuery(collectionPath, filters),
+  });
+  const db = {
+    collection: (name: string) => ({
+      doc: (id: string) => buatRef(`${name}/${id}`),
+      where: (field: string, _operator: string, value: unknown) =>
+        buatQuery(name, [[field, value]]),
+    }),
+    runTransaction: async <T>(callback: (tx: {
+      get: (target: {
+        path?: string;
+        __query?: boolean;
+        collectionPath?: string;
+      }) => Promise<any>;
+      set: (ref: { path: string }, data: Record<string, unknown>) => void;
+    }) => Promise<T>) => {
+      const result = await callback({
+        get: async (target) => {
+          if (target?.__query) {
+            if (target.collectionPath === 'izin' && opsi.statusIzin) {
+              return {
+                empty: false,
+                docs: [{ data: () => ({ statusIzin: opsi.statusIzin }) }],
+              };
+            }
+            return { empty: true, docs: [] };
+          }
+          const data = target.path ? docs.get(target.path) : undefined;
+          return { exists: data !== undefined, data: () => data };
+        },
+        set: () => {},
+      });
+      return result;
+    },
+  } as unknown as admin.firestore.Firestore;
+
+  return { db, docs, uid, sesiId };
+}
+
+describe('callable recordAttendance authorization and class state', () => {
+  it('rejects a request without Firebase authentication', async () => {
+    await assert.rejects(
+      recordAttendance.run({ auth: null, data: {} } as unknown as Parameters<typeof recordAttendance.run>[0]),
+      (error: unknown) => error instanceof HttpsError && error.code === 'unauthenticated',
+    );
+  });
+
+  it('accepts a Praktikan attendance request with a valid QR token', async () => {
+    const fixture = buatDbValidasiCallable();
+    const result = await prosesRecordAttendance(
+      fixture.db,
+      fixture.uid,
+      buatPayloadValid({
+        sesiId: fixture.sesiId,
+        buktiQr: 'QR-CALLABLE-VALID',
+      }),
+      WAKTU_SERVER,
+    );
+
+    assert.equal(result.ok, true);
+  });
+
+  for (const peran of ['ASLAB', 'ASISTEN']) {
+    it(`rejects ${peran} with an authenticated account and valid active membership`, async () => {
+      const fixture = buatDbValidasiCallable({ peran });
+      await assert.rejects(
+        prosesRecordAttendance(
+          fixture.db,
+          fixture.uid,
+          buatPayloadValid({
+            sesiId: fixture.sesiId,
+            buktiQr: 'QR-CALLABLE-VALID',
+          }),
+          WAKTU_SERVER,
+        ),
+        (error: unknown) => error instanceof HttpsError && error.code === 'permission-denied',
+      );
+    });
+  }
+
+  for (const statusIzin of ['MENUNGGU', 'DISETUJUI']) {
+    it(`rejects a Praktikan attendance request with an izin status ${statusIzin}`, async () => {
+      const fixture = buatDbValidasiCallable({ statusIzin });
+
+      await assert.rejects(
+        prosesRecordAttendance(
+          fixture.db,
+          fixture.uid,
+          buatPayloadValid({
+            sesiId: fixture.sesiId,
+            buktiQr: 'QR-CALLABLE-VALID',
+          }),
+          WAKTU_SERVER,
+        ),
+        (error: unknown) =>
+          error instanceof HttpsError &&
+          error.code === 'failed-precondition' &&
+          typeof error.details === 'object' &&
+          error.details !== null &&
+          'alasan' in error.details &&
+          error.details.alasan === 'ADA_IZIN',
+      );
+    });
+  }
+
+  it('rejects when the referenced class does not exist', async () => {
+    const fixture = buatDbValidasiCallable({ kelasTersedia: false });
+    await assert.rejects(
+      prosesRecordAttendance(
+        fixture.db,
+        fixture.uid,
+        buatPayloadValid({ sesiId: fixture.sesiId, buktiQr: 'QR-CALLABLE-VALID' }),
+        WAKTU_SERVER,
+      ),
+      (error: unknown) => error instanceof HttpsError && error.code === 'not-found',
+    );
+  });
+
+  it('rejects when the referenced class is archived', async () => {
+    const fixture = buatDbValidasiCallable({ kelasDiarsipkan: true });
+    await assert.rejects(
+      prosesRecordAttendance(
+        fixture.db,
+        fixture.uid,
+        buatPayloadValid({ sesiId: fixture.sesiId, buktiQr: 'QR-CALLABLE-VALID' }),
+        WAKTU_SERVER,
+      ),
+      (error: unknown) => error instanceof HttpsError && error.code === 'failed-precondition',
+    );
+  });
+});
 
 describe('hitungJarakHaversineMeter', () => {
   it('mengembalikan 0 meter untuk dua titik koordinat yang sama persis', () => {
@@ -289,6 +465,14 @@ describe('prosesRecordAttendance (transaction & concurrent duplicate)', () => {
         },
       ],
       [
+        'kelas/seed-kelas-ppb-a',
+        { diarsipkan: false, gracePeriodMenit: 15, nominalDenda: 0 },
+      ],
+      [
+        'pengguna/seed-praktikan-01',
+        { peran: 'PRAKTIKAN' },
+      ],
+      [
         'keanggotaan/seed-kelas-ppb-a_seed-praktikan-01',
         {
           status: 'AKTIF',
@@ -433,6 +617,14 @@ describe('prosesRecordAttendance (transaction & concurrent duplicate)', () => {
       [
         'keanggotaan/seed-kelas-ppb-a_seed-praktikan-01',
         { status: 'AKTIF' },
+      ],
+      [
+        'kelas/seed-kelas-ppb-a',
+        { diarsipkan: false, gracePeriodMenit: 15, nominalDenda: 0 },
+      ],
+      [
+        'pengguna/seed-praktikan-01',
+        { peran: 'PRAKTIKAN' },
       ],
     ]);
 

@@ -254,7 +254,7 @@ test('prosesRecordAttendance issues tagihanDenda synchronously when late and sta
       },
     ],
     ['keanggotaan/kelas-telat_mhs-2', { status: 'AKTIF' }],
-    ['pengguna/mhs-2', { nama: 'Siti Aminah', nim: '24060122140099' }],
+    ['pengguna/mhs-2', { peran: 'PRAKTIKAN', nama: 'Siti Aminah', nim: '24060122140099' }],
   ]);
 
   const result = await prosesRecordAttendance(
