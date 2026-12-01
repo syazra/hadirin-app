@@ -20,14 +20,16 @@ export default function JadwalPraktikanScreen() {
     muatUlang,
   } = useJadwalPraktikan(pengguna?.uid ?? null);
 
-  const sedangMemuat = authLoading || jadwalLoading;
-
-  if (sedangMemuat) {
+  if (authLoading) {
     return <LoadingState pesan="Memuat jadwal praktikum..." />;
   }
 
   if (error) {
     return <ErrorState judul="Gagal Memuat Jadwal" pesan={error} onCobaLagi={muatUlang} />;
+  }
+
+  if (jadwalLoading) {
+    return <LoadingState pesan="Memuat jadwal praktikum..." />;
   }
 
   return (

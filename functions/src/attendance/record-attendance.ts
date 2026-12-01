@@ -463,6 +463,33 @@ export async function prosesRecordAttendance(
       tx.get(notifRef),
     ]);
 
+    const penggunaData = penggunaSnap.exists ? penggunaSnap.data() ?? null : null;
+
+    if (penggunaData?.peran !== 'PRAKTIKAN') {
+      throw new HttpsError(
+        'permission-denied',
+        'Hanya praktikan yang dapat melakukan presensi.',
+        { alasan: 'TIDAK_BERWENANG' },
+      );
+    }
+
+    const kelasData = kelasSnap.exists ? kelasSnap.data() ?? null : null;
+    if (!kelasSnap.exists) {
+      throw new HttpsError(
+        'not-found',
+        'Kelas praktikum tidak ditemukan.',
+        { alasan: 'DATA_TIDAK_DITEMUKAN' },
+      );
+    }
+
+    if (kelasData?.diarsipkan === true) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Kelas praktikum ini sudah diarsipkan.',
+        { alasan: 'DATA_DIARSIPKAN' },
+      );
+    }
+
     const labDoc =
       'exists' in labResult
         ? labResult.exists
@@ -481,10 +508,7 @@ export async function prosesRecordAttendance(
     }
 
     const labData = labDoc.data()!;
-    const kelasData = kelasSnap.exists ? (kelasSnap.data() ?? null) : null;
-    const penggunaData = penggunaSnap.exists
-      ? (penggunaSnap.data() ?? null)
-      : null;
+
     const rahasiaData = rahasiaQrSnap.exists ? rahasiaQrSnap.data() : undefined;
     const tokenQrAktif =
       typeof rahasiaData?.kodeQr === 'string'
