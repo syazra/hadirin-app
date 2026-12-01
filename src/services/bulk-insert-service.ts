@@ -1,38 +1,46 @@
 import {
-    addDoc,
-    arrayUnion,
-    collection,
-    doc,
-    getDoc,
-    getDocs,
-    query,
-    serverTimestamp,
-    setDoc,
-    updateDoc,
-    where,
+  addDoc,
+  arrayUnion,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
 } from '@react-native-firebase/firestore';
 
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import type {
-    AlasanGagal,
-    BarisBulkAsisten,
-    BarisBulkKelasLab,
-    BarisBulkPraktikan,
-    Hasil,
-    HasilSimpanBulk,
-    InputBulkAsisten,
-    InputBulkKelasLab,
-    InputBulkPraktikan,
-    KodeLab,
+  AlasanGagal,
+  BarisBulkAsisten,
+  BarisBulkKelasLab,
+  BarisBulkPraktikan,
+  Hasil,
+  HasilSimpanBulk,
+  InputBulkAsisten,
+  InputBulkKelasLab,
+  InputBulkPraktikan,
+  KodeLab,
 } from '@/types';
 import {
-    formatNamaPraktikum,
-    isKodeLabValid,
-    validasiBarisAsisten,
-    validasiBarisKelasLab,
-    validasiBarisPraktikan,
+  formatNamaPraktikum,
+  isKodeLabValid,
+  validasiBarisAsisten,
+  validasiBarisKelasLab,
+  validasiBarisPraktikan,
 } from '@/utils/bulk-parser';
+
+function ambilBaseUrlApi(): string {
+  const raw =
+    process.env.EXPO_PUBLIC_API_BASE_URL ??
+    process.env.EXPO_PUBLIC_GEMINI_PROXY_URL ??
+    '';
+  return raw.trim().replace(/\/+$/, '').replace(/\/api\/.*$/, '');
+}
 
 function gagal(error: unknown): Hasil<never> {
   if (typeof error === 'object' && error !== null && 'code' in error) {
@@ -77,7 +85,6 @@ interface DokumenPengguna {
   nim: string;
   email: string;
   peran: string;
-  kodePeserta?: string;
 }
 
 async function pastikanPenggunaAslab(): Promise<Hasil<never> | null> {
@@ -106,11 +113,16 @@ async function pastikanPenggunaAslab(): Promise<Hasil<never> | null> {
 async function cariPenggunaByNimAtauEmail(
   nim: string,
   email: string,
+  peranTarget: 'PRAKTIKAN' | 'ASISTEN',
 ): Promise<DokumenPengguna | null> {
   const { db } = getFirebaseServices();
 
   const snapNim = await getDocs(
-    query(collection(db, 'pengguna'), where('nim', '==', nim)),
+    query(
+      collection(db, 'pengguna'),
+      where('peran', '==', peranTarget),
+      where('nim', '==', nim),
+    ),
   );
   if (!snapNim.empty) {
     const dok = snapNim.docs[0];
@@ -120,25 +132,29 @@ async function cariPenggunaByNimAtauEmail(
       nama: String(raw.nama ?? ''),
       nim: String(raw.nim ?? nim),
       email: String(raw.email ?? email),
-      peran: String(raw.peran ?? 'PRAKTIKAN'),
-      kodePeserta: raw.kodePeserta ? String(raw.kodePeserta) : undefined,
+      peran: String(raw.peran ?? peranTarget),
     };
   }
 
-  const snapEmail = await getDocs(
-    query(collection(db, 'pengguna'), where('email', '==', email.toLowerCase())),
-  );
-  if (!snapEmail.empty) {
-    const dok = snapEmail.docs[0];
-    const raw = dok.data();
-    return {
-      uid: dok.id,
-      nama: String(raw.nama ?? ''),
-      nim: String(raw.nim ?? nim),
-      email: String(raw.email ?? email),
-      peran: String(raw.peran ?? 'PRAKTIKAN'),
-      kodePeserta: raw.kodePeserta ? String(raw.kodePeserta) : undefined,
-    };
+  if (email) {
+    const snapEmail = await getDocs(
+      query(
+        collection(db, 'pengguna'),
+        where('peran', '==', peranTarget),
+        where('email', '==', email.toLowerCase()),
+      ),
+    );
+    if (!snapEmail.empty) {
+      const dok = snapEmail.docs[0];
+      const raw = dok.data();
+      return {
+        uid: dok.id,
+        nama: String(raw.nama ?? ''),
+        nim: String(raw.nim ?? nim),
+        email: String(raw.email ?? email),
+        peran: String(raw.peran ?? peranTarget),
+      };
+    }
   }
 
   return null;
@@ -305,7 +321,8 @@ export async function simpanSingleKelasLab(
 }
 
 /**
- * S4-03: Simpan bulk praktikan ke kelas praktikum tertentu tanpa mengubah jadwal/sesi.
+ * S4-03: Simpan bulk praktikan ke kelas praktikum tertentu melalui endpoint Admin SDK.
+ * Membuat akun Auth + profil /pengguna (jika belum ada) sekaligus mendaftarkan keanggotaan.
  */
 export async function simpanBulkPraktikan(
   kelasId: string,
@@ -327,109 +344,102 @@ export async function simpanBulkPraktikan(
     };
   }
 
+  const baseUrl = ambilBaseUrlApi();
+  if (!baseUrl) {
+    return {
+      ok: false,
+      alasan: 'TIDAK_DIKENAL',
+      pesan: 'URL server API belum dikonfigurasi pada environment aplikasi.',
+    };
+  }
+
   try {
     const akses = await pastikanPenggunaAslab();
     if (akses) return akses;
-    const { db } = getFirebaseServices();
-    const snapKelas = await getDoc(doc(db, 'kelas', kelasId));
-    if (!snapKelas.exists()) {
+
+    const { auth } = getFirebaseServices();
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
       return {
         ok: false,
-        alasan: 'DATA_TIDAK_DITEMUKAN',
-        pesan: 'Kelas praktikum tujuan tidak ditemukan.',
-      };
-    }
-    if (snapKelas.data()?.diarsipkan === true) {
-      return {
-        ok: false,
-        alasan: 'DATA_DIARSIPKAN',
-        pesan: 'Kelas sudah diarsipkan dan tidak menerima praktikan baru.',
+        alasan: 'AUTENTIKASI_GAGAL',
+        pesan: 'Sesi login Anda telah berakhir. Silakan masuk kembali.',
       };
     }
 
-    let berhasil = 0;
-    const detailGagal: HasilSimpanBulk['detailGagal'] = [];
+    const detailGagalAwal: HasilSimpanBulk['detailGagal'] = [];
+    const payloadPraktikan: {
+      nomorBaris: number;
+      nim: string;
+      nama: string;
+      email: string;
+    }[] = [];
 
     for (const baris of barisDiterima) {
       const { pesanError } = validasiBarisPraktikan(baris.data);
       if (pesanError.length > 0) {
-        detailGagal.push({ nomorBaris: baris.nomorBaris, pesan: pesanError.join(' ') });
+        detailGagalAwal.push({
+          nomorBaris: baris.nomorBaris,
+          pesan: pesanError.join(' '),
+        });
         continue;
       }
 
-      const nim = String(baris.data.nim).trim();
-      const nama = String(baris.data.nama).trim();
-      const email = String(baris.data.email).trim().toLowerCase();
+      payloadPraktikan.push({
+        nomorBaris: baris.nomorBaris,
+        nim: String(baris.data.nim).trim(),
+        nama: String(baris.data.nama).trim(),
+        email: String(baris.data.email).trim().toLowerCase(),
+      });
+    }
 
-      try {
-        const pengguna = await cariPenggunaByNimAtauEmail(nim, email);
-        if (!pengguna) {
-          detailGagal.push({
-            nomorBaris: baris.nomorBaris,
-            pesan: `Akun pengguna dengan NIM ${nim} / email ${email} belum terdaftar.`,
-          });
-          continue;
-        }
+    if (payloadPraktikan.length === 0) {
+      return {
+        ok: true,
+        data: {
+          totalDiproses: barisDiterima.length,
+          berhasil: 0,
+          gagal: detailGagalAwal.length,
+          detailGagal: detailGagalAwal,
+        },
+      };
+    }
 
-        if (pengguna.peran !== 'PRAKTIKAN') {
-          detailGagal.push({
-            nomorBaris: baris.nomorBaris,
-            pesan: `Pengguna ${pengguna.nama} memiliki peran ${pengguna.peran}, bukan PRAKTIKAN.`,
-          });
-          continue;
-        }
+    const idToken = await currentUser.getIdToken();
+    const response = await fetch(`${baseUrl}/api/import-praktikan`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        kelasId: kelasId.trim(),
+        daftarPraktikan: payloadPraktikan,
+      }),
+    });
 
-        const anggotaAktif = await getDocs(
-          query(
-            collection(db, 'keanggotaan'),
-            where('kelasId', '==', kelasId),
-            where('uid', '==', pengguna.uid),
-            where('status', '==', 'AKTIF'),
-          ),
-        );
-        if (!anggotaAktif.empty) {
-          detailGagal.push({
-            nomorBaris: baris.nomorBaris,
-            pesan: `Praktikan ${nama} (${nim}) sudah terdaftar aktif di kelas ini.`,
-          });
-          continue;
-        }
+    const json = (await response.json()) as {
+      ok?: boolean;
+      alasan?: AlasanGagal;
+      pesan?: string;
+      data?: HasilSimpanBulk;
+    };
 
-        const refAnggota = doc(
-          db,
-          'keanggotaan',
-          `${kelasId}_${pengguna.uid}`,
-        );
-        const snapAnggota = await getDoc(refAnggota);
-        if (snapAnggota.exists()) {
-          await updateDoc(refAnggota, { status: 'AKTIF' });
-        } else {
-          await setDoc(refAnggota, {
-            kelasId,
-            uid: pengguna.uid,
-            nama: pengguna.nama || nama,
-            nim: pengguna.nim || nim,
-            peran: 'PRAKTIKAN',
-            status: 'AKTIF',
-          });
-        }
-
-        berhasil += 1;
-      } catch (errBaris) {
-        detailGagal.push({
-          nomorBaris: baris.nomorBaris,
-          pesan: errBaris instanceof Error ? errBaris.message : 'Gagal menambahkan praktikan.',
-        });
-      }
+    if (!response.ok || !json.ok || !json.data) {
+      return {
+        ok: false,
+        alasan: json.alasan ?? 'TIDAK_DIKENAL',
+        pesan: json.pesan ?? 'Gagal mengimpor praktikan ke server.',
+      };
     }
 
     return {
       ok: true,
       data: {
         totalDiproses: barisDiterima.length,
-        berhasil,
-        gagal: detailGagal.length,
-        detailGagal,
+        berhasil: json.data.berhasil,
+        gagal: detailGagalAwal.length + json.data.gagal,
+        detailGagal: [...detailGagalAwal, ...json.data.detailGagal],
       },
     };
   } catch (error) {
@@ -454,7 +464,6 @@ export async function simpanSinglePraktikan(
 
 /**
  * S4-04: Simpan bulk asisten (Asprak) ke kelas praktikum tertentu.
- * Memvalidasi peran pengguna dan menolak pemberian hak akses ASLAB.
  */
 export async function simpanBulkAsisten(
   kelasId: string,
@@ -515,27 +524,11 @@ export async function simpanBulkAsisten(
       const email = String(baris.data.email).trim().toLowerCase();
 
       try {
-        const pengguna = await cariPenggunaByNimAtauEmail(nim, email);
+        const pengguna = await cariPenggunaByNimAtauEmail(nim, email, 'ASISTEN');
         if (!pengguna) {
           detailGagal.push({
             nomorBaris: baris.nomorBaris,
-            pesan: `Akun pengguna dengan NIM ${nim} / email ${email} belum terdaftar.`,
-          });
-          continue;
-        }
-
-        if (pengguna.peran === 'ASLAB') {
-          detailGagal.push({
-            nomorBaris: baris.nomorBaris,
-            pesan: `Pengguna ${pengguna.nama} memiliki peran ASLAB dan tidak dapat didaftarkan sebagai Asprak melalui import ini.`,
-          });
-          continue;
-        }
-
-        if (pengguna.peran !== 'ASISTEN') {
-          detailGagal.push({
-            nomorBaris: baris.nomorBaris,
-            pesan: `Pengguna ${pengguna.nama} memiliki peran ${pengguna.peran}, bukan ASISTEN.`,
+            pesan: `Akun Asisten dengan NIM ${nim} / email ${email} belum terdaftar.`,
           });
           continue;
         }
