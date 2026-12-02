@@ -13,6 +13,7 @@ import {
 
 import {
     collection,
+    deleteDoc,
     doc,
     getDoc,
     getDocs,
@@ -98,15 +99,39 @@ async function kirimRegistrasi(opsi: OpsiRegistrasi) {
     return batch.commit();
 }
 
-test('REG-RULE-01: registrasi normal diperbolehkan', async () => {
-    await assertSucceeds(
+test('REG-RULE-01: penulisan langsung pengguna dan kodePeserta dari client ditolak', async () => {
+    await assertFails(
         kirimRegistrasi({ uid: 'user-normal' }),
+    );
+
+    const db = testEnv.authenticatedContext('user-normal', {
+        email: 'user-normal@example.com',
+    }).firestore();
+
+    await assertFails(
+        setDoc(doc(db, 'pengguna', 'user-normal'), {
+            nama: 'Aqilla Test',
+            nim: '1234567890',
+            email: 'user-normal@example.com',
+            peran: 'PRAKTIKAN',
+            kodePeserta: 'TEST1234',
+            dibuatPada: serverTimestamp(),
+        }),
+    );
+
+    await assertFails(
+        setDoc(doc(db, 'kodePeserta', 'TEST1234'), {
+            uid: 'user-normal',
+            nama: 'Aqilla Test',
+            nim: '1234567890',
+        }),
     );
 });
 
-test('REG-RULE-02: pengguna tanpa autentikasi ditolak', async () => {
+test('REG-RULE-02: pengguna tanpa autentikasi ditolak membaca maupun menulis pengguna', async () => {
     const db = testEnv.unauthenticatedContext().firestore();
 
+    await assertFails(getDoc(doc(db, 'pengguna', 'user-anonim')));
     await assertFails(
         setDoc(doc(db, 'pengguna', 'user-anonim'), {
             nama: 'Pengguna Anonim',
@@ -119,73 +144,28 @@ test('REG-RULE-02: pengguna tanpa autentikasi ditolak', async () => {
     );
 });
 
-test('REG-RULE-03: pengguna tidak boleh membuat profil UID orang lain', async () => {
-    await assertFails(
-        kirimRegistrasi({
-            uid: 'user-penyerang',
-            profileUid: 'user-korban',
-        }),
-    );
+test('REG-RULE-03: pengguna hanya dapat membaca profil sendiri; Aslab dapat membaca dan melist ASISTEN/PRAKTIKAN', async () => {
+    await siapkanDataAkses();
+
+    await assertSucceeds(getDoc(doc(context(UID_PRAKTIKAN_A), 'pengguna', UID_PRAKTIKAN_A)));
+    await assertFails(getDoc(doc(context(UID_PRAKTIKAN_A), 'pengguna', UID_PRAKTIKAN_B)));
+    await assertFails(getDoc(doc(context(UID_ASISTEN_A), 'pengguna', UID_PRAKTIKAN_A)));
+    await assertFails(getDocs(collection(context(UID_PRAKTIKAN_A), 'pengguna')));
+    await assertFails(getDocs(collection(context(UID_ASISTEN_A), 'pengguna')));
+
+    await assertSucceeds(getDoc(doc(context(UID_ASLAB), 'pengguna', UID_PRAKTIKAN_A)));
+    const daftarPraktikan = await assertSucceeds(getDocs(query(
+        collection(context(UID_ASLAB), 'pengguna'),
+        where('peran', '==', 'PRAKTIKAN'),
+    )));
+    assert.ok(daftarPraktikan.size >= 1);
+    await assertFails(getDocs(query(
+        collection(context(UID_ASLAB), 'pengguna'),
+        where('peran', '==', 'ASLAB'),
+    )));
 });
 
-test('REG-RULE-04: role awal wajib PRAKTIKAN', async () => {
-    await assertFails(
-        kirimRegistrasi({
-            uid: 'user-role',
-            peran: 'ASISTEN',
-        }),
-    );
-});
-
-test('REG-RULE-05: field tambahan pada profil ditolak', async () => {
-    await assertFails(
-        kirimRegistrasi({
-            uid: 'user-field',
-            fieldTambahan: {
-                admin: true,
-            },
-        }),
-    );
-});
-
-test('REG-RULE-06: nama lebih dari 100 karakter ditolak', async () => {
-    await assertFails(
-        kirimRegistrasi({
-            uid: 'user-nama-panjang',
-            nama: 'A'.repeat(101),
-        }),
-    );
-});
-
-test('REG-RULE-07: NIM lebih dari 32 karakter ditolak', async () => {
-    await assertFails(
-        kirimRegistrasi({
-            uid: 'user-nim-panjang',
-            nim: '1'.repeat(33),
-        }),
-    );
-});
-
-test('REG-RULE-08: mapping kode harus cocok dengan profil', async () => {
-    await assertFails(
-        kirimRegistrasi({
-            uid: 'user-mapping',
-            kodeProfil: 'PROFIL01',
-            kodeDokumen: 'MAPPING1',
-        }),
-    );
-});
-
-test('REG-RULE-09: UID pada mapping harus cocok dengan pemilik profil', async () => {
-    await assertFails(
-        kirimRegistrasi({
-            uid: 'user-mapping-uid',
-            uidMapping: 'user-lain',
-        }),
-    );
-});
-
-test('REG-RULE-10: profil dan mapping tidak boleh diubah', async () => {
+test('REG-RULE-10: profil dan mapping kodePeserta tidak boleh diubah atau dihapus dari client', async () => {
     const uid = 'user-update';
     const kode = 'UPDATE01';
 
@@ -218,11 +198,15 @@ test('REG-RULE-10: profil dan mapping tidak boleh diubah', async () => {
         }),
     );
 
+    await assertFails(deleteDoc(doc(db, 'pengguna', uid)));
+
     await assertFails(
         updateDoc(doc(db, 'kodePeserta', kode), {
             nama: 'Nama Diubah',
         }),
     );
+
+    await assertFails(deleteDoc(doc(db, 'kodePeserta', kode)));
 });
 
 const UID_ASISTEN_A = 'asisten-a';
@@ -241,6 +225,8 @@ function dataKelas(asistenUid: string, diarsipkan = false) {
     return {
         namaPraktikum: 'Pemrograman',
         asistenUid,
+        gracePeriodMenit: 15,
+        nominalDenda: 5000,
         diarsipkan,
         dibuatPada: Timestamp.fromDate(new Date('2026-11-14T08:00:00.000Z')),
     };
@@ -408,17 +394,22 @@ test('ACC-RULE-01: asisten membaca kelas sendiri dan tidak membaca kelas asisten
     )));
 });
 
-test('ACC-RULE-02: kelas hanya dapat dibuat asisten dengan field dan pemilik yang sah', async () => {
+test('ACC-RULE-02: kelas hanya dapat dibuat Aslab dengan field dan asisten yang sah; Asisten dan Praktikan ditolak', async () => {
     await siapkanDataAkses();
+    const dbAslab = context(UID_ASLAB);
     const dbAsisten = context(UID_ASISTEN_A);
     const dbPraktikan = context(UID_PRAKTIKAN_A);
 
-    await assertSucceeds(setDoc(doc(dbAsisten, 'kelas', 'kelas-baru'), {
+    await assertSucceeds(setDoc(doc(dbAslab, 'kelas', 'kelas-baru'), {
         ...dataKelas(UID_ASISTEN_A),
         dibuatPada: serverTimestamp(),
     }));
-    await assertFails(setDoc(doc(dbAsisten, 'kelas', 'kelas-palsu'), {
-        ...dataKelas(UID_ASISTEN_B),
+    await assertFails(setDoc(doc(dbAslab, 'kelas', 'kelas-asisten-palsu'), {
+        ...dataKelas(UID_PRAKTIKAN_A),
+        dibuatPada: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(dbAsisten, 'kelas', 'kelas-asisten'), {
+        ...dataKelas(UID_ASISTEN_A),
         dibuatPada: serverTimestamp(),
     }));
     await assertFails(setDoc(doc(dbPraktikan, 'kelas', 'kelas-praktikan'), {
@@ -489,15 +480,19 @@ test('ACC-RULE-04B: Asisten hanya dapat membaca sesi dari kelas tugasnya', async
     ))).size > 0);
 });
 
-test('ACC-RULE-04C: mapping kode peserta hanya dapat dibaca pemilik; registrasi tetap membuat mapping', async () => {
+test('ACC-RULE-04C: mapping kode peserta tidak dapat dibaca atau ditulis langsung dari client', async () => {
     await siapkanDataAkses();
-    await assertSucceeds(getDoc(doc(context(UID_PRAKTIKAN_A), 'kodePeserta', 'PRAK0001')));
-    await assertSucceeds(getDoc(doc(context(UID_ASISTEN_A), 'kodePeserta', 'ASIS0001')));
-    await assertSucceeds(getDoc(doc(context(UID_ASLAB), 'kodePeserta', 'ASLB0001')));
-    await assertFails(getDoc(doc(context(UID_ASISTEN_A), 'kodePeserta', 'PRAK0001')));
+    await assertFails(getDoc(doc(context(UID_PRAKTIKAN_A), 'kodePeserta', 'PRAK0001')));
+    await assertFails(getDoc(doc(context(UID_ASISTEN_A), 'kodePeserta', 'ASIS0001')));
+    await assertFails(getDoc(doc(context(UID_ASLAB), 'kodePeserta', 'ASLB0001')));
     await assertFails(getDocs(collection(context(UID_ASISTEN_A), 'kodePeserta')));
     await assertFails(getDocs(collection(context(UID_ASLAB), 'kodePeserta')));
     await assertFails(getDocs(collection(context(UID_PRAKTIKAN_A), 'kodePeserta')));
+    await assertFails(setDoc(doc(context(UID_ASLAB), 'kodePeserta', 'BARU0001'), {
+        uid: UID_PRAKTIKAN_BARU,
+        nama: 'Praktikan Baru',
+        nim: UID_PRAKTIKAN_BARU,
+    }));
 });
 
 test('ACC-RULE-04D: Aslab dapat membaca roster kelas dan sesi dengan query dashboard', async () => {
@@ -766,20 +761,22 @@ test('ACC-RULE-11: riwayat presensi hanya dapat dibaca pemilik atau asisten kela
     await assertSucceeds(getDoc(doc(dbPraktikan, 'sesi', 'sesi-lama')));
 });
 
-test('ACC-RULE-12: presensi harus memakai QR yang valid dan tidak bisa diubah atau dihapus', async () => {
+test('ACC-RULE-12: presensi tidak dapat dibuat, diubah, atau dihapus langsung dari client', async () => {
     await siapkanDataAkses();
     const db = context(UID_PRAKTIKAN_A);
-    const presensiRef = doc(db, 'presensi', `sesi-a_${UID_PRAKTIKAN_A}`);
+    const presensiBaruRef = doc(db, 'presensi', `sesi-a_${UID_PRAKTIKAN_A}`);
+    const presensiLamaRef = doc(db, 'presensi', `sesi-lama_${UID_PRAKTIKAN_A}`);
 
-    await assertFails(setDoc(presensiRef, {
+    await assertFails(setDoc(presensiBaruRef, {
         sesiId: 'sesi-a', kelasId: 'kelas-a', uid: UID_PRAKTIKAN_A,
         waktuHadir: serverTimestamp(), kodeQr: 'kode-salah',
     }));
-    await assertSucceeds(setDoc(presensiRef, {
+    await assertFails(setDoc(presensiBaruRef, {
         sesiId: 'sesi-a', kelasId: 'kelas-a', uid: UID_PRAKTIKAN_A,
         waktuHadir: serverTimestamp(), kodeQr: KODE_QR,
     }));
-    await assertFails(updateDoc(presensiRef, { uid: UID_PRAKTIKAN_B }));
+    await assertFails(updateDoc(presensiLamaRef, { uid: UID_PRAKTIKAN_B }));
+    await assertFails(deleteDoc(presensiLamaRef));
 });
 
 test('ACC-RULE-13: sesi lama dapat dibaca dari riwayat walau arsip atau keanggotaan nonaktif', async () => {
