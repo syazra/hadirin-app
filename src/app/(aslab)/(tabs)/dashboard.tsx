@@ -2,7 +2,6 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { DashboardKeuanganCard } from '@/components/aslab/dashboard-keuangan-card';
 import { KeuanganItemCard } from '@/components/aslab/keuangan-item-card';
 import {
   BerandaMenuGrid,
@@ -384,16 +383,6 @@ export default function DashboardAslabScreen() {
           title="Pintasan"
           items={shortcutItems}
           columns={4}
-        />
-      </EnterView>
-
-      <EnterView delay={90}>
-        <DashboardKeuanganCard
-          labelPeriode={keuangan.rentangPeriode.label}
-          ringkasan={keuangan.ringkasan}
-          loading={keuangan.memuat}
-          error={keuangan.galat}
-          onPress={() => router.push('/(aslab)/keuangan')}
         />
       </EnterView>
 
