@@ -121,6 +121,7 @@ function siapkanServiceAjukanIzin(opsi = {}) {
 
   const exports = {};
   vm.runInNewContext(serviceSource, {
+    Error,
     exports,
     require: (name) => {
       assert.ok(name in imports, `Import tidak dimock: ${name}`);
@@ -201,4 +202,104 @@ test('ajukanIzin: pengiriman ulang setelah pembacaan lanjutan gagal ditolak deng
     assert.equal(kedua.alasan, 'SUDAH_ADA_IZIN');
   }
   assert.equal(layanan.tersimpanIzin.size, 1);
+});
+
+test('ajukanIzin: menolak transaksi sebelum tersimpan jika sudah presensi (SUDAH_PRESENSI)', async () => {
+  const layanan = siapkanServiceAjukanIzin({
+    presensi: { idPresensi: 'sesi-1_praktikan-1' },
+  });
+
+  const hasil = await layanan.ajukanIzin('sesi-1', 'Sakit demam');
+  assert.equal(hasil.ok, false);
+  if (!hasil.ok) {
+    assert.equal(hasil.alasan, 'SUDAH_PRESENSI');
+  }
+  assert.equal(layanan.tersimpanIzin.size, 0);
+});
+
+test('ajukanIzin: menolak transaksi sebelum tersimpan jika sesi sudah ditutup (SUDAH_DITUTUP)', async () => {
+  const layanan = siapkanServiceAjukanIzin({
+    sesi: { kelasId: 'kelas-1', statusSesi: 'DITUTUP', diarsipkan: false },
+  });
+
+  const hasil = await layanan.ajukanIzin('sesi-1', 'Sakit demam');
+  assert.equal(hasil.ok, false);
+  if (!hasil.ok) {
+    assert.equal(hasil.alasan, 'SUDAH_DITUTUP');
+  }
+  assert.equal(layanan.tersimpanIzin.size, 0);
+});
+
+test('ajukanIzin: menolak transaksi sebelum tersimpan jika kelas atau sesi diarsipkan (DATA_DIARSIPKAN)', async () => {
+  const layananKelasArsip = siapkanServiceAjukanIzin({
+    kelas: { diarsipkan: true },
+  });
+  const hasilKelas = await layananKelasArsip.ajukanIzin('sesi-1', 'Sakit demam');
+  assert.equal(hasilKelas.ok, false);
+  if (!hasilKelas.ok) {
+    assert.equal(hasilKelas.alasan, 'DATA_DIARSIPKAN');
+  }
+  assert.equal(layananKelasArsip.tersimpanIzin.size, 0);
+
+  const layananSesiArsip = siapkanServiceAjukanIzin({
+    sesi: { kelasId: 'kelas-1', statusSesi: 'DIBUKA', diarsipkan: true },
+  });
+  const hasilSesi = await layananSesiArsip.ajukanIzin('sesi-1', 'Sakit demam');
+  assert.equal(hasilSesi.ok, false);
+  if (!hasilSesi.ok) {
+    assert.equal(hasilSesi.alasan, 'DATA_DIARSIPKAN');
+  }
+  assert.equal(layananSesiArsip.tersimpanIzin.size, 0);
+});
+
+test('ajukanIzin: menolak transaksi sebelum tersimpan jika bukan anggota aktif (BUKAN_ANGGOTA)', async () => {
+  const layananNonaktif = siapkanServiceAjukanIzin({
+    keanggotaan: { uid: 'praktikan-1', kelasId: 'kelas-1', status: 'NONAKTIF' },
+  });
+  const hasilNonaktif = await layananNonaktif.ajukanIzin('sesi-1', 'Sakit demam');
+  assert.equal(hasilNonaktif.ok, false);
+  if (!hasilNonaktif.ok) {
+    assert.equal(hasilNonaktif.alasan, 'BUKAN_ANGGOTA');
+  }
+  assert.equal(layananNonaktif.tersimpanIzin.size, 0);
+
+  const layananKosong = siapkanServiceAjukanIzin({ keanggotaan: null });
+  const hasilKosong = await layananKosong.ajukanIzin('sesi-1', 'Sakit demam');
+  assert.equal(hasilKosong.ok, false);
+  if (!hasilKosong.ok) {
+    assert.equal(hasilKosong.alasan, 'BUKAN_ANGGOTA');
+  }
+  assert.equal(layananKosong.tersimpanIzin.size, 0);
+});
+
+test('ajukanIzin: memetakan firestore/permission-denied sebelum tersimpan tanpa menulis izin', async () => {
+  const layanan = siapkanServiceAjukanIzin({
+    errorTransaksi: new Error('firestore/permission-denied'),
+  });
+
+  const hasil = await layanan.ajukanIzin('sesi-1', 'Sakit demam');
+  assert.equal(hasil.ok, false);
+  if (!hasil.ok) {
+    assert.equal(hasil.alasan, 'firestore/permission-denied');
+  }
+  assert.equal(layanan.tersimpanIzin.size, 0);
+});
+
+test('ajukanIzin: menolak alasan kosong atau melebihi 2000 karakter tanpa membuka transaksi', async () => {
+  const layanan = siapkanServiceAjukanIzin();
+
+  const kosong = await layanan.ajukanIzin('sesi-1', '   ');
+  assert.equal(kosong.ok, false);
+  if (!kosong.ok) {
+    assert.equal(kosong.alasan, 'INPUT_TIDAK_VALID');
+  }
+
+  const terlaluPanjang = await layanan.ajukanIzin('sesi-1', 'a'.repeat(2001));
+  assert.equal(terlaluPanjang.ok, false);
+  if (!terlaluPanjang.ok) {
+    assert.equal(terlaluPanjang.alasan, 'INPUT_TIDAK_VALID');
+  }
+
+  assert.equal(layanan.jumlahTransaksi, 0);
+  assert.equal(layanan.tersimpanIzin.size, 0);
 });
