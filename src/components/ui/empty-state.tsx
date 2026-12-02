@@ -20,6 +20,7 @@ type EmptyStateProps = {
   pesan: string;
   emoji?: string;
   icon?: ReactNode;
+  compact?: boolean;
 };
 
 export function EmptyState({
@@ -27,6 +28,7 @@ export function EmptyState({
   pesan,
   emoji,
   icon,
+  compact = false,
 }: EmptyStateProps) {
   const reducedMotion = useReducedMotion();
   const breath = useSharedValue(0);
@@ -69,14 +71,22 @@ export function EmptyState({
 
   return (
     <EnterView distance={10}>
-      <View style={styles.container}>
-        <Animated.View style={[styles.outerRing, ringStyle]}>
-          <View style={styles.innerCircle}>{renderedIcon}</View>
+      <View style={[styles.container, compact && styles.containerCompact]}>
+        <Animated.View
+          style={[styles.outerRing, compact && styles.outerRingCompact, ringStyle]}
+        >
+          <View style={[styles.innerCircle, compact && styles.innerCircleCompact]}>
+            {renderedIcon}
+          </View>
         </Animated.View>
 
-        <View style={styles.textWrap}>
-          <Text style={styles.title}>{judul}</Text>
-          <Text style={styles.message}>{pesan}</Text>
+        <View style={[styles.textWrap, compact && styles.textWrapCompact]}>
+          <Text style={[styles.title, compact && styles.titleCompact]}>
+            {judul}
+          </Text>
+          <Text style={[styles.message, compact && styles.messageCompact]}>
+            {pesan}
+          </Text>
         </View>
       </View>
     </EnterView>
@@ -96,6 +106,13 @@ const styles = StyleSheet.create({
     gap: 14,
     ...Shadows.subtle,
   },
+  containerCompact: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
   outerRing: {
     width: 72,
     height: 72,
@@ -103,6 +120,11 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.warmSoft,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  outerRingCompact: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   innerCircle: {
     width: 52,
@@ -113,10 +135,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...Shadows.subtle,
   },
+  innerCircleCompact: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+  },
   textWrap: {
     alignItems: 'center',
     gap: 5,
     maxWidth: 280,
+  },
+  textWrapCompact: {
+    flex: 1,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    gap: 2,
+    maxWidth: undefined,
   },
   title: {
     fontFamily: Fonts.sansBold,
@@ -125,11 +159,21 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
     textAlign: 'center',
   },
+  titleCompact: {
+    fontSize: 13,
+    lineHeight: 17,
+    textAlign: 'left',
+  },
   message: {
     fontFamily: Fonts.sans,
     fontSize: 13.5,
     lineHeight: 19,
     color: Colors.light.textSecondary,
     textAlign: 'center',
+  },
+  messageCompact: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    textAlign: 'left',
   },
 });
