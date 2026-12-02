@@ -1,18 +1,20 @@
+import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { DashboardKeuanganCard } from '@/components/aslab/dashboard-keuangan-card';
 import { KeuanganItemCard } from '@/components/aslab/keuangan-item-card';
 import {
   BerandaMenuGrid,
   type BerandaMenuItem,
 } from '@/components/shared/beranda-menu-grid';
 import { AppCard } from '@/components/ui/app-card';
+import { BrandGradient } from '@/components/ui/brand-gradient';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import {
   IconCalendar,
+  IconChevronRight,
   IconClock,
   IconFlask,
   IconMapPin,
@@ -23,7 +25,7 @@ import {
 import { LoadingState } from '@/components/ui/loading-state';
 import { EnterView } from '@/components/ui/motion';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useAslabDashboard } from '@/hooks/use-aslab-dashboard';
 import { useAuth } from '@/hooks/use-auth';
 import { useKeuanganAslab } from '@/hooks/use-keuangan-aslab';
@@ -48,24 +50,70 @@ const PERIODE_OPTIONS: readonly {
   { key: 'BULAN', label: 'Bulan ini' },
 ];
 
+type KunciBagianDashboard = 'laboratorium' | 'aktivitas' | 'keuangan';
+
+function KartuDashboardAccordion({
+  judul,
+  expanded,
+  onToggle,
+  ringkasan,
+  children,
+}: {
+  judul: string;
+  expanded: boolean;
+  onToggle: () => void;
+  ringkasan?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <AppCard style={styles.dashboardAccordionCard}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={onToggle}
+        style={styles.dashboardAccordionHeader}
+      >
+        <Text style={styles.dashboardAccordionTitle}>{judul}</Text>
+        <View
+          style={[
+            styles.dashboardAccordionChevron,
+            expanded && styles.dashboardAccordionChevronExpanded,
+          ]}
+        >
+          <IconChevronRight size={18} color={Colors.light.textSecondary} />
+        </View>
+      </Pressable>
+
+      {ringkasan ? (
+        <View style={styles.dashboardAccordionSummary}>{ringkasan}</View>
+      ) : null}
+
+      {expanded ? (
+        <View style={styles.dashboardAccordionContent}>{children}</View>
+      ) : null}
+    </AppCard>
+  );
+}
+
 function RingkasanKartu({
   label,
   nilai,
-  keterangan,
   icon,
 }: {
   label: string;
   nilai: number;
-  keterangan: string;
   icon: React.ReactNode;
 }) {
   return (
-    <AppCard style={styles.summaryCard}>
-      <View style={styles.summaryIcon}>{icon}</View>
-      <Text style={styles.summaryValue}>{nilai}</Text>
-      <Text style={styles.summaryLabel}>{label}</Text>
-      <Text style={styles.summaryHint}>{keterangan}</Text>
-    </AppCard>
+    <View style={styles.summaryMetric}>
+      <View style={styles.summaryMetricTop}>
+        <View style={styles.summaryIcon}>{icon}</View>
+        <Text style={styles.summaryValue}>{nilai}</Text>
+      </View>
+      <Text style={styles.summaryLabel} numberOfLines={2}>
+        {label}
+      </Text>
+    </View>
   );
 }
 
@@ -237,6 +285,9 @@ function KartuKegiatanLaboratorium({
 export default function DashboardAslabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [bagianTerbuka, setBagianTerbuka] =
+    useState<KunciBagianDashboard | null>(null);
+  const [halamanRiwayatDenda, setHalamanRiwayatDenda] = useState(0);
 
   const { peran, pengguna } = useAuth();
   const dashboard = useAslabDashboard();
@@ -309,11 +360,18 @@ export default function DashboardAslabScreen() {
     },
   ];
 
-  const tagihanUnik = deduplikasiTagihanDashboard(
-    keuangan.tagihanTersaring,
-  );
+  const tagihanUnik = deduplikasiTagihanDashboard(keuangan.tagihanSemua);
 
   const ringkasanKeuangan = hitungRingkasanKeuangan(tagihanUnik);
+  const jumlahHalamanDenda = Math.ceil(tagihanUnik.length / 3);
+  const halamanDendaAktif = Math.min(
+    halamanRiwayatDenda,
+    Math.max(0, jumlahHalamanDenda - 1),
+  );
+  const tagihanHalaman = tagihanUnik.slice(
+    halamanDendaAktif * 3,
+    halamanDendaAktif * 3 + 3,
+  );
 
   const labelPeriodeAktif =
     PERIODE_OPTIONS.find(
@@ -355,29 +413,66 @@ export default function DashboardAslabScreen() {
       ]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.hero}>
-        <View style={styles.heroIcon}>
-          <IconFlask
-            size={23}
-            color={Colors.light.primary}
-            strokeWidth={1.8}
-          />
+      <BrandGradient
+        variant="brand"
+        style={[styles.hero, Shadows.primaryGlow]}
+      >
+        <Text style={styles.heroTitle}>Ringkasan operasional</Text>
+        <Text style={styles.heroDescription}>
+          Pantau laboratorium, praktikan, dan aktivitas praktikum.
+        </Text>
+
+        <View style={styles.summaryGrid}>
+          {errorRingkasanPraktikan ? (
+            <View style={styles.summaryState}>
+              <ErrorState
+                pesan={errorRingkasanPraktikan}
+                onCobaLagi={
+                  dashboard.status.laboratorium.error
+                    ? dashboard.cobaLagiLaboratorium
+                    : dashboard.cobaLagi
+                }
+                layarPenuh={false}
+              />
+            </View>
+          ) : loadingRingkasanPraktikan ? (
+            <View style={styles.summaryState}>
+              <LoadingState
+                pesan="Memuat ringkasan…"
+                layarPenuh={false}
+              />
+            </View>
+          ) : dashboard.ringkasanLaboratorium && dashboard.ringkasanPraktikan ? (
+            <>
+              <AppCard style={styles.summaryMetricCard}>
+                <RingkasanKartu
+                  label="Laboratorium"
+                  nilai={dashboard.ringkasanLaboratorium.jumlahTotal}
+                  icon={
+                    <IconFlask
+                      size={16}
+                      color={Colors.light.primary}
+                    />
+                  }
+                />
+              </AppCard>
+
+              <AppCard style={styles.summaryMetricCard}>
+                <RingkasanKartu
+                  label="Praktikan aktif"
+                  nilai={dashboard.ringkasanPraktikan.jumlahUnik}
+                  icon={
+                    <IconUsers
+                      size={16}
+                      color={Colors.light.brandMid}
+                    />
+                  }
+                />
+              </AppCard>
+            </>
+          ) : null}
         </View>
-
-        <View style={styles.heroText}>
-          <Text style={styles.eyebrow}>
-            OPERASIONAL LABORATORIUM
-          </Text>
-
-          <Text style={styles.heroTitle}>
-            Ringkasan operasional
-          </Text>
-
-          <Text style={styles.heroDescription}>
-            Pantau laboratorium, praktikan, dan aktivitas praktikum.
-          </Text>
-        </View>
-      </View>
+      </BrandGradient>
 
       <EnterView delay={40}>
         <BerandaMenuGrid
@@ -387,115 +482,16 @@ export default function DashboardAslabScreen() {
         />
       </EnterView>
 
-      <EnterView delay={90}>
-        <DashboardKeuanganCard
-          labelPeriode={keuangan.rentangPeriode.label}
-          ringkasan={keuangan.ringkasan}
-          loading={keuangan.memuat}
-          error={keuangan.galat}
-          onPress={() => router.push('/(aslab)/keuangan')}
-        />
-      </EnterView>
-
-      <View style={styles.sectionHeading}>
-        <Text style={styles.sectionTitle}>Ringkasan</Text>
-      </View>
-
-      <View style={styles.summaryGrid}>
-        {dashboard.status.laboratorium.loading ? (
-          <View style={styles.summaryState}>
-            <LoadingState
-              pesan="Memuat laboratorium…"
-              layarPenuh={false}
-            />
-          </View>
-        ) : dashboard.status.laboratorium.error ? (
-          <View style={styles.summaryState}>
-            <ErrorState
-              pesan={dashboard.status.laboratorium.error}
-              onCobaLagi={dashboard.cobaLagiLaboratorium}
-              layarPenuh={false}
-            />
-          </View>
-        ) : dashboard.ringkasanLaboratorium ? (
-          <>
-            <RingkasanKartu
-              label="Laboratorium"
-              nilai={dashboard.ringkasanLaboratorium.jumlahTotal}
-              keterangan="Seluruh laboratorium"
-              icon={
-                <IconFlask
-                  size={19}
-                  color={Colors.light.primary}
-                />
-              }
-            />
-
-            <RingkasanKartu
-              label="Laboratorium aktif"
-              nilai={dashboard.ringkasanLaboratorium.jumlahAktif}
-              keterangan="Siap untuk operasional"
-              icon={
-                <IconMapPin
-                  size={19}
-                  color={Colors.light.teal}
-                />
-              }
-            />
-          </>
-        ) : null}
-
-        {errorRingkasanPraktikan ? (
-          <View style={styles.summaryState}>
-            <ErrorState
-              pesan={errorRingkasanPraktikan}
-              onCobaLagi={dashboard.cobaLagi}
-              layarPenuh={false}
-            />
-          </View>
-        ) : loadingRingkasanPraktikan ? (
-          <View style={styles.summaryState}>
-            <LoadingState
-              pesan="Memuat praktikan…"
-              layarPenuh={false}
-            />
-          </View>
-        ) : dashboard.ringkasanPraktikan ? (
-          <RingkasanKartu
-            label="Praktikan aktif"
-            nilai={dashboard.ringkasanPraktikan.jumlahUnik}
-            keterangan="UID unik di kelas operasional"
-            icon={
-              <IconUsers
-                size={19}
-                color={Colors.light.brandMid}
-              />
-            }
-          />
-        ) : null}
-      </View>
-
-      <View style={styles.activitySection}>
-        <View style={styles.sectionHeading}>
-          <View>
-            <Text style={styles.sectionTitle}>
-              Status kegiatan laboratorium
-            </Text>
-
-            <Text style={styles.periodLabel}>
-              Periode: {labelPeriodeAktif}
-            </Text>
-          </View>
-
-          {!dashboard.status.laboratorium.loading &&
-          !dashboard.status.aktivitas.loading &&
-          !dashboard.status.laboratorium.error &&
-          !dashboard.status.aktivitas.error ? (
-            <Text style={styles.sectionCount}>
-              {dashboard.kegiatanLaboratorium.length}
-            </Text>
-          ) : null}
-        </View>
+      <KartuDashboardAccordion
+        judul="Status kegiatan laboratorium"
+        expanded={bagianTerbuka === 'laboratorium'}
+        onToggle={() =>
+          setBagianTerbuka((bagian) =>
+            bagian === 'laboratorium' ? null : 'laboratorium',
+          )
+        }
+      >
+        <Text style={styles.periodLabel}>Periode: {labelPeriodeAktif}</Text>
 
         {dashboard.status.laboratorium.error ||
         dashboard.status.aktivitas.error ? (
@@ -541,106 +537,125 @@ export default function DashboardAslabScreen() {
             ))}
           </View>
         )}
-      </View>
+      </KartuDashboardAccordion>
 
-      <View style={styles.activityHeader}>
-        <View>
-          <Text style={styles.sectionTitle}>Aktivitas sesi</Text>
-          <Text style={styles.periodLabel}>
-            Waktu ditampilkan dalam WIB
-          </Text>
-        </View>
-      </View>
+      <KartuDashboardAccordion
+        judul="Aktivitas sesi"
+        expanded={bagianTerbuka === 'aktivitas'}
+        onToggle={() =>
+          setBagianTerbuka((bagian) =>
+            bagian === 'aktivitas' ? null : 'aktivitas',
+          )
+        }
+      >
+        <Text style={styles.periodLabel}>Waktu ditampilkan dalam WIB</Text>
 
-      <View style={styles.segmentedBar} accessibilityRole="tablist">
-        {PERIODE_OPTIONS.map((option) => {
-          const selected = dashboard.periode === option.key;
+        <View style={styles.segmentedBar} accessibilityRole="tablist">
+          {PERIODE_OPTIONS.map((option) => {
+            const selected = dashboard.periode === option.key;
 
-          return (
-            <Pressable
-              key={option.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              onPress={() => dashboard.ubahPeriode(option.key)}
-              style={[
-                styles.segmentButton,
-                selected && styles.segmentButtonSelected,
-              ]}
-            >
-              <Text
+            return (
+              <Pressable
+                key={option.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => dashboard.ubahPeriode(option.key)}
                 style={[
-                  styles.segmentLabel,
-                  selected && styles.segmentLabelSelected,
+                  styles.segmentButton,
+                  selected && styles.segmentButtonSelected,
                 ]}
               >
-                {option.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {dashboard.status.aktivitas.error ? (
-        <ErrorState
-          judul="Sebagian aktivitas tidak tersedia"
-          pesan={dashboard.status.aktivitas.error}
-          onCobaLagi={dashboard.cobaLagiSesi}
-          layarPenuh={false}
-        />
-      ) : null}
-
-      {dashboard.status.aktivitas.loading ? (
-        <LoadingState
-          pesan="Memuat aktivitas sesi…"
-          layarPenuh={false}
-        />
-      ) : null}
-
-      <View style={styles.activityGroups}>
-        <BagianAktivitas
-          judul="Sedang berlangsung"
-          daftar={dashboard.aktivitasSaatIni}
-          loading={dashboard.status.aktivitas.loading}
-          error={dashboard.status.aktivitas.error}
-        />
-
-        <BagianAktivitas
-          judul="Akan datang"
-          daftar={dashboard.aktivitasAkanDatang}
-          loading={dashboard.status.aktivitas.loading}
-          error={dashboard.status.aktivitas.error}
-        />
-
-        <BagianAktivitas
-          judul="Riwayat aktivitas"
-          daftar={dashboard.riwayatAktivitas}
-          loading={dashboard.status.aktivitas.loading}
-          error={dashboard.status.aktivitas.error}
-        />
-      </View>
-
-      <View style={styles.activitySection}>
-        <View style={styles.sectionHeading}>
-          <View>
-            <Text style={styles.sectionTitle}>
-              Riwayat keuangan denda
-            </Text>
-
-            <Text style={styles.periodLabel}>
-              Periode {keuangan.rentangPeriode.label.toLowerCase()} ·{' '}
-              {tagihanUnik.length} tagihan unik
-            </Text>
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/(aslab)/keuangan')}
-            hitSlop={8}
-          >
-            <Text style={styles.seeAll}>Lihat semua</Text>
-          </Pressable>
+                <Text
+                  style={[
+                    styles.segmentLabel,
+                    selected && styles.segmentLabelSelected,
+                  ]}
+                >
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
+        {dashboard.status.aktivitas.error ? (
+          <ErrorState
+            judul="Sebagian aktivitas tidak tersedia"
+            pesan={dashboard.status.aktivitas.error}
+            onCobaLagi={dashboard.cobaLagiSesi}
+            layarPenuh={false}
+          />
+        ) : null}
+
+        {dashboard.status.aktivitas.loading ? (
+          <LoadingState
+            pesan="Memuat aktivitas sesi…"
+            layarPenuh={false}
+          />
+        ) : null}
+
+        <View style={styles.activityGroups}>
+          <BagianAktivitas
+            judul="Sedang berlangsung"
+            daftar={dashboard.aktivitasSaatIni}
+            loading={dashboard.status.aktivitas.loading}
+            error={dashboard.status.aktivitas.error}
+          />
+
+          <BagianAktivitas
+            judul="Akan datang"
+            daftar={dashboard.aktivitasAkanDatang}
+            loading={dashboard.status.aktivitas.loading}
+            error={dashboard.status.aktivitas.error}
+          />
+
+          <BagianAktivitas
+            judul="Riwayat aktivitas"
+            daftar={dashboard.riwayatAktivitas}
+            loading={dashboard.status.aktivitas.loading}
+            error={dashboard.status.aktivitas.error}
+          />
+        </View>
+      </KartuDashboardAccordion>
+
+      <KartuDashboardAccordion
+        judul="Riwayat keuangan denda"
+        expanded={bagianTerbuka === 'keuangan'}
+        onToggle={() => {
+          setBagianTerbuka((bagian) =>
+            bagian === 'keuangan' ? null : 'keuangan',
+          );
+          setHalamanRiwayatDenda(0);
+        }}
+        ringkasan={
+          <View style={styles.financeMetrics}>
+            <View style={styles.financeMetric}>
+              <Text style={styles.financeMetricLabel}>Total denda</Text>
+              <Text style={styles.financeMetricValue} numberOfLines={1}>
+                {keuangan.memuat || keuangan.galat
+                  ? '—'
+                  : formatRupiah(ringkasanKeuangan.totalTertagih)}
+              </Text>
+            </View>
+            <View style={styles.financeMetric}>
+              <Text style={styles.financeMetricLabel}>Total tagihan</Text>
+              <Text style={styles.financeMetricValue} numberOfLines={1}>
+                {keuangan.memuat || keuangan.galat
+                  ? '—'
+                  : ringkasanKeuangan.jumlahTertagih}
+              </Text>
+            </View>
+            <View style={styles.financeMetric}>
+              <Text style={styles.financeMetricLabel}>Total lunas</Text>
+              <Text style={styles.financeMetricValue} numberOfLines={1}>
+                {keuangan.memuat || keuangan.galat
+                  ? '—'
+                  : formatRupiah(ringkasanKeuangan.totalLunas)}
+              </Text>
+            </View>
+          </View>
+        }
+      >
         {keuangan.galat ? (
           <ErrorState
             judul="Data keuangan tidak tersedia"
@@ -655,7 +670,7 @@ export default function DashboardAslabScreen() {
         ) : tagihanUnik.length === 0 ? (
           <EmptyState
             judul="Belum ada riwayat denda"
-            pesan="Tidak ada tagihan pada periode yang dipilih."
+            pesan="Belum ada riwayat tagihan denda."
             icon={
               <IconWallet
                 size={27}
@@ -666,29 +681,8 @@ export default function DashboardAslabScreen() {
           />
         ) : (
           <>
-            <AppCard style={styles.financeSummary}>
-              <View style={styles.activityMeta}>
-                <IconWallet
-                  size={17}
-                  color={Colors.light.primary}
-                />
-                <Text style={styles.financeSummaryLabel}>
-                  Total denda
-                </Text>
-              </View>
-
-              <Text style={styles.financeSummaryValue}>
-                {formatRupiah(ringkasanKeuangan.totalTertagih)}
-              </Text>
-
-              <Text style={styles.activityMetaText}>
-                {ringkasanKeuangan.jumlahTertagih} tagihan ·{' '}
-                {ringkasanKeuangan.jumlahLunas} lunas
-              </Text>
-            </AppCard>
-
             <View style={styles.activityList}>
-              {tagihanUnik.slice(0, 3).map((tagihan) => (
+              {tagihanHalaman.map((tagihan) => (
                 <KeuanganItemCard
                   key={tagihan.idTagihan}
                   tagihan={tagihan}
@@ -702,9 +696,52 @@ export default function DashboardAslabScreen() {
                 />
               ))}
             </View>
+
+            {jumlahHalamanDenda > 1 ? (
+              <View style={styles.pagination}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Halaman riwayat denda sebelumnya"
+                  disabled={halamanDendaAktif === 0}
+                  onPress={() =>
+                    setHalamanRiwayatDenda(
+                      Math.max(0, halamanDendaAktif - 1),
+                    )
+                  }
+                  style={[
+                    styles.paginationButton,
+                    halamanDendaAktif === 0 && styles.paginationButtonDisabled,
+                  ]}
+                >
+                  <Text style={styles.paginationButtonText}>Sebelumnya</Text>
+                </Pressable>
+
+                <Text style={styles.paginationLabel}>
+                  {halamanDendaAktif + 1} / {jumlahHalamanDenda}
+                </Text>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Halaman riwayat denda berikutnya"
+                  disabled={halamanDendaAktif >= jumlahHalamanDenda - 1}
+                  onPress={() =>
+                    setHalamanRiwayatDenda(
+                      Math.min(jumlahHalamanDenda - 1, halamanDendaAktif + 1),
+                    )
+                  }
+                  style={[
+                    styles.paginationButton,
+                    halamanDendaAktif >= jumlahHalamanDenda - 1 &&
+                      styles.paginationButtonDisabled,
+                  ]}
+                >
+                  <Text style={styles.paginationButtonText}>Berikutnya</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </>
         )}
-      </View>
+      </KartuDashboardAccordion>
     </ScrollView>
   );
 }
@@ -715,7 +752,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.background,
   },
   content: {
-    padding: Spacing.four,
+    paddingHorizontal: Spacing.four,
+    paddingTop: 0,
+    paddingBottom: Spacing.four,
     gap: 18,
   },
   centered: {
@@ -724,42 +763,62 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.background,
     padding: Spacing.four,
   },
-  hero: {
+  dashboardAccordionCard: {
+    gap: 0,
+    padding: 0,
+    overflow: 'hidden',
+  },
+  dashboardAccordionHeader: {
+    minHeight: 58,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    padding: 18,
-    borderRadius: Radii.xl,
-    backgroundColor: Colors.light.primarySoft,
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  heroIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.light.card,
-  },
-  heroText: {
+  dashboardAccordionTitle: {
     flex: 1,
-    gap: 3,
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 15,
+    color: Colors.light.text,
   },
-  eyebrow: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 9.5,
-    letterSpacing: 1,
-    color: Colors.light.primary,
+  dashboardAccordionChevron: {
+    transform: [{ rotate: '0deg' }],
+  },
+  dashboardAccordionChevronExpanded: {
+    transform: [{ rotate: '90deg' }],
+  },
+  dashboardAccordionSummary: {
+    paddingHorizontal: 16,
+    paddingBottom: 15,
+  },
+  dashboardAccordionContent: {
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 2,
+    paddingBottom: 16,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+  },
+  hero: {
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 16,
+    borderRadius: Radii.xl,
   },
   heroTitle: {
     fontFamily: Fonts.sansBold,
     fontSize: 20,
-    color: Colors.light.text,
+    color: '#FFFFFF',
   },
   heroDescription: {
+    marginTop: -8,
     fontFamily: Fonts.sans,
     fontSize: 12.5,
     lineHeight: 18,
-    color: Colors.light.textSecondary,
+    color: 'rgba(255,255,255,0.88)',
   },
   sectionHeading: {
     flexDirection: 'row',
@@ -773,41 +832,47 @@ const styles = StyleSheet.create({
   },
   summaryGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 10,
   },
-  summaryCard: {
-    flexGrow: 1,
-    flexBasis: '46%',
-    minWidth: 145,
-    gap: 5,
-    padding: 13,
+  summaryMetricCard: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
   },
-  summaryIcon: {
-    width: 34,
-    height: 34,
+  summaryMetric: {
+    flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    gap: 3,
+    paddingHorizontal: 5,
+  },
+  summaryMetricTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  summaryIcon: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
     backgroundColor: Colors.light.backgroundElement,
   },
   summaryValue: {
-    marginTop: 3,
     fontFamily: Fonts.sansBold,
-    fontSize: 24,
-    lineHeight: 29,
+    fontSize: 18,
+    lineHeight: 22,
     color: Colors.light.text,
   },
   summaryLabel: {
     fontFamily: Fonts.sansSemiBold,
-    fontSize: 12.5,
-    color: Colors.light.text,
-  },
-  summaryHint: {
-    fontFamily: Fonts.sans,
     fontSize: 10.5,
-    lineHeight: 15,
-    color: Colors.light.textSecondary,
+    lineHeight: 13,
+    color: Colors.light.text,
+    textAlign: 'center',
   },
   summaryState: {
     width: '100%',
@@ -815,9 +880,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.card,
     borderWidth: 1,
     borderColor: Colors.light.border,
-  },
-  activityHeader: {
-    marginTop: 2,
   },
   periodLabel: {
     marginTop: 3,
@@ -911,23 +973,54 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.light.textSecondary,
   },
-  seeAll: {
+  financeMetrics: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  financeMetric: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+    padding: 9,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.light.backgroundElement,
+  },
+  financeMetricLabel: {
+    fontFamily: Fonts.sans,
+    fontSize: 10.5,
+    lineHeight: 14,
+    color: Colors.light.textSecondary,
+  },
+  financeMetricValue: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 13,
+    color: Colors.light.text,
+  },
+  pagination: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingTop: 2,
+  },
+  paginationButton: {
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.light.primarySoft,
+  },
+  paginationButtonDisabled: {
+    opacity: 0.45,
+  },
+  paginationButtonText: {
     fontFamily: Fonts.sansSemiBold,
-    fontSize: 12.5,
+    fontSize: 11.5,
     color: Colors.light.primary,
   },
-  financeSummary: {
-    gap: 5,
-  },
-  financeSummaryLabel: {
+  paginationLabel: {
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
     color: Colors.light.textSecondary,
-  },
-  financeSummaryValue: {
-    fontFamily: Fonts.sansBold,
-    fontSize: 23,
-    color: Colors.light.text,
   },
   activityHeading: {
     flexDirection: 'row',
