@@ -212,9 +212,12 @@ export function buatHandlerKlasifikasiIzin(
             hasilModel = await dependensi.klasifikasikan(izin.alasan);
         } catch (error) {
             const kegagalan = petakanKegagalan(error);
-            const tersimpan = await simpanGagal(dependensi, idIzin);
-            if (!tersimpan) {
+            const hasilSimpan = await simpanGagal(dependensi, idIzin);
+            if (!hasilSimpan.ok) {
                 return respons(503, { ok: false, alasan: 'JARINGAN', pesan: 'Klasifikasi gagal dan statusnya belum dapat disimpan.' });
+            }
+            if (hasilSimpan.status === 'SUDAH_SUKSES') {
+                return respons(200, { ok: true, data: { kategori: hasilSimpan.kategori } });
             }
             return respons(kegagalan.status, {
                 ok: false,
@@ -225,20 +228,26 @@ export function buatHandlerKlasifikasiIzin(
 
         const kategori = parseKategori(hasilModel.teks);
         if (!kategori) {
-            const tersimpan = await simpanGagal(dependensi, idIzin);
-            if (!tersimpan) {
+            const hasilSimpan = await simpanGagal(dependensi, idIzin);
+            if (!hasilSimpan.ok) {
                 return respons(503, { ok: false, alasan: 'JARINGAN', pesan: 'Respons AI tidak valid dan status kegagalannya belum dapat disimpan.' });
+            }
+            if (hasilSimpan.status === 'SUDAH_SUKSES') {
+                return respons(200, { ok: true, data: { kategori: hasilSimpan.kategori } });
             }
             return respons(502, { ok: false, alasan: 'RESPONS_TIDAK_VALID', pesan: 'Respons klasifikasi tidak sesuai dengan kategori yang diizinkan. Coba lagi.' });
         }
 
         try {
-            await dependensi.simpanFieldAi(idIzin, {
+            const hasilSimpan = await dependensi.simpanFieldAi(idIzin, {
                 kategoriAi: kategori,
                 statusAi: 'SUKSES',
                 modelAi: hasilModel.model || dependensi.model,
                 versiKategoriAi: VERSI_KATEGORI_AI,
             });
+            if (hasilSimpan && !hasilSimpan.disimpan) {
+                return respons(200, { ok: true, data: { kategori: hasilSimpan.kategoriTersimpan } });
+            }
         } catch {
             return respons(503, { ok: false, alasan: 'JARINGAN', pesan: 'Hasil klasifikasi belum dapat disimpan. Coba lagi.' });
         }
@@ -284,20 +293,28 @@ function adalahObjek(nilai: unknown): nilai is Record<string, unknown> {
     return typeof nilai === 'object' && nilai !== null && !Array.isArray(nilai);
 }
 
+type HasilSimpanGagal =
+    | { ok: true; status: 'TERSIMPAN' }
+    | { ok: true; status: 'SUDAH_SUKSES'; kategori: KategoriIzin }
+    | { ok: false };
+
 async function simpanGagal(
     dependensi: DependensiKlasifikasiIzin,
     idIzin: string,
-): Promise<boolean> {
+): Promise<HasilSimpanGagal> {
     try {
-        await dependensi.simpanFieldAi(idIzin, {
+        const hasil = await dependensi.simpanFieldAi(idIzin, {
             kategoriAi: null,
             statusAi: 'GAGAL',
             modelAi: dependensi.model,
             versiKategoriAi: VERSI_KATEGORI_AI,
         });
-        return true;
+        if (hasil && !hasil.disimpan) {
+            return { ok: true, status: 'SUDAH_SUKSES', kategori: hasil.kategoriTersimpan };
+        }
+        return { ok: true, status: 'TERSIMPAN' };
     } catch {
-        return false;
+        return { ok: false };
     }
 }
 
@@ -426,12 +443,7 @@ function buatHandlerProduksi(): (request: Request) => Promise<Response> {
                 throw petakanErrorGemini(error);
             }
         },
-        simpanFieldAi: async (idIzin, fields) => {
-            await db.collection('izin').doc(idIzin).update({
-                ...fields,
-                waktuAi: FieldValue.serverTimestamp(),
-            });
-        },
+        simpanFieldAi: buatSimpanFieldAiFirestore(db),
     });
 }
 
