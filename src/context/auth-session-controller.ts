@@ -33,7 +33,10 @@ export class AuthSessionController {
     private requestNumber = 0;
     private active = false;
 
-    constructor(private readonly dependencies: AuthSessionDependencies) {
+    private readonly dependencies: AuthSessionDependencies;
+
+    constructor(dependencies: AuthSessionDependencies) {
+        this.dependencies = dependencies;
         this.state = {
             pengguna: null,
             loading: dependencies.tersedia,

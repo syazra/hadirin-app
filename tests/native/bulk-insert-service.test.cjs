@@ -1,4 +1,4 @@
-const { describe, it, beforeEach } = require('node:test');
+const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
@@ -16,7 +16,12 @@ const srcRoot = path.join(projectRoot, 'src');
 // State mock Firestore in-memory
 const state = {
   firebaseAvailable: true,
-  currentUser: { uid: 'uid-aslab-1' },
+  currentUser: {
+    uid: 'uid-aslab-1',
+    async getIdToken() {
+      return 'mock-id-token-aslab';
+    },
+  },
   collections: {
     pengguna: new Map(),
     laboratorium: new Map(),
@@ -25,17 +30,26 @@ const state = {
   },
   autoIdCounter: 1,
   writesCount: 0,
+  lastFetchCall: null,
+  mockFetchResponse: null,
 };
 
 function resetState() {
   state.firebaseAvailable = true;
-  state.currentUser = { uid: 'uid-aslab-1' };
+  state.currentUser = {
+    uid: 'uid-aslab-1',
+    async getIdToken() {
+      return 'mock-id-token-aslab';
+    },
+  };
   state.collections.pengguna.clear();
   state.collections.laboratorium.clear();
   state.collections.kelas.clear();
   state.collections.keanggotaan.clear();
   state.autoIdCounter = 1;
   state.writesCount = 0;
+  state.lastFetchCall = null;
+  state.mockFetchResponse = null;
 
   // Seed master laboratorium B, C, D, AP
   state.collections.laboratorium.set('lab-b', {
@@ -226,8 +240,40 @@ const {
 } = require('../../src/services/bulk-insert-service.ts');
 
 describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
+  const originalFetch = global.fetch;
+  const originalApiUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
+
   beforeEach(() => {
     resetState();
+    process.env.EXPO_PUBLIC_API_BASE_URL = 'https://proxy-hadirin.test';
+    global.fetch = async (url, init) => {
+      state.lastFetchCall = {
+        url: String(url),
+        method: init?.method,
+        headers: init?.headers,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () =>
+          state.mockFetchResponse ?? {
+            ok: true,
+            data: {
+              totalDiproses: 1,
+              berhasil: 1,
+              gagal: 0,
+              detailGagal: [],
+              akunDiproses: [],
+            },
+          },
+      };
+    };
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    process.env.EXPO_PUBLIC_API_BASE_URL = originalApiUrl;
   });
 
   it('membuat 3 template CSV terpisah sesuai jenis entitas', () => {
@@ -314,11 +360,11 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     );
   });
 
-  it('menyimpan bulk PRAKTIKAN ke kelas tanpa mengubah jadwal/sesi', async () => {
+  it('menyimpan bulk PRAKTIKAN melalui /api/import-pengguna tanpa mengubah jadwal/sesi', async () => {
     const csv = [
-      'nim,nama,email,kodePeserta',
-      '24060124130088,Syafira Azka Ramadhani,azka@hadirin.test,PRK-088',
-      '24060124130089,Binar Ridha Wiritanaya,binar@hadirin.test,PRK-089',
+      'nim,nama,email',
+      '24060124130088,Syafira Azka Ramadhani,praktikan01@hadirin.test',
+      '24060124130089,Binar Ridha Wiritanaya,praktikan02@hadirin.test',
     ].join('\n');
 
     const baris = parseBulkPraktikan(csv);
@@ -333,25 +379,49 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
       assert.equal(hasil.data.gagal, 0);
     }
 
-    const anggota = Array.from(state.collections.keanggotaan.values());
-    assert.equal(anggota.length, 1);
-    assert.equal(anggota[0].uid, 'uid-prk-1');
-    assert.equal(anggota[0].peran, 'PRAKTIKAN');
-    assert.equal(anggota[0].kelasId, 'kelas-jarkom-c1');
+    assert.equal(state.lastFetchCall.url, 'https://proxy-hadirin.test/api/import-pengguna');
+    assert.deepEqual(state.lastFetchCall.body, {
+      peranTarget: 'PRAKTIKAN',
+      kelasId: 'kelas-jarkom-c1',
+      daftarPengguna: [
+        {
+          nomorBaris: 2,
+          nim: '24060124130088',
+          nama: 'Syafira Azka Ramadhani',
+          email: 'praktikan01@hadirin.test',
+        },
+      ],
+    });
   });
 
-  it('menyimpan ASISTEN ke kelas dan menolak akun ber-role ASLAB', async () => {
+  it('mengirim bulk ASISTEN ke /api/import-pengguna dan meneruskan detail gagal akun ASLAB dari server', async () => {
     const csv = [
-      'nim,nama,email',
-      '24060122140101,M Farhan Abdul Azis,farhan@hadirin.test',
-      '24060121130001,Admin Lab,aslab@hadirin.test',
+      'nim,nama,email,mataKuliah,kodeKelas,tahun',
+      '24060122140101,M Farhan Abdul Azis,asisten01@hadirin.test,Jaringan Komputer,C1,2026',
+      '24060121130001,Admin Lab,asisten02@hadirin.test,Jaringan Komputer,C2,2026',
     ].join('\n');
 
     const baris = parseBulkAsisten(csv);
     baris[0].status = 'ACCEPTED';
     baris[1].status = 'ACCEPTED';
 
-    const hasil = await simpanBulkAsisten('kelas-jarkom-c1', baris);
+    state.mockFetchResponse = {
+      ok: true,
+      data: {
+        totalDiproses: 2,
+        berhasil: 1,
+        gagal: 1,
+        detailGagal: [
+          {
+            nomorBaris: 3,
+            pesan: 'Akun ber-role ASLAB tidak dapat ditugaskan sebagai asisten kelas.',
+          },
+        ],
+        akunDiproses: [],
+      },
+    };
+
+    const hasil = await simpanBulkAsisten(baris, 'kelas-jarkom-c1');
     assert.equal(hasil.ok, true);
     if (hasil.ok) {
       assert.equal(hasil.data.totalDiproses, 2);
@@ -360,25 +430,54 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
       assert.ok(hasil.data.detailGagal[0].pesan.includes('ASLAB'));
     }
 
-    const kelas = state.collections.kelas.get('kelas-jarkom-c1');
-    assert.equal(kelas.asistenUid, 'uid-asp-1');
-    assert.deepEqual(kelas.asistenUids, ['uid-asp-1']);
+    assert.equal(state.lastFetchCall.url, 'https://proxy-hadirin.test/api/import-pengguna');
+    assert.equal(state.lastFetchCall.body.peranTarget, 'ASISTEN');
+    assert.equal(state.lastFetchCall.body.kelasId, 'kelas-jarkom-c1');
+    assert.equal(state.lastFetchCall.body.daftarPengguna.length, 2);
   });
 
-  it('mendukung single insert asisten dan menolak duplikat penugasan di kelas yang sama', async () => {
-    const pertama = await simpanSingleAsisten('kelas-jarkom-c1', {
-      nim: '24060122140101',
-      nama: 'M Farhan Abdul Azis',
-      email: 'farhan@hadirin.test',
-    });
+  it('mendukung single insert asisten dan meneruskan penolakan duplikat dari server', async () => {
+    const pertama = await simpanSingleAsisten(
+      {
+        nim: '24060122140101',
+        nama: 'M Farhan Abdul Azis',
+        email: 'asisten01@hadirin.test',
+        mataKuliah: 'Jaringan Komputer',
+        kodeKelas: 'C1',
+        tahun: 2026,
+      },
+      'kelas-jarkom-c1',
+    );
     assert.equal(pertama.ok, true);
     if (pertama.ok) assert.equal(pertama.data.berhasil, 1);
 
-    const kedua = await simpanSingleAsisten('kelas-jarkom-c1', {
-      nim: '24060122140101',
-      nama: 'M Farhan Abdul Azis',
-      email: 'farhan@hadirin.test',
-    });
+    state.mockFetchResponse = {
+      ok: true,
+      data: {
+        totalDiproses: 1,
+        berhasil: 0,
+        gagal: 1,
+        detailGagal: [
+          {
+            nomorBaris: 1,
+            pesan: 'Asisten sudah ditugaskan pada kelas ini.',
+          },
+        ],
+        akunDiproses: [],
+      },
+    };
+
+    const kedua = await simpanSingleAsisten(
+      {
+        nim: '24060122140101',
+        nama: 'M Farhan Abdul Azis',
+        email: 'asisten01@hadirin.test',
+        mataKuliah: 'Jaringan Komputer',
+        kodeKelas: 'C1',
+        tahun: 2026,
+      },
+      'kelas-jarkom-c1',
+    );
     assert.equal(kedua.ok, true);
     if (kedua.ok) {
       assert.equal(kedua.data.berhasil, 0);
