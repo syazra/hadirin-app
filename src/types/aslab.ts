@@ -47,11 +47,24 @@ export interface InputBulkAsisten {
   nim: string;
   nama: string;
   email: string;
+  mataKuliah: string;
+  kodeKelas: string;
+  tahun: number;
 }
 
 export type BarisBulkKelasLab = BarisBulkBase<InputBulkKelasLab>;
 export type BarisBulkPraktikan = BarisBulkBase<InputBulkPraktikan>;
 export type BarisBulkAsisten = BarisBulkBase<InputBulkAsisten>;
+
+export interface AkunDiprosesBulk {
+  nomorBaris: number;
+  nim: string;
+  nama: string;
+  email: string;
+  peran: 'PRAKTIKAN' | 'ASISTEN';
+  passwordDefault: string;
+  akunBaru: boolean;
+}
 
 export interface HasilSimpanBulk {
   totalDiproses: number;
@@ -61,6 +74,7 @@ export interface HasilSimpanBulk {
     nomorBaris: number;
     pesan: string;
   }[];
+  akunDiproses?: AkunDiprosesBulk[];
 }
 
 export interface InputPindahPeserta {

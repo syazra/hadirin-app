@@ -118,12 +118,18 @@ export default function KelasAslabScreen() {
     const hasil = kelasDiedit
       ? await ubahKelasAslab(kelasDiedit.idKelas, {
           namaPraktikum: nilai.namaPraktikum,
+          mataKuliah: nilai.mataKuliah,
+          kodeKelas: nilai.kodeKelas,
+          tahun: nilai.tahun,
           asistenUid: nilai.asistenUid,
           labId: nilai.labId,
           gracePeriodMenit: nilai.gracePeriodMenit,
         })
       : await tambahKelasAslab({
           namaPraktikum: nilai.namaPraktikum,
+          mataKuliah: nilai.mataKuliah,
+          kodeKelas: nilai.kodeKelas,
+          tahun: nilai.tahun,
           asistenUid: nilai.asistenUid,
           labId: nilai.labId,
           gracePeriodMenit: nilai.gracePeriodMenit,
@@ -269,6 +275,7 @@ export default function KelasAslabScreen() {
         visible={formTerbuka}
         mode={kelasDiedit ? 'ubah' : 'tambah'}
         kelasAwal={kelasDiedit}
+        daftarKelas={kelas}
         daftarLab={laboratoriumAktif}
         daftarAsisten={daftarAsisten}
         loading={loadingForm}

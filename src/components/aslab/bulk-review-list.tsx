@@ -1,15 +1,15 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { IconCheck, IconEdit, IconTrash } from '@/components/ui/icons';
-import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
+import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type {
-    BarisBulkBase,
-    InputBulkAsisten,
-    InputBulkKelasLab,
-    InputBulkPraktikan,
-    JenisBulkInsert,
-    StatusBarisBulk,
+  BarisBulkBase,
+  InputBulkAsisten,
+  InputBulkKelasLab,
+  InputBulkPraktikan,
+  JenisBulkInsert,
+  StatusBarisBulk,
 } from '@/types';
 import { formatNamaPraktikum } from '@/utils/bulk-parser';
 
@@ -115,6 +115,25 @@ export function BulkReviewList({
             jenis === 'KELAS_LAB'
               ? (baris.data as Partial<InputBulkKelasLab>)
               : null;
+          const dataAsisten =
+            jenis === 'ASISTEN'
+              ? (baris.data as Partial<InputBulkAsisten>)
+              : null;
+
+          const labelKelasAsisten =
+            dataAsisten?.mataKuliah &&
+            dataAsisten?.kodeKelas &&
+            typeof dataAsisten?.tahun === 'number'
+              ? formatNamaPraktikum(
+                  dataAsisten.mataKuliah,
+                  dataAsisten.kodeKelas,
+                  dataAsisten.tahun,
+                )
+              : [
+                  dataAsisten?.mataKuliah?.trim() || 'Matkul belum diisi',
+                  dataAsisten?.kodeKelas?.trim() || 'Kelas kosong',
+                  dataAsisten?.tahun ?? 'Tahun kosong',
+                ].join(' • ');
 
           return (
             <View
@@ -141,7 +160,8 @@ export function BulkReviewList({
                     <View style={styles.compactBadgeRow}>
                       <View style={styles.compactBadge}>
                         <Text style={styles.compactBadgeText}>
-                          Toleransi {typeof dataKelas.gracePeriodMenit === 'number'
+                          Toleransi{' '}
+                          {typeof dataKelas.gracePeriodMenit === 'number'
                             ? `${dataKelas.gracePeriodMenit} mnt`
                             : 'Belum diisi'}
                         </Text>
@@ -149,6 +169,15 @@ export function BulkReviewList({
                       <View style={styles.compactBadge}>
                         <Text style={styles.compactBadgeText}>
                           Denda Rp{NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+                  {dataAsisten ? (
+                    <View style={styles.compactBadgeRow}>
+                      <View style={styles.compactBadge}>
+                        <Text style={styles.compactBadgeText} numberOfLines={1}>
+                          Kelas: {labelKelasAsisten}
                         </Text>
                       </View>
                     </View>
@@ -186,7 +215,7 @@ export function BulkReviewList({
                 <View style={styles.errorBox}>
                   {baris.pesanError.map((err, idx) => (
                     <Text key={`${baris.idBaris}-err-${idx}`} style={styles.errorText}>
-                      • {err}
+                      - {err}
                     </Text>
                   ))}
                 </View>

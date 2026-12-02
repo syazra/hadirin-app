@@ -22,6 +22,9 @@ const GRACE_PERIOD_MAKS_MENIT = 120;
 
 export interface InputKelasAslab {
   namaPraktikum: string;
+  mataKuliah?: string;
+  kodeKelas?: string;
+  tahun?: number;
   asistenUid: string;
   labId: string;
   gracePeriodMenit: number;
@@ -44,6 +47,39 @@ function keDate(nilai: unknown): Date | null {
     return (nilai as { toDate: () => Date }).toDate();
   }
   return null;
+}
+
+function normalisasiTeks(teks: string): string {
+  return teks.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function ekstrakKomponenNamaPraktikum(
+  namaPraktikum: string,
+  mataKuliahInput?: string,
+  kodeKelasInput?: string,
+  tahunInput?: number,
+): {
+  mataKuliah: string;
+  kodeKelas: string;
+  tahun: number | null;
+} {
+  const match = /^(.+?)\s+([A-Za-z0-9]{2})\s*-\s*(\d{4})$/.exec(
+    namaPraktikum.trim(),
+  );
+
+  const mataKuliah =
+    mataKuliahInput?.trim() || (match ? match[1].trim() : namaPraktikum.trim());
+  const kodeKelas =
+    kodeKelasInput?.trim().toUpperCase() ||
+    (match ? match[2].toUpperCase() : '');
+  const tahun =
+    typeof tahunInput === 'number' && Number.isInteger(tahunInput)
+      ? tahunInput
+      : match
+        ? Number(match[3])
+        : null;
+
+  return { mataKuliah, kodeKelas, tahun };
 }
 
 function validasiRentangAngka(
@@ -82,10 +118,56 @@ async function pastikanAslabAktif(
   return null;
 }
 
+async function pastikanAsistenTidakBentrokRombel(
+  db: ReturnType<typeof getFirebaseServices>['db'],
+  asistenUid: string,
+  mataKuliah: string,
+  tahun: number | null,
+  kecualikanKelasId?: string,
+): Promise<Hasil | null> {
+  if (!mataKuliah.trim() || tahun === null) return null;
+
+  const snapKelasAsisten = await getDocs(
+    query(
+      collection(db, 'kelas'),
+      where('asistenUid', '==', asistenUid),
+      where('diarsipkan', '==', false),
+    ),
+  );
+
+  const targetMatkulNorm = normalisasiTeks(mataKuliah);
+
+  for (const dok of snapKelasAsisten.docs) {
+    if (kecualikanKelasId && dok.id === kecualikanKelasId) continue;
+    const raw = dok.data() ?? {};
+    const komponen = ekstrakKomponenNamaPraktikum(
+      String(raw.namaPraktikum ?? ''),
+      typeof raw.mataKuliah === 'string' ? raw.mataKuliah : undefined,
+      typeof raw.kodeKelas === 'string' ? raw.kodeKelas : undefined,
+      typeof raw.tahun === 'number' ? raw.tahun : undefined,
+    );
+
+    if (
+      normalisasiTeks(komponen.mataKuliah) === targetMatkulNorm &&
+      komponen.tahun === tahun
+    ) {
+      return gagal(
+        'INPUT_TIDAK_VALID',
+        `Asisten tersebut sudah mengampu ${String(raw.namaPraktikum ?? 'kelas lain')}. Satu asisten tidak boleh mengampu dua rombel mata kuliah yang sama pada tahun ${tahun}.`,
+      );
+    }
+  }
+
+  return null;
+}
+
 function petakanDokumenKelas(idKelas: string, d: Record<string, unknown>): Kelas {
   return {
     idKelas,
     namaPraktikum: String(d.namaPraktikum ?? ''),
+    mataKuliah: typeof d.mataKuliah === 'string' ? d.mataKuliah : undefined,
+    kodeKelas: typeof d.kodeKelas === 'string' ? d.kodeKelas : undefined,
+    tahun: typeof d.tahun === 'number' ? d.tahun : undefined,
     asistenUid: String(d.asistenUid ?? ''),
     labId: typeof d.labId === 'string' && d.labId.trim() ? d.labId : null,
     gracePeriodMenit:
@@ -205,11 +287,28 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
     return gagal('INPUT_TIDAK_VALID', errGrace);
   }
 
+  const komponen = ekstrakKomponenNamaPraktikum(
+    nama,
+    input.mataKuliah,
+    input.kodeKelas,
+    input.tahun,
+  );
+
   try {
+    const gagalBentrok = await pastikanAsistenTidakBentrokRombel(
+      db,
+      asistenUid,
+      komponen.mataKuliah,
+      komponen.tahun,
+    );
+    if (gagalBentrok) return gagalBentrok;
+
     await addDoc(collection(db, 'kelas'), {
       namaPraktikum: nama,
+      mataKuliah: komponen.mataKuliah,
+      ...(komponen.kodeKelas ? { kodeKelas: komponen.kodeKelas } : {}),
+      ...(komponen.tahun !== null ? { tahun: komponen.tahun } : {}),
       asistenUid,
-      asistenUids: [asistenUid],
       labId,
       gracePeriodMenit: input.gracePeriodMenit,
       nominalDenda: NOMINAL_DENDA_TETAP_RUPIAH,
@@ -232,6 +331,9 @@ export async function ubahKelasAslab(
     Pick<
       Kelas,
       | 'namaPraktikum'
+      | 'mataKuliah'
+      | 'kodeKelas'
+      | 'tahun'
       | 'asistenUid'
       | 'labId'
       | 'gracePeriodMenit'
@@ -275,7 +377,16 @@ export async function ubahKelasAslab(
         `Nama praktikum maksimal ${PANJANG_MAKS_NAMA} karakter.`,
       );
     }
+    const komponen = ekstrakKomponenNamaPraktikum(
+      nama,
+      data.mataKuliah,
+      data.kodeKelas,
+      data.tahun,
+    );
     payload.namaPraktikum = nama;
+    payload.mataKuliah = komponen.mataKuliah;
+    if (komponen.kodeKelas) payload.kodeKelas = komponen.kodeKelas;
+    if (komponen.tahun !== null) payload.tahun = komponen.tahun;
   }
 
   if (data.asistenUid !== undefined) {
@@ -284,7 +395,6 @@ export async function ubahKelasAslab(
       return gagal('INPUT_TIDAK_VALID', 'Asisten pengampu wajib dipilih.');
     }
     payload.asistenUid = asistenUid;
-    payload.asistenUids = [asistenUid];
   }
 
   if (data.labId !== undefined) {
@@ -345,6 +455,33 @@ export async function ubahKelasAslab(
       if (gagalSesi) return gagalSesi;
     }
 
+    const asistenFinal = String(
+      payload.asistenUid ?? kelasSaatIni?.asistenUid ?? '',
+    ).trim();
+    const komponenFinal = ekstrakKomponenNamaPraktikum(
+      String(payload.namaPraktikum ?? kelasSaatIni?.namaPraktikum ?? ''),
+      typeof (payload.mataKuliah ?? kelasSaatIni?.mataKuliah) === 'string'
+        ? String(payload.mataKuliah ?? kelasSaatIni?.mataKuliah)
+        : undefined,
+      typeof (payload.kodeKelas ?? kelasSaatIni?.kodeKelas) === 'string'
+        ? String(payload.kodeKelas ?? kelasSaatIni?.kodeKelas)
+        : undefined,
+      typeof (payload.tahun ?? kelasSaatIni?.tahun) === 'number'
+        ? Number(payload.tahun ?? kelasSaatIni?.tahun)
+        : undefined,
+    );
+
+    if (asistenFinal && payload.diarsipkan !== true) {
+      const gagalBentrok = await pastikanAsistenTidakBentrokRombel(
+        db,
+        asistenFinal,
+        komponenFinal.mataKuliah,
+        komponenFinal.tahun,
+        id,
+      );
+      if (gagalBentrok) return gagalBentrok;
+    }
+
     await updateDoc(kelasRef, payload);
     return { ok: true, data: undefined };
   } catch (error) {
@@ -385,8 +522,27 @@ export async function pulihkanKelasAslab(idKelas: string): Promise<Hasil> {
     if (!snap.exists()) {
       return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
     }
-    if (snap.data()?.diarsipkan !== true) {
+    const data = snap.data() ?? {};
+    if (data.diarsipkan !== true) {
       return gagal('INPUT_TIDAK_VALID', 'Kelas ini tidak sedang diarsipkan.');
+    }
+
+    const asistenUid = String(data.asistenUid ?? '').trim();
+    if (asistenUid) {
+      const komponen = ekstrakKomponenNamaPraktikum(
+        String(data.namaPraktikum ?? ''),
+        typeof data.mataKuliah === 'string' ? data.mataKuliah : undefined,
+        typeof data.kodeKelas === 'string' ? data.kodeKelas : undefined,
+        typeof data.tahun === 'number' ? data.tahun : undefined,
+      );
+      const gagalBentrok = await pastikanAsistenTidakBentrokRombel(
+        db,
+        asistenUid,
+        komponen.mataKuliah,
+        komponen.tahun,
+        id,
+      );
+      if (gagalBentrok) return gagalBentrok;
     }
 
     await updateDoc(kelasRef, {
@@ -437,15 +593,27 @@ export async function pulihkanKelasAsisten(idKelas: string): Promise<Hasil> {
       return gagal('INPUT_TIDAK_VALID', 'Kelas ini tidak sedang diarsipkan.');
     }
 
-    const asistenUids = Array.isArray(data.asistenUids)
-      ? (data.asistenUids as unknown[])
-      : [];
-    if (data.asistenUid !== user.uid && !asistenUids.includes(user.uid)) {
+    if (data.asistenUid !== user.uid) {
       return gagal(
         'TIDAK_BERWENANG',
         'Anda tidak berwenang memulihkan kelas ini.',
       );
     }
+
+    const komponen = ekstrakKomponenNamaPraktikum(
+      String(data.namaPraktikum ?? ''),
+      typeof data.mataKuliah === 'string' ? data.mataKuliah : undefined,
+      typeof data.kodeKelas === 'string' ? data.kodeKelas : undefined,
+      typeof data.tahun === 'number' ? data.tahun : undefined,
+    );
+    const gagalBentrok = await pastikanAsistenTidakBentrokRombel(
+      db,
+      user.uid,
+      komponen.mataKuliah,
+      komponen.tahun,
+      id,
+    );
+    if (gagalBentrok) return gagalBentrok;
 
     await updateDoc(kelasRef, {
       diarsipkan: false,
@@ -573,13 +741,7 @@ export async function arsipkanKelas(idKelas: string): Promise<Hasil> {
     }
 
     const kelasSaatIni = snap.data();
-    const asistenUids = Array.isArray(kelasSaatIni?.asistenUids)
-      ? kelasSaatIni.asistenUids
-      : [];
-    if (
-      !kelasSaatIni ||
-      (kelasSaatIni.asistenUid !== user.uid && !asistenUids.includes(user.uid))
-    ) {
+    if (!kelasSaatIni || kelasSaatIni.asistenUid !== user.uid) {
       return gagal(
         'TIDAK_BERWENANG',
         'Anda tidak berwenang mengarsipkan kelas ini.',
@@ -678,62 +840,22 @@ export function listenKelasAsisten(
     where('asistenUid', '==', uidBersih),
     ...syaratArsip,
   );
-  const kueriTambahan = query(
-    collection(db, 'kelas'),
-    where('asistenUids', 'array-contains', uidBersih),
-    ...syaratArsip,
-  );
 
-  let kelasUtama: Kelas[] = [];
-  let kelasTambahan: Kelas[] = [];
-  let berhenti = false;
-  const kirimGabungan = () => {
-    if (berhenti) return;
-    const gabungan = new Map<string, Kelas>();
-    for (const kelas of [...kelasUtama, ...kelasTambahan]) {
-      gabungan.set(kelas.idKelas, kelas);
-    }
-    const daftarKelas = [...gabungan.values()];
-    daftarKelas.sort((a, b) => {
-      const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
-      const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
-      return waktuB - waktuA;
-    });
-    callback(daftarKelas);
-  };
-  const tanganiError = (error: Error) => {
-    if (berhenti) return;
-    berhenti = true;
-    unsubscribeUtama();
-    unsubscribeTambahan();
-    onError(error);
-  };
-  let unsubscribeUtama = () => {};
-  let unsubscribeTambahan = () => {};
-  unsubscribeUtama = onSnapshot(
+  return onSnapshot(
     kueriUtama,
     (snapshot) => {
-      kelasUtama = snapshot.docs.map((docSnap) =>
+      const daftarKelas = snapshot.docs.map((docSnap) =>
         petakanDokumenKelas(docSnap.id, docSnap.data()),
       );
-      kirimGabungan();
+      daftarKelas.sort((a, b) => {
+        const waktuA = a.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        const waktuB = b.dibuatPada?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        return waktuB - waktuA;
+      });
+      callback(daftarKelas);
     },
-    tanganiError,
-  );
-  unsubscribeTambahan = onSnapshot(
-    kueriTambahan,
-    (snapshot) => {
-      kelasTambahan = snapshot.docs.map((docSnap) =>
-        petakanDokumenKelas(docSnap.id, docSnap.data()),
-      );
-      kirimGabungan();
+    (error) => {
+      onError(error);
     },
-    tanganiError,
   );
-
-  return () => {
-    berhenti = true;
-    unsubscribeUtama();
-    unsubscribeTambahan();
-  };
 }

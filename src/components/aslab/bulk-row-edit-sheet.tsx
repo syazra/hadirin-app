@@ -22,7 +22,12 @@ import {
   type JenisBulkInsert,
   type KodeLab,
 } from '@/types';
-import { formatNamaPraktikum, isKodeLabValid } from '@/utils/bulk-parser';
+import {
+  formatNamaPraktikum,
+  isKodeLabValid,
+  validasiBarisAsisten,
+  validasiBarisPraktikan,
+} from '@/utils/bulk-parser';
 
 type AnyBarisBulk = BarisBulkBase<
   InputBulkKelasLab | InputBulkPraktikan | InputBulkAsisten
@@ -48,11 +53,19 @@ export function BulkRowEditSheet({
     InputBulkPraktikan & InputBulkAsisten
   >;
 
-  // State khusus KELAS_LAB
-  const [mataKuliah, setMataKuliah] = useState(dataKelasAwal.mataKuliah ?? '');
-  const [kodeKelas, setKodeKelas] = useState(dataKelasAwal.kodeKelas ?? '');
+  // State khusus KELAS_LAB & mapping kelas ASISTEN
+  const [mataKuliah, setMataKuliah] = useState(
+    dataKelasAwal.mataKuliah ?? dataOrangAwal.mataKuliah ?? '',
+  );
+  const [kodeKelas, setKodeKelas] = useState(
+    dataKelasAwal.kodeKelas ?? dataOrangAwal.kodeKelas ?? '',
+  );
   const [tahun, setTahun] = useState(
-    dataKelasAwal.tahun !== undefined ? String(dataKelasAwal.tahun) : '2026',
+    dataKelasAwal.tahun !== undefined
+      ? String(dataKelasAwal.tahun)
+      : dataOrangAwal.tahun !== undefined
+        ? String(dataOrangAwal.tahun)
+        : '2026',
   );
   const [kodeLab, setKodeLab] = useState<KodeLab>(dataKelasAwal.kodeLab ?? 'B');
   const [gracePeriodMenit, setGracePeriodMenit] = useState(
@@ -166,24 +179,18 @@ export function BulkRowEditSheet({
     const namaClean = nama.trim();
     const emailClean = email.trim().toLowerCase();
 
-    const errors: string[] = [];
-    if (!nimClean) errors.push('NIM wajib diisi.');
-    if (!namaClean) errors.push('Nama wajib diisi.');
-    if (!emailClean || !emailClean.includes('@')) {
-      errors.push('Format email tidak valid.');
-    }
-
-    if (errors.length > 0) {
-      Alert.alert('Data belum lengkap', errors.join('\n'));
-      return;
-    }
-
     if (jenis === 'PRAKTIKAN') {
       const dataBaru: InputBulkPraktikan = {
         nim: nimClean,
         nama: namaClean,
         email: emailClean,
       };
+      const { pesanError } = validasiBarisPraktikan(dataBaru);
+      if (pesanError.length > 0) {
+        Alert.alert('Data belum valid', pesanError.join('\n'));
+        return;
+      }
+
       onSimpanBaris({
         ...baris,
         data: dataBaru,
@@ -194,11 +201,25 @@ export function BulkRowEditSheet({
       return;
     }
 
+    const mkClean = mataKuliah.trim();
+    const kelasClean = kodeKelas.trim().toUpperCase();
+    const tahunAngka = Number(tahun.trim());
+
     const dataBaru: InputBulkAsisten = {
       nim: nimClean,
       nama: namaClean,
       email: emailClean,
+      mataKuliah: mkClean,
+      kodeKelas: kelasClean,
+      tahun: Number.isInteger(tahunAngka) ? tahunAngka : Number.NaN,
     };
+
+    const { pesanError } = validasiBarisAsisten(dataBaru);
+    if (pesanError.length > 0) {
+      Alert.alert('Data belum valid', pesanError.join('\n'));
+      return;
+    }
+
     onSimpanBaris({
       ...baris,
       data: dataBaru,
@@ -359,9 +380,43 @@ export function BulkRowEditSheet({
               value={email}
               keyboardType="email-address"
               autoCapitalize="none"
-              placeholder="nama@hadirin.test"
+              placeholder={
+                jenis === 'ASISTEN'
+                  ? 'asisten01@hadirin.test'
+                  : 'praktikan01@hadirin.test'
+              }
               onChangeText={setEmail}
             />
+            {jenis === 'ASISTEN' ? (
+              <>
+                <TextField
+                  label="Mata Kuliah"
+                  value={mataKuliah}
+                  placeholder="Contoh: Jaringan Komputer"
+                  onChangeText={setMataKuliah}
+                />
+                <View style={styles.rowTwo}>
+                  <View style={styles.col}>
+                    <TextField
+                      label="Kode Kelas"
+                      value={kodeKelas}
+                      autoCapitalize="characters"
+                      placeholder="C1"
+                      onChangeText={setKodeKelas}
+                    />
+                  </View>
+                  <View style={styles.col}>
+                    <TextField
+                      label="Tahun"
+                      value={tahun}
+                      keyboardType="number-pad"
+                      placeholder="2026"
+                      onChangeText={setTahun}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : null}
           </View>
         )}
 

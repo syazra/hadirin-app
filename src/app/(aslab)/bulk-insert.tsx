@@ -80,7 +80,7 @@ export default function BulkInsertScreen() {
   const [barisDiedit, setBarisDiedit] = useState<AnyBarisBulk | null>(null);
   const [menyimpan, setMenyimpan] = useState(false);
 
-  // State Single Insert: Kelas/Lab
+  // State Single Insert: Kelas/Lab & Mapping Kelas Asisten
   const [singleMk, setSingleMk] = useState('');
   const [singleKodeKelas, setSingleKodeKelas] = useState('');
   const [singleTahun, setSingleTahun] = useState('2026');
@@ -228,7 +228,7 @@ export default function BulkInsertScreen() {
   const eksekusiSimpanBulk = async () => {
     if (menyimpan) return;
 
-    if (jenisAktif !== 'KELAS_LAB' && !kelasIdTerpilih) {
+    if (jenisAktif === 'PRAKTIKAN' && !kelasIdTerpilih) {
       Alert.alert('Kelas belum dipilih', 'Pilih kelas praktikum tujuan terlebih dahulu.');
       return;
     }
@@ -252,10 +252,7 @@ export default function BulkInsertScreen() {
                 kelasIdTerpilih,
                 daftarBaris as BarisBulkPraktikan[],
               )
-            : await simpanBulkAsisten(
-                kelasIdTerpilih,
-                daftarBaris as BarisBulkAsisten[],
-              );
+            : await simpanBulkAsisten(daftarBaris as BarisBulkAsisten[]);
 
       if (!hasil.ok) {
         Alert.alert('Gagal menyimpan', hasil.pesan);
@@ -270,7 +267,7 @@ export default function BulkInsertScreen() {
 
       if (hasil.data.berhasil > 0) {
         setDaftarBaris((prev) => prev.filter((b) => b.status !== 'ACCEPTED'));
-        if (jenisAktif === 'KELAS_LAB') {
+        if (jenisAktif === 'KELAS_LAB' || jenisAktif === 'ASISTEN') {
           muatUlangKelas();
         }
       }
@@ -330,12 +327,12 @@ export default function BulkInsertScreen() {
         return;
       }
 
-      if (!kelasIdTerpilih) {
-        Alert.alert('Kelas belum dipilih', 'Pilih kelas praktikum tujuan terlebih dahulu.');
-        return;
-      }
-
       if (jenisAktif === 'PRAKTIKAN') {
+        if (!kelasIdTerpilih) {
+          Alert.alert('Kelas belum dipilih', 'Pilih kelas praktikum tujuan terlebih dahulu.');
+          return;
+        }
+
         const hasil = await simpanSinglePraktikan(kelasIdTerpilih, {
           nim: singleNim.trim(),
           nama: singleNama.trim(),
@@ -358,10 +355,29 @@ export default function BulkInsertScreen() {
         return;
       }
 
-      const hasil = await simpanSingleAsisten(kelasIdTerpilih, {
+      const tahunAngka = Number(singleTahun.trim());
+      if (
+        !singleNim.trim() ||
+        !singleNama.trim() ||
+        !singleEmail.trim() ||
+        !singleMk.trim() ||
+        !singleKodeKelas.trim() ||
+        !Number.isInteger(tahunAngka)
+      ) {
+        Alert.alert(
+          'Input tidak lengkap',
+          'Isi NIM, nama, email asisten, mata kuliah, kode kelas, dan tahun.',
+        );
+        return;
+      }
+
+      const hasil = await simpanSingleAsisten({
         nim: singleNim.trim(),
         nama: singleNama.trim(),
         email: singleEmail.trim().toLowerCase(),
+        mataKuliah: singleMk.trim(),
+        kodeKelas: singleKodeKelas.trim().toUpperCase(),
+        tahun: tahunAngka,
       });
 
       if (!hasil.ok) {
@@ -373,10 +389,15 @@ export default function BulkInsertScreen() {
         return;
       }
 
-      Alert.alert('Berhasil', 'Asisten praktikum ditugaskan ke kelas.');
+      Alert.alert(
+        'Berhasil',
+        `Asisten ditugaskan ke kelas "${formatNamaPraktikum(singleMk, singleKodeKelas, tahunAngka)}".`,
+      );
       setSingleNim('');
       setSingleNama('');
       setSingleEmail('');
+      setSingleKodeKelas('');
+      muatUlangKelas();
     } finally {
       setMenyimpan(false);
     }
@@ -416,8 +437,8 @@ export default function BulkInsertScreen() {
             })}
           </View>
 
-          {/* Pemilih Kelas Tujuan (khusus Praktikan & Asisten) */}
-          {jenisAktif !== 'KELAS_LAB' ? (
+          {/* Pemilih Kelas Tujuan (khusus Praktikan; Asisten dipetakan per baris dari mataKuliah, kodeKelas, tahun) */}
+          {jenisAktif === 'PRAKTIKAN' ? (
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Kelas Praktikum Tujuan</Text>
               <Pressable
@@ -659,9 +680,43 @@ export default function BulkInsertScreen() {
                     value={singleEmail}
                     keyboardType="email-address"
                     autoCapitalize="none"
-                    placeholder="nama@hadirin.test"
+                    placeholder={
+                      jenisAktif === 'ASISTEN'
+                        ? 'asisten01@hadirin.test'
+                        : 'praktikan01@hadirin.test'
+                    }
                     onChangeText={setSingleEmail}
                   />
+                  {jenisAktif === 'ASISTEN' ? (
+                    <>
+                      <TextField
+                        label="Mata Kuliah"
+                        value={singleMk}
+                        placeholder="Contoh: Jaringan Komputer"
+                        onChangeText={setSingleMk}
+                      />
+                      <View style={styles.rowTwo}>
+                        <View style={styles.col}>
+                          <TextField
+                            label="Kode Kelas"
+                            value={singleKodeKelas}
+                            autoCapitalize="characters"
+                            placeholder="C1"
+                            onChangeText={setSingleKodeKelas}
+                          />
+                        </View>
+                        <View style={styles.col}>
+                          <TextField
+                            label="Tahun"
+                            value={singleTahun}
+                            keyboardType="number-pad"
+                            placeholder="2026"
+                            onChangeText={setSingleTahun}
+                          />
+                        </View>
+                      </View>
+                    </>
+                  ) : null}
                 </View>
               )}
 
