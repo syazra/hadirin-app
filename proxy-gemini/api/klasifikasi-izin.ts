@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 export const KATEGORI_IZIN = ['SAKIT', 'IZIN', 'ALPHA'] as const;
 export const VERSI_KATEGORI_AI = 'sakit-delegasi-lomba-alpha-v1';
@@ -49,6 +49,10 @@ export interface FieldAiTersimpan {
     versiKategoriAi: string;
 }
 
+export type HasilSimpanFieldAi =
+    | { disimpan: true }
+    | { disimpan: false; kategoriTersimpan: KategoriIzin };
+
 export interface DependensiKlasifikasiIzin {
     verifikasiToken: (token: string) => Promise<{ uid: string }>;
     ambilPeran: (uid: string) => Promise<string | null>;
@@ -59,8 +63,35 @@ export interface DependensiKlasifikasiIzin {
         asistenUids: string[];
     } | null>;
     klasifikasikan: (alasan: string) => Promise<{ teks: string; model: string }>;
-    simpanFieldAi: (idIzin: string, fields: FieldAiTersimpan) => Promise<void>;
+    simpanFieldAi: (idIzin: string, fields: FieldAiTersimpan) => Promise<HasilSimpanFieldAi | void>;
     model: string;
+}
+
+export function buatSimpanFieldAiFirestore(
+    db: Pick<Firestore, 'collection' | 'runTransaction'>,
+): (idIzin: string, fields: FieldAiTersimpan) => Promise<HasilSimpanFieldAi> {
+    return async (idIzin, fields) => {
+        const izinRef = db.collection('izin').doc(idIzin);
+        return db.runTransaction(async (tx) => {
+            const snap = await tx.get(izinRef);
+            const data = snap.exists ? snap.data() : undefined;
+
+            if (
+                data &&
+                data.statusAi === 'SUKSES' &&
+                data.versiKategoriAi === VERSI_KATEGORI_AI &&
+                adalahKategori(data.kategoriAi)
+            ) {
+                return { disimpan: false, kategoriTersimpan: data.kategoriAi };
+            }
+
+            tx.update(izinRef, {
+                ...fields,
+                waktuAi: FieldValue.serverTimestamp(),
+            });
+            return { disimpan: true };
+        });
+    };
 }
 
 type StatusKlasifikasi = 'TIMEOUT' | 'KUOTA_HABIS' | 'JARINGAN';
