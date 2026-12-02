@@ -133,6 +133,8 @@ for (const options of [
   { env: { EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: '' } },
   { env: { EXPO_PUBLIC_DEMO_ASISTEN_PASSWORD: '' } },
   { env: { EXPO_PUBLIC_DEMO_PRAKTIKAN_EMAIL: '' } },
+  { env: { EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: 'hadirin-production' }, projectId: 'hadirin-production' },
+  { env: { EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: 'hadirin-prod' }, projectId: 'hadirin-prod' },
   { projectId: 'hadirin-production' },
   { currentUser: { uid: 'manual' } },
 ]) {
