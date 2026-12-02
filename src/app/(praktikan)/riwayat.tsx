@@ -1,5 +1,12 @@
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RiwayatItem } from '@/components/praktikan/riwayat-item';
@@ -10,7 +17,8 @@ import {
   type DropdownOption,
 } from '@/components/ui/dropdown-select';
 import { EmptyState } from '@/components/ui/empty-state';
-import { IconCheckCircle } from '@/components/ui/icons';
+import { ErrorState } from '@/components/ui/error-state';
+import { IconAlertCircle, IconCheckCircle } from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
 import { EnterView, PopBadge } from '@/components/ui/motion';
 import { getStaggerDelay } from '@/constants/motion';
@@ -23,7 +31,9 @@ const FILTER_SEMUA_MATKUL = 'SEMUA';
 export default function RiwayatScreen() {
   const insets = useSafeAreaInsets();
   const { pengguna } = useAuth();
-  const { riwayat, loading, error } = useRiwayatKehadiran(pengguna?.uid ?? '');
+  const { riwayat, loading, error, cobaLagi } = useRiwayatKehadiran(
+    pengguna?.uid ?? '',
+  );
   const [filterKelasId, setFilterKelasId] = useState<string>(
     FILTER_SEMUA_MATKUL,
   );
@@ -103,6 +113,13 @@ export default function RiwayatScreen() {
         { paddingBottom: 36 + insets.bottom },
       ]}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={false}
+          onRefresh={cobaLagi}
+          tintColor={Colors.light.primary}
+        />
+      }
     >
       {riwayat.length > 0 && (
         <>
@@ -144,7 +161,23 @@ export default function RiwayatScreen() {
         <LoadingState pesan="Memuat riwayat presensi..." layarPenuh={false} />
       ) : riwayatTampil.length > 0 ? (
         <>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? (
+            <View style={styles.errorBanner}>
+              <IconAlertCircle size={15} color={Colors.light.danger} />
+              <Text style={styles.errorText}>{error}</Text>
+              <Pressable
+                onPress={cobaLagi}
+                accessibilityRole="button"
+                accessibilityLabel="Coba muat ulang riwayat presensi"
+                style={({ pressed }) => [
+                  styles.retryButton,
+                  pressed && styles.retryButtonPressed,
+                ]}
+              >
+                <Text style={styles.retryButtonText}>Coba Lagi</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           <View style={styles.daftar}>
             {riwayatTampil.map((item, index) => (
@@ -165,7 +198,12 @@ export default function RiwayatScreen() {
           />
         </View>
       ) : error ? (
-        <Text style={styles.error}>{error}</Text>
+        <ErrorState
+          judul="Gagal memuat riwayat presensi"
+          pesan={error}
+          onCobaLagi={cobaLagi}
+          layarPenuh={false}
+        />
       ) : (
         <View style={styles.emptyWrap}>
           <EmptyState
@@ -233,10 +271,36 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
   },
-  error: {
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.light.dangerSoft,
+  },
+  errorText: {
+    flex: 1,
     fontFamily: Fonts.sansMedium,
     color: Colors.light.danger,
-    fontSize: 12.5,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  retryButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    borderColor: Colors.light.danger,
+    backgroundColor: Colors.light.card,
+  },
+  retryButtonPressed: {
+    opacity: 0.72,
+  },
+  retryButtonText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 11.5,
+    color: Colors.light.danger,
   },
 });
