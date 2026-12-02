@@ -192,6 +192,8 @@ function buatSeedRoster(
         judul: 'Pertemuan 1',
         labId: 'lab-b',
         lokasi: 'Lab B',
+        waktuMulai: new Date(WAKTU_SERVER - 10 * 60_000),
+        waktuSelesai: new Date(Date.now() + 60 * 60_000),
         statusSesi: 'BELUM_DIBUKA',
         diarsipkan: false,
       },
@@ -539,4 +541,116 @@ test('menolak konflik lock pada asisten, praktikan ke-20, guard kelas, dan reque
   const gagal = [r1, r2].filter((r) => r.status === 'rejected');
   assert.equal(sukses.length, 1);
   assert.equal(gagal.length, 1);
+});
+
+test('mengizinkan buka sesi dengan waktuSelesai opsional (null) saat waktuMulai sudah masuk', async () => {
+  const entries = buatSeedRoster(2).map(([k, v]): [string, Record<string, unknown>] =>
+    k === `sesi/${SESI_ID}` ? [k, { ...v, waktuSelesai: null }] : [k, v],
+  );
+  const { db, store } = buatMockFirestore(entries);
+
+  const hasil = await prosesBukaSesi(db, ASISTEN_UID, SESI_ID, WAKTU_SERVER);
+  assert.equal(hasil.statusSesi, 'DIBUKA');
+  assert.equal(store.get(`sesi/${SESI_ID}`)?.statusSesi, 'DIBUKA');
+});
+
+test('menolak buka sesi jika jadwal belum dimulai, sudah berakhir, atau tidak valid', async () => {
+  const sebelumMulai = buatSeedRoster(1).map(([k, v]): [string, Record<string, unknown>] =>
+    k === `sesi/${SESI_ID}`
+      ? [
+          k,
+          {
+            ...v,
+            waktuMulai: new Date(WAKTU_SERVER + 10 * 60_000),
+            waktuSelesai: new Date(WAKTU_SERVER + 70 * 60_000),
+          },
+        ]
+      : [k, v],
+  );
+  await assert.rejects(
+    () =>
+      prosesBukaSesi(
+        buatMockFirestore(sebelumMulai).db,
+        ASISTEN_UID,
+        SESI_ID,
+        WAKTU_SERVER,
+      ),
+    (err: unknown) =>
+      err instanceof SesiStatusError &&
+      err.status === 409 &&
+      err.alasan === 'INPUT_TIDAK_VALID',
+  );
+
+  const sudahBerakhir = buatSeedRoster(1).map(([k, v]): [string, Record<string, unknown>] =>
+    k === `sesi/${SESI_ID}`
+      ? [
+          k,
+          {
+            ...v,
+            waktuMulai: new Date(WAKTU_SERVER - 70 * 60_000),
+            waktuSelesai: new Date(WAKTU_SERVER - 1_000),
+          },
+        ]
+      : [k, v],
+  );
+  await assert.rejects(
+    () =>
+      prosesBukaSesi(
+        buatMockFirestore(sudahBerakhir).db,
+        ASISTEN_UID,
+        SESI_ID,
+        WAKTU_SERVER,
+      ),
+    (err: unknown) =>
+      err instanceof SesiStatusError &&
+      err.status === 409 &&
+      err.alasan === 'SUDAH_DITUTUP',
+  );
+
+  const tanpaWaktuMulai = buatSeedRoster(1).map(([k, v]): [string, Record<string, unknown>] => {
+    if (k !== `sesi/${SESI_ID}`) return [k, v];
+    const rest = { ...v };
+    delete rest.waktuMulai;
+    return [k, rest];
+  });
+  await assert.rejects(
+    () =>
+      prosesBukaSesi(
+        buatMockFirestore(tanpaWaktuMulai).db,
+        ASISTEN_UID,
+        SESI_ID,
+        WAKTU_SERVER,
+      ),
+    (err: unknown) =>
+      err instanceof SesiStatusError &&
+      err.status === 422 &&
+      err.alasan === 'INPUT_TIDAK_VALID',
+  );
+
+  const selesaiSebelumMulai = buatSeedRoster(1).map(
+    ([k, v]): [string, Record<string, unknown>] =>
+      k === `sesi/${SESI_ID}`
+        ? [
+            k,
+            {
+              ...v,
+              waktuMulai: new Date(WAKTU_SERVER - 10 * 60_000),
+              waktuSelesai: new Date(WAKTU_SERVER - 20 * 60_000),
+            },
+          ]
+        : [k, v],
+  );
+  await assert.rejects(
+    () =>
+      prosesBukaSesi(
+        buatMockFirestore(selesaiSebelumMulai).db,
+        ASISTEN_UID,
+        SESI_ID,
+        WAKTU_SERVER,
+      ),
+    (err: unknown) =>
+      err instanceof SesiStatusError &&
+      err.status === 422 &&
+      err.alasan === 'INPUT_TIDAK_VALID',
+  );
 });
