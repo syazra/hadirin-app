@@ -1,20 +1,18 @@
 import {
   addDoc,
-  arrayUnion,
   collection,
   doc,
   getDoc,
   getDocs,
   query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   where,
 } from '@react-native-firebase/firestore';
 
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import type {
+  AkunDiprosesBulk,
   AlasanGagal,
   BarisBulkAsisten,
   BarisBulkKelasLab,
@@ -79,14 +77,6 @@ function gagal(error: unknown): Hasil<never> {
   };
 }
 
-interface DokumenPengguna {
-  uid: string;
-  nama: string;
-  nim: string;
-  email: string;
-  peran: string;
-}
-
 async function pastikanPenggunaAslab(): Promise<Hasil<never> | null> {
   const { auth, db } = getFirebaseServices();
   const uid = auth.currentUser?.uid;
@@ -105,56 +95,6 @@ async function pastikanPenggunaAslab(): Promise<Hasil<never> | null> {
       alasan: 'TIDAK_BERWENANG',
       pesan: 'Hanya Asisten Laboratorium (Aslab) yang dapat melakukan bulk insert.',
     };
-  }
-
-  return null;
-}
-
-async function cariPenggunaByNimAtauEmail(
-  nim: string,
-  email: string,
-  peranTarget: 'PRAKTIKAN' | 'ASISTEN',
-): Promise<DokumenPengguna | null> {
-  const { db } = getFirebaseServices();
-
-  const snapNim = await getDocs(
-    query(
-      collection(db, 'pengguna'),
-      where('peran', '==', peranTarget),
-      where('nim', '==', nim),
-    ),
-  );
-  if (!snapNim.empty) {
-    const dok = snapNim.docs[0];
-    const raw = dok.data();
-    return {
-      uid: dok.id,
-      nama: String(raw.nama ?? ''),
-      nim: String(raw.nim ?? nim),
-      email: String(raw.email ?? email),
-      peran: String(raw.peran ?? peranTarget),
-    };
-  }
-
-  if (email) {
-    const snapEmail = await getDocs(
-      query(
-        collection(db, 'pengguna'),
-        where('peran', '==', peranTarget),
-        where('email', '==', email.toLowerCase()),
-      ),
-    );
-    if (!snapEmail.empty) {
-      const dok = snapEmail.docs[0];
-      const raw = dok.data();
-      return {
-        uid: dok.id,
-        nama: String(raw.nama ?? ''),
-        nim: String(raw.nim ?? nim),
-        email: String(raw.email ?? email),
-        peran: String(raw.peran ?? peranTarget),
-      };
-    }
   }
 
   return null;
@@ -273,7 +213,6 @@ export async function simpanBulkKelasLab(
           kodeKelas: inputLengkap.kodeKelas,
           tahun: inputLengkap.tahun,
           asistenUid: '',
-          asistenUids: [],
           labId,
           kodeLab: inputLengkap.kodeLab,
           gracePeriodMenit: inputLengkap.gracePeriodMenit,
@@ -320,15 +259,25 @@ export async function simpanSingleKelasLab(
   return simpanBulkKelasLab([barisTunggal]);
 }
 
-/**
- * S4-03: Simpan bulk praktikan ke kelas praktikum tertentu melalui endpoint Admin SDK.
- * Membuat akun Auth + profil /pengguna (jika belum ada) sekaligus mendaftarkan keanggotaan.
- */
-export async function simpanBulkPraktikan(
-  kelasId: string,
-  daftarBaris: BarisBulkPraktikan[],
+interface PayloadItemPenggunaServer {
+  nomorBaris: number;
+  nim: string;
+  nama: string;
+  email: string;
+  mataKuliah?: string;
+  kodeKelas?: string;
+  tahun?: number;
+}
+
+async function kirimImportPenggunaKeServer(
+  peranTarget: 'PRAKTIKAN' | 'ASISTEN',
+  kelasId: string | undefined,
+  daftarBaris: (BarisBulkPraktikan | BarisBulkAsisten)[],
 ): Promise<Hasil<HasilSimpanBulk>> {
-  if (!kelasId.trim()) {
+  const labelPeran = peranTarget === 'ASISTEN' ? 'asisten' : 'praktikan';
+  const kelasIdBersih = (kelasId ?? '').trim();
+
+  if (peranTarget === 'PRAKTIKAN' && !kelasIdBersih) {
     return { ok: false, alasan: 'INPUT_TIDAK_VALID', pesan: 'Kelas tujuan wajib dipilih.' };
   }
   if (!isFirebaseAvailable) {
@@ -340,7 +289,7 @@ export async function simpanBulkPraktikan(
     return {
       ok: false,
       alasan: 'INPUT_TIDAK_VALID',
-      pesan: 'Tidak ada baris praktikan berstatus ACCEPTED untuk disimpan.',
+      pesan: `Tidak ada baris ${labelPeran} berstatus ACCEPTED untuk disimpan.`,
     };
   }
 
@@ -368,32 +317,46 @@ export async function simpanBulkPraktikan(
     }
 
     const detailGagalAwal: HasilSimpanBulk['detailGagal'] = [];
-    const payloadPraktikan: {
-      nomorBaris: number;
-      nim: string;
-      nama: string;
-      email: string;
-    }[] = [];
+    const payloadPengguna: PayloadItemPenggunaServer[] = [];
 
     for (const baris of barisDiterima) {
-      const { pesanError } = validasiBarisPraktikan(baris.data);
-      if (pesanError.length > 0) {
+      const hasilValidasi =
+        peranTarget === 'ASISTEN'
+          ? validasiBarisAsisten(baris.data)
+          : validasiBarisPraktikan(baris.data);
+
+      if (hasilValidasi.pesanError.length > 0) {
         detailGagalAwal.push({
           nomorBaris: baris.nomorBaris,
-          pesan: pesanError.join(' '),
+          pesan: hasilValidasi.pesanError.join(' '),
         });
         continue;
       }
 
-      payloadPraktikan.push({
+      const itemPayload: PayloadItemPenggunaServer = {
         nomorBaris: baris.nomorBaris,
         nim: String(baris.data.nim).trim(),
         nama: String(baris.data.nama).trim(),
         email: String(baris.data.email).trim().toLowerCase(),
-      });
+      };
+
+      if (peranTarget === 'ASISTEN') {
+        const dataAsisten = baris.data as Partial<InputBulkAsisten>;
+        if (dataAsisten.mataKuliah) {
+          itemPayload.mataKuliah = String(dataAsisten.mataKuliah).trim();
+        }
+        if (dataAsisten.kodeKelas) {
+          itemPayload.kodeKelas = String(dataAsisten.kodeKelas).trim().toUpperCase();
+        }
+        if (dataAsisten.tahun !== undefined) {
+          itemPayload.tahun = Number(dataAsisten.tahun);
+        }
+      }
+
+      payloadPengguna.push(itemPayload);
     }
 
-    if (payloadPraktikan.length === 0) {
+    if (payloadPengguna.length === 0) {
       return {
         ok: true,
         data: {
@@ -401,20 +364,22 @@ export async function simpanBulkPraktikan(
           berhasil: 0,
           gagal: detailGagalAwal.length,
           detailGagal: detailGagalAwal,
+          akunDiproses: [],
         },
       };
     }
 
     const idToken = await currentUser.getIdToken();
-    const response = await fetch(`${baseUrl}/api/import-praktikan`, {
+    const response = await fetch(`${baseUrl}/api/import-pengguna`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify({
-        kelasId: kelasId.trim(),
-        daftarPraktikan: payloadPraktikan,
+        peranTarget,
+        ...(kelasIdBersih ? { kelasId: kelasIdBersih } : {}),
+        daftarPengguna: payloadPengguna,
       }),
     });
 
@@ -422,14 +387,14 @@ export async function simpanBulkPraktikan(
       ok?: boolean;
       alasan?: AlasanGagal;
       pesan?: string;
-      data?: HasilSimpanBulk;
+      data?: HasilSimpanBulk & { akunDiproses?: AkunDiprosesBulk[] };
     };
 
     if (!response.ok || !json.ok || !json.data) {
       return {
         ok: false,
         alasan: json.alasan ?? 'TIDAK_DIKENAL',
-        pesan: json.pesan ?? 'Gagal mengimpor praktikan ke server.',
+        pesan: json.pesan ?? `Gagal mengimpor ${labelPeran} ke server.`,
       };
     }
 
@@ -440,11 +405,23 @@ export async function simpanBulkPraktikan(
         berhasil: json.data.berhasil,
         gagal: detailGagalAwal.length + json.data.gagal,
         detailGagal: [...detailGagalAwal, ...json.data.detailGagal],
+        akunDiproses: json.data.akunDiproses ?? [],
       },
     };
   } catch (error) {
     return gagal(error);
   }
+}
+
+/**
+ * S4-03: Simpan bulk praktikan ke kelas praktikum tertentu melalui endpoint Admin SDK.
+ * Membuat akun Auth + profil /pengguna (jika belum ada) sekaligus mendaftarkan keanggotaan.
+ */
+export async function simpanBulkPraktikan(
+  kelasId: string,
+  daftarBaris: BarisBulkPraktikan[],
+): Promise<Hasil<HasilSimpanBulk>> {
+  return kirimImportPenggunaKeServer('PRAKTIKAN', kelasId, daftarBaris);
 }
 
 export async function simpanSinglePraktikan(
@@ -463,151 +440,19 @@ export async function simpanSinglePraktikan(
 }
 
 /**
- * S4-04: Simpan bulk asisten (Asprak) ke kelas praktikum tertentu.
+ * S4-04: Simpan bulk asisten (Asprak) ke kelas masing-masing berdasarkan mataKuliah, kodeKelas, dan tahun.
+ * Membuat akun Auth + profil /pengguna (jika belum ada) dan mengisi asistenUid pada dokumen kelas.
  */
 export async function simpanBulkAsisten(
-  kelasId: string,
   daftarBaris: BarisBulkAsisten[],
+  kelasIdOpsional?: string,
 ): Promise<Hasil<HasilSimpanBulk>> {
-  if (!kelasId.trim()) {
-    return { ok: false, alasan: 'INPUT_TIDAK_VALID', pesan: 'Kelas tujuan wajib dipilih.' };
-  }
-  if (!isFirebaseAvailable) {
-    return { ok: false, alasan: 'TIDAK_DIKENAL', pesan: 'Firebase hanya tersedia di Android.' };
-  }
-
-  const barisDiterima = daftarBaris.filter((b) => b.status === 'ACCEPTED');
-  if (barisDiterima.length === 0) {
-    return {
-      ok: false,
-      alasan: 'INPUT_TIDAK_VALID',
-      pesan: 'Tidak ada baris asisten berstatus ACCEPTED untuk disimpan.',
-    };
-  }
-
-  try {
-    const akses = await pastikanPenggunaAslab();
-    if (akses) return akses;
-    const { db } = getFirebaseServices();
-    const refKelas = doc(db, 'kelas', kelasId);
-    const snapKelas = await getDoc(refKelas);
-    if (!snapKelas.exists()) {
-      return {
-        ok: false,
-        alasan: 'DATA_TIDAK_DITEMUKAN',
-        pesan: 'Kelas praktikum tujuan tidak ditemukan.',
-      };
-    }
-
-    const dataKelas = snapKelas.data() ?? {};
-    if (dataKelas.diarsipkan === true) {
-      return {
-        ok: false,
-        alasan: 'DATA_DIARSIPKAN',
-        pesan: 'Kelas sudah diarsipkan dan tidak menerima Asisten baru.',
-      };
-    }
-    let asistenUtamaSaatIni = String(dataKelas.asistenUid ?? '').trim();
-
-    let berhasil = 0;
-    const detailGagal: HasilSimpanBulk['detailGagal'] = [];
-
-    for (const baris of barisDiterima) {
-      const { pesanError } = validasiBarisAsisten(baris.data);
-      if (pesanError.length > 0) {
-        detailGagal.push({ nomorBaris: baris.nomorBaris, pesan: pesanError.join(' ') });
-        continue;
-      }
-
-      const nim = String(baris.data.nim).trim();
-      const nama = String(baris.data.nama).trim();
-      const email = String(baris.data.email).trim().toLowerCase();
-
-      try {
-        const pengguna = await cariPenggunaByNimAtauEmail(nim, email, 'ASISTEN');
-        if (!pengguna) {
-          detailGagal.push({
-            nomorBaris: baris.nomorBaris,
-            pesan: `Akun Asisten dengan NIM ${nim} / email ${email} belum terdaftar.`,
-          });
-          continue;
-        }
-
-        const anggotaAktif = await getDocs(
-          query(
-            collection(db, 'keanggotaan'),
-            where('kelasId', '==', kelasId),
-            where('uid', '==', pengguna.uid),
-            where('status', '==', 'AKTIF'),
-          ),
-        );
-        if (!anggotaAktif.empty) {
-          detailGagal.push({
-            nomorBaris: baris.nomorBaris,
-            pesan: `Asisten ${nama} (${nim}) sudah ditugaskan pada kelas ini.`,
-          });
-          continue;
-        }
-
-        const refAnggota = doc(
-          db,
-          'keanggotaan',
-          `${kelasId}_${pengguna.uid}`,
-        );
-        const snapAnggota = await getDoc(refAnggota);
-        if (snapAnggota.exists()) {
-          await updateDoc(refAnggota, { status: 'AKTIF' });
-        } else {
-          await setDoc(refAnggota, {
-            kelasId,
-            uid: pengguna.uid,
-            nama: pengguna.nama || nama,
-            nim: pengguna.nim || nim,
-            peran: 'ASISTEN',
-            status: 'AKTIF',
-          });
-        }
-
-        if (!asistenUtamaSaatIni) {
-          asistenUtamaSaatIni = pengguna.uid;
-          await updateDoc(refKelas, {
-            asistenUid: pengguna.uid,
-            asistenUids: arrayUnion(pengguna.uid),
-            diperbaruiPada: serverTimestamp(),
-          });
-        } else {
-          await updateDoc(refKelas, {
-            asistenUids: arrayUnion(asistenUtamaSaatIni, pengguna.uid),
-            diperbaruiPada: serverTimestamp(),
-          });
-        }
-
-        berhasil += 1;
-      } catch (errBaris) {
-        detailGagal.push({
-          nomorBaris: baris.nomorBaris,
-          pesan: errBaris instanceof Error ? errBaris.message : 'Gagal menambahkan asisten.',
-        });
-      }
-    }
-
-    return {
-      ok: true,
-      data: {
-        totalDiproses: barisDiterima.length,
-        berhasil,
-        gagal: detailGagal.length,
-        detailGagal,
-      },
-    };
-  } catch (error) {
-    return gagal(error);
-  }
+  return kirimImportPenggunaKeServer('ASISTEN', kelasIdOpsional, daftarBaris);
 }
 
 export async function simpanSingleAsisten(
-  kelasId: string,
   input: InputBulkAsisten,
+  kelasIdOpsional?: string,
 ): Promise<Hasil<HasilSimpanBulk>> {
   const barisTunggal: BarisBulkAsisten = {
     idBaris: 'single-asisten',
@@ -617,5 +462,5 @@ export async function simpanSingleAsisten(
     pesanError: [],
     lengkap: true,
   };
-  return simpanBulkAsisten(kelasId, [barisTunggal]);
+  return simpanBulkAsisten([barisTunggal], kelasIdOpsional);
 }

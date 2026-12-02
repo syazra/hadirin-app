@@ -11,8 +11,9 @@ import {
   type KodeLab,
 } from '@/types';
 
-const POLA_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const POLA_NIM = /^\d{8,20}$/;
+const POLA_EMAIL_PRAKTIKAN = /^praktikan[a-z0-9._-]+@hadirin\.test$/;
+const POLA_EMAIL_ASISTEN = /^asisten[a-z0-9._-]+@hadirin\.test$/;
+const POLA_NIM = /^\d{6,32}$/;
 
 export const TEMPLATE_CSV_BULK: Record<
   JenisBulkInsert,
@@ -30,16 +31,16 @@ export const TEMPLATE_CSV_BULK: Record<
     namaFile: 'template-bulk-praktikan.csv',
     konten: [
       'nim,nama,email',
-      '24060124130088,Syafira Azka Ramadhani,azka@hadirin.test',
-      '24060124120024,Ruth Septriana Sipangkar,ruth@hadirin.test',
+      '24060124130088,Syafira Azka Ramadhani,praktikan01@hadirin.test',
+      '24060124120024,Ruth Septriana Sipangkar,praktikan02@hadirin.test',
     ].join('\n'),
   },
   ASISTEN: {
     namaFile: 'template-bulk-asisten.csv',
     konten: [
-      'nim,nama,email',
-      '24060123140011,Binar Pratama,binar@hadirin.test',
-      '24060123140012,Qilla Ananda,qilla@hadirin.test',
+      'nim,nama,email,mataKuliah,kodeKelas,tahun',
+      '24060123140011,Binar Pratama,asisten01@hadirin.test,Jaringan Komputer,C1,2026',
+      '24060123140012,Qilla Ananda,asisten02@hadirin.test,Jaringan Komputer,C2,2026',
     ].join('\n'),
   },
 };
@@ -201,7 +202,9 @@ export function validasiBarisKelasLab(
     const kunci = formatNamaPraktikum(mataKuliah, kodeKelas, data.tahun).toLowerCase();
     if (kunciDuplikatTerpakai) {
       if (kunciDuplikatTerpakai.has(kunci)) {
-        pesanError.push(`Duplikat kelas "${formatNamaPraktikum(mataKuliah, kodeKelas, data.tahun)}" dalam file.`);
+        pesanError.push(
+          `Duplikat kelas "${formatNamaPraktikum(mataKuliah, kodeKelas, data.tahun)}" dalam file.`,
+        );
       } else {
         kunciDuplikatTerpakai.add(kunci);
       }
@@ -226,7 +229,7 @@ export function validasiBarisPraktikan(
   if (!nim) {
     pesanError.push('NIM praktikan wajib diisi.');
   } else if (!POLA_NIM.test(nim)) {
-    pesanError.push('Format NIM harus berupa angka 8–20 digit.');
+    pesanError.push('Format NIM harus berupa angka 6–32 digit.');
   }
 
   if (!nama) {
@@ -235,8 +238,8 @@ export function validasiBarisPraktikan(
 
   if (!email) {
     pesanError.push('Email praktikan wajib diisi.');
-  } else if (!POLA_EMAIL.test(email)) {
-    pesanError.push('Format email tidak valid.');
+  } else if (!POLA_EMAIL_PRAKTIKAN.test(email)) {
+    pesanError.push('Email praktikan wajib berpola praktikan{no}@hadirin.test.');
   }
 
   if (nim && nimTerpakai) {
@@ -255,17 +258,23 @@ export function validasiBarisPraktikan(
 
 export function validasiBarisAsisten(
   data: Partial<InputBulkAsisten>,
-  nimTerpakai?: Set<string>,
+  kunciTerpakai?: {
+    kelasTerpakai: Set<string>;
+    matkulTahunAsistenTerpakai: Set<string>;
+  },
 ): { pesanError: string[]; lengkap: boolean } {
   const pesanError: string[] = [];
   const nim = (data.nim ?? '').trim();
   const nama = (data.nama ?? '').trim();
   const email = (data.email ?? '').trim().toLowerCase();
+  const mataKuliah = (data.mataKuliah ?? '').trim();
+  const kodeKelas = (data.kodeKelas ?? '').trim().toUpperCase();
+  const tahun = data.tahun;
 
   if (!nim) {
     pesanError.push('NIM asisten wajib diisi.');
   } else if (!POLA_NIM.test(nim)) {
-    pesanError.push('Format NIM harus berupa angka 8–20 digit.');
+    pesanError.push('Format NIM harus berupa angka 6–32 digit.');
   }
 
   if (!nama) {
@@ -274,15 +283,53 @@ export function validasiBarisAsisten(
 
   if (!email) {
     pesanError.push('Email asisten wajib diisi.');
-  } else if (!POLA_EMAIL.test(email)) {
-    pesanError.push('Format email tidak valid.');
+  } else if (!POLA_EMAIL_ASISTEN.test(email)) {
+    pesanError.push('Email asisten wajib berpola asisten{no}@hadirin.test.');
   }
 
-  if (nim && nimTerpakai) {
-    if (nimTerpakai.has(nim)) {
-      pesanError.push(`Duplikat NIM ${nim} dalam file.`);
+  if (!mataKuliah) {
+    pesanError.push('Mata kuliah wajib diisi.');
+  }
+
+  if (!kodeKelas) {
+    pesanError.push('Kode kelas wajib diisi (contoh: C1).');
+  }
+
+  if (
+    typeof tahun !== 'number' ||
+    !Number.isInteger(tahun) ||
+    tahun < 2020 ||
+    tahun > 2100
+  ) {
+    pesanError.push('Tahun kelas wajib berupa angka 4 digit yang valid.');
+  }
+
+  if (
+    kunciTerpakai &&
+    mataKuliah &&
+    kodeKelas &&
+    typeof tahun === 'number' &&
+    Number.isInteger(tahun)
+  ) {
+    const matkulBersih = mataKuliah.replace(/\s+/g, ' ').toLowerCase();
+    const kunciKelas = `${matkulBersih}|${kodeKelas}|${tahun}`;
+    if (kunciTerpakai.kelasTerpakai.has(kunciKelas)) {
+      pesanError.push(
+        `Kelas "${formatNamaPraktikum(mataKuliah, kodeKelas, tahun)}" sudah diisi asisten lain dalam file.`,
+      );
     } else {
-      nimTerpakai.add(nim);
+      kunciTerpakai.kelasTerpakai.add(kunciKelas);
+    }
+
+    if (nim) {
+      const kunciRombelAsisten = `${nim}|${matkulBersih}|${tahun}`;
+      if (kunciTerpakai.matkulTahunAsistenTerpakai.has(kunciRombelAsisten)) {
+        pesanError.push(
+          `Asisten NIM ${nim} tidak boleh mengampu dua rombel ${mataKuliah} pada tahun ${tahun}.`,
+        );
+      } else {
+        kunciTerpakai.matkulTahunAsistenTerpakai.add(kunciRombelAsisten);
+      }
     }
   }
 
@@ -363,7 +410,10 @@ export function parseBulkPraktikan(kontenCsv: string): BarisBulkPraktikan[] {
 
 export function parseBulkAsisten(kontenCsv: string): BarisBulkAsisten[] {
   const rows = parseCsvKeObjek(kontenCsv);
-  const nimTerpakai = new Set<string>();
+  const kunciTerpakai = {
+    kelasTerpakai: new Set<string>(),
+    matkulTahunAsistenTerpakai: new Set<string>(),
+  };
 
   return rows.map((row, index) => {
     const nomorBaris = index + 2;
@@ -371,9 +421,12 @@ export function parseBulkAsisten(kontenCsv: string): BarisBulkAsisten[] {
       nim: (row.nim ?? '').trim(),
       nama: (row.nama ?? '').trim(),
       email: (row.email ?? '').trim().toLowerCase(),
+      mataKuliah: (row.mataKuliah ?? row.namaPraktikum ?? '').trim(),
+      kodeKelas: (row.kodeKelas ?? '').trim().toUpperCase(),
+      tahun: parseAngkaOpsional(row.tahun),
     };
 
-    const { pesanError, lengkap } = validasiBarisAsisten(data, nimTerpakai);
+    const { pesanError, lengkap } = validasiBarisAsisten(data, kunciTerpakai);
 
     return {
       idBaris: `asisten-${nomorBaris}`,

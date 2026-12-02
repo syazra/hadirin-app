@@ -21,9 +21,9 @@ const DESKRIPSI_TEMPLATE: Record<JenisBulkInsert, string> = {
   KELAS_LAB:
     `Kolom wajib: mataKuliah, kodeKelas, tahun, kodeLab (B/C/D/AP), gracePeriodMenit. Denda tetap Rp${NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis. Kolom fisik lab opsional jika kodeLab sudah terdaftar.`,
   PRAKTIKAN:
-    'Kolom wajib: nim, nama, email. Akun dan keanggotaan praktikan dibuat otomatis.',
+    'Kolom wajib: nim, nama, email (praktikan{no}@hadirin.test). Akun dan keanggotaan praktikan dibuat otomatis.',
   ASISTEN:
-    'Kolom wajib: nim, nama, email. Hanya akun dengan peran ASISTEN yang dapat diproses.',
+    'Kolom wajib: nim, nama, email (asisten{no}@hadirin.test), mataKuliah, kodeKelas, tahun. Asisten otomatis ditugaskan ke kelas tersebut.',
 };
 
 function tulisKeDirektoriSaf(
@@ -58,7 +58,9 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
           'longitude',
           'radiusPresensi',
         ]
-      : ['nim', 'nama', 'email'];
+      : jenis === 'ASISTEN'
+        ? ['nim', 'nama', 'email', 'mataKuliah', 'kodeKelas', 'tahun']
+        : ['nim', 'nama', 'email'];
 
   const salinTemplate = async () => {
     await Clipboard.setStringAsync(template.konten);

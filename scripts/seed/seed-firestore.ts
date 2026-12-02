@@ -71,6 +71,35 @@ function toTimestamp(isoString: string): admin.firestore.Timestamp {
   return admin.firestore.Timestamp.fromDate(parsed);
 }
 
+function ekstrakKomponenKelas(
+  namaPraktikum: string,
+  mataKuliahInput?: string,
+  kodeKelasInput?: string,
+  tahunInput?: number,
+): {
+  mataKuliah: string;
+  kodeKelas: string;
+  tahun: number;
+} {
+  const match = /^(.+?)\s+([A-Za-z0-9]{2})\s*-\s*(\d{4})$/.exec(
+    namaPraktikum.trim(),
+  );
+
+  const mataKuliah =
+    mataKuliahInput?.trim() || (match ? match[1].trim() : namaPraktikum.trim());
+  const kodeKelas =
+    kodeKelasInput?.trim().toUpperCase() ||
+    (match ? match[2].toUpperCase() : 'A1');
+  const tahun =
+    typeof tahunInput === 'number' && Number.isInteger(tahunInput)
+      ? tahunInput
+      : match
+        ? Number(match[3])
+        : new Date().getFullYear();
+
+  return { mataKuliah, kodeKelas, tahun };
+}
+
 async function upsertDoc(
   ref: admin.firestore.DocumentReference,
   data: Record<string, unknown>,
@@ -181,7 +210,6 @@ async function main() {
 
   // 1. Seed Firebase Auth + Koleksi pengguna + Proyeksi kodePeserta (termasuk ASLAB)
   const semuaPengguna = [...DATA_PENGGUNA, ...DATA_SEED_ASLAB];
-  const petaPenggunaByUid = new Map(semuaPengguna.map((u) => [u.uid, u]));
 
   for (const user of semuaPengguna) {
     try {
@@ -257,20 +285,24 @@ async function main() {
     );
   }
 
-  // 3. Seed Kelas
+  // 3. Seed Kelas (1 asisten tunggal via `asistenUid` + `mataKuliah`, `kodeKelas`, `tahun`)
   for (const kls of DATA_KELAS) {
     const klsKonfig = kls as typeof kls & {
-      asistenUids?: string[];
+      mataKuliah?: string;
+      kodeKelas?: string;
+      tahun?: number;
       kodeLab?: string;
       gracePeriodMenit?: number;
       nominalDenda?: number;
     };
-    const daftarAsistenUids =
-      Array.isArray(klsKonfig.asistenUids) && klsKonfig.asistenUids.length > 0
-        ? klsKonfig.asistenUids
-        : kls.asistenUid
-          ? [kls.asistenUid]
-          : [];
+
+    const komponen = ekstrakKomponenKelas(
+      kls.namaPraktikum,
+      klsKonfig.mataKuliah,
+      klsKonfig.kodeKelas,
+      klsKonfig.tahun,
+    );
+
     const kodeLabTerselesaikan =
       klsKonfig.kodeLab ?? petaLabById.get(kls.labId)?.kodeLab ?? 'B';
 
@@ -279,8 +311,10 @@ async function main() {
       {
         idKelas: kls.idKelas,
         namaPraktikum: kls.namaPraktikum,
-        asistenUid: kls.asistenUid,
-        asistenUids: daftarAsistenUids,
+        mataKuliah: komponen.mataKuliah,
+        kodeKelas: komponen.kodeKelas,
+        tahun: komponen.tahun,
+        asistenUid: String(kls.asistenUid ?? '').trim(),
         labId: kls.labId,
         kodeLab: kodeLabTerselesaikan,
         gracePeriodMenit: klsKonfig.gracePeriodMenit ?? 0,
@@ -291,32 +325,14 @@ async function main() {
       },
       summary.kelas
     );
-
-    // 3b. Pastikan setiap asisten kelas juga memiliki entri keanggotaan peran ASISTEN
-    for (const uidAsisten of daftarAsistenUids) {
-      const profilAsisten = petaPenggunaByUid.get(uidAsisten);
-      if (profilAsisten) {
-        const idKeanggotaanAsisten = `seed-asisten-${kls.idKelas}-${uidAsisten}`;
-        await upsertDoc(
-          db.collection('keanggotaan').doc(idKeanggotaanAsisten),
-          {
-            idKeanggotaan: idKeanggotaanAsisten,
-            kelasId: kls.idKelas,
-            uid: profilAsisten.uid,
-            nama: profilAsisten.nama,
-            nim: profilAsisten.nim,
-            peran: 'ASISTEN',
-            status: 'AKTIF',
-          },
-          summary.keanggotaan
-        );
-      }
-    }
   }
 
-  // 4. Seed Keanggotaan Praktikan
+  // 4. Seed Keanggotaan Praktikan (hanya PRAKTIKAN; asisten tidak disimpan di keanggotaan)
   for (const anggota of DATA_KEANGGOTAAN) {
     const anggotaKonfig = anggota as typeof anggota & { peran?: string };
+    const peran = String(anggotaKonfig.peran ?? 'PRAKTIKAN').toUpperCase();
+    if (peran === 'ASISTEN') continue;
+
     await upsertDoc(
       db.collection('keanggotaan').doc(anggota.idKeanggotaan),
       {
@@ -325,7 +341,7 @@ async function main() {
         uid: anggota.uid,
         nama: anggota.nama,
         nim: anggota.nim,
-        peran: anggotaKonfig.peran ?? 'PRAKTIKAN',
+        peran: 'PRAKTIKAN',
         status: anggota.status,
       },
       summary.keanggotaan

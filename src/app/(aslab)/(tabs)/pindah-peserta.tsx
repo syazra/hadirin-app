@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
-    Alert,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -52,10 +52,13 @@ export default function PindahPesertaScreen() {
     [kelasAktifList, kelasIdAsalAktif],
   );
 
-  const daftarKelasTujuan = useMemo(
-    () => kelasAktifList.filter((k) => k.idKelas !== kelasIdAsalAktif),
-    [kelasAktifList, kelasIdAsalAktif],
-  );
+  const daftarKelasTujuan = useMemo(() => {
+    const kandidat = kelasAktifList.filter((k) => k.idKelas !== kelasIdAsalAktif);
+    if (anggotaDipilih?.peran === 'ASISTEN') {
+      return kandidat.filter((k) => !k.asistenUid?.trim());
+    }
+    return kandidat;
+  }, [kelasAktifList, kelasIdAsalAktif, anggotaDipilih]);
 
   const {
     anggota,
@@ -92,6 +95,7 @@ export default function PindahPesertaScreen() {
       );
       setAnggotaDipilih(null);
       muatUlangKelas();
+      void muatAnggota();
       Alert.alert(
         'Berhasil dipindahkan',
         `${namaAnggota} telah dipindahkan ke ${kelasTujuanObj?.namaPraktikum ?? 'kelas tujuan'}.`,

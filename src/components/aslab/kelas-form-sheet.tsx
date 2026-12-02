@@ -22,6 +22,9 @@ const GRACE_PERIOD_MAKS_MENIT = 120;
 
 export type NilaiFormKelas = {
   namaPraktikum: string;
+  mataKuliah: string;
+  kodeKelas: string;
+  tahun: number;
   asistenUid: string;
   labId: string;
   gracePeriodMenit: number;
@@ -31,6 +34,7 @@ type KelasFormSheetProps = {
   visible: boolean;
   mode?: 'tambah' | 'ubah';
   kelasAwal?: Kelas | null;
+  daftarKelas?: Kelas[];
   daftarLab?: Laboratorium[];
   daftarAsisten?: Pengguna[];
   loading?: boolean;
@@ -63,6 +67,7 @@ export function KelasFormSheet({
   visible,
   mode = 'tambah',
   kelasAwal = null,
+  daftarKelas = [],
   daftarLab = [],
   daftarAsisten = [],
   loading = false,
@@ -76,9 +81,15 @@ export function KelasFormSheet({
     tahunSekarang,
   );
 
-  const [nama, setNama] = useState(awalTerpecah.nama);
-  const [kelasHuruf, setKelasHuruf] = useState(awalTerpecah.kelasHuruf);
-  const [tahunTeks, setTahunTeks] = useState(awalTerpecah.tahun);
+  const [nama, setNama] = useState(kelasAwal?.mataKuliah ?? awalTerpecah.nama);
+  const [kelasHuruf, setKelasHuruf] = useState(
+    kelasAwal?.kodeKelas ?? awalTerpecah.kelasHuruf,
+  );
+  const [tahunTeks, setTahunTeks] = useState(
+    kelasAwal?.tahun !== undefined
+      ? String(kelasAwal.tahun)
+      : awalTerpecah.tahun,
+  );
   const [asistenUid, setAsistenUid] = useState<string>(
     kelasAwal?.asistenUid ?? '',
   );
@@ -104,9 +115,13 @@ export function KelasFormSheet({
         kelasAwal?.namaPraktikum ?? '',
         tahunSekarang,
       );
-      setNama(parsed.nama);
-      setKelasHuruf(parsed.kelasHuruf);
-      setTahunTeks(parsed.tahun);
+      setNama(kelasAwal?.mataKuliah ?? parsed.nama);
+      setKelasHuruf(kelasAwal?.kodeKelas ?? parsed.kelasHuruf);
+      setTahunTeks(
+        kelasAwal?.tahun !== undefined
+          ? String(kelasAwal.tahun)
+          : parsed.tahun,
+      );
       setAsistenUid(kelasAwal?.asistenUid ?? '');
       setLabId(kelasAwal?.labId ?? '');
       setGraceTeks(String(kelasAwal?.gracePeriodMenit ?? 15));
@@ -115,14 +130,49 @@ export function KelasFormSheet({
     }
   }
 
+  const namaBersih = nama.trim();
+  const kelasBersih = kelasHuruf.trim().toUpperCase();
+  const tahunAngka = Number(tahunTeks.trim());
+  const namaGabungan = `${namaBersih} ${kelasBersih} - ${tahunAngka}`;
+
+  const asistenBentrokMap = useMemo(() => {
+    const peta: Record<string, string> = {};
+    const targetMatkulNorm = namaBersih.replace(/\s+/g, ' ').toLowerCase();
+    if (!targetMatkulNorm || !Number.isInteger(tahunAngka)) return peta;
+
+    for (const item of daftarKelas) {
+      if (item.diarsipkan) continue;
+      if (kelasAwal && item.idKelas === kelasAwal.idKelas) continue;
+      if (!item.asistenUid) continue;
+
+      const parsed = pecahNamaPraktikum(item.namaPraktikum, tahunSekarang);
+      const itemMatkulNorm = (item.mataKuliah ?? parsed.nama)
+        .trim()
+        .replace(/\s+/g, ' ')
+        .toLowerCase();
+      const itemTahun = item.tahun ?? Number(parsed.tahun);
+
+      if (itemMatkulNorm === targetMatkulNorm && itemTahun === tahunAngka) {
+        peta[item.asistenUid] = item.namaPraktikum;
+      }
+    }
+    return peta;
+  }, [daftarKelas, kelasAwal, namaBersih, tahunAngka, tahunSekarang]);
+
   const opsiAsisten: DropdownOption[] = useMemo(
     () =>
-      daftarAsisten.map((asisten) => ({
-        value: asisten.uid,
-        label: asisten.nama,
-        subtitle: asisten.nim ? `NIM ${asisten.nim}` : asisten.email,
-      })),
-    [daftarAsisten],
+      daftarAsisten.map((asisten) => {
+        const kelasLain = asistenBentrokMap[asisten.uid];
+        const identitas = asisten.nim ? `NIM ${asisten.nim}` : asisten.email;
+        return {
+          value: asisten.uid,
+          label: asisten.nama,
+          subtitle: kelasLain
+            ? `${identitas} • Sudah mengampu ${kelasLain}`
+            : identitas,
+        };
+      }),
+    [daftarAsisten, asistenBentrokMap],
   );
 
   const opsiLab: DropdownOption[] = useMemo(
@@ -136,11 +186,6 @@ export function KelasFormSheet({
         })),
     [daftarLab],
   );
-
-  const namaBersih = nama.trim();
-  const kelasBersih = kelasHuruf.trim().toUpperCase();
-  const tahunAngka = Number(tahunTeks.trim());
-  const namaGabungan = `${namaBersih} ${kelasBersih} - ${tahunAngka}`;
 
   const graceAngka = graceTeks.trim() === '' ? 0 : Number(graceTeks.trim());
   const tidakBerubah =
@@ -177,6 +222,13 @@ export function KelasFormSheet({
       return;
     }
 
+    if (asistenBentrokMap[asistenUid]) {
+      setErrorLokal(
+        `Asisten tersebut sudah mengampu ${asistenBentrokMap[asistenUid]}. Satu asisten tidak boleh mengampu dua rombel mata kuliah yang sama pada tahun ${tahunAngka}.`,
+      );
+      return;
+    }
+
     const labTerpilih = daftarLab.find((lab) => lab.idLab === labId && lab.aktif);
     if (!labTerpilih) {
       setErrorLokal('Laboratorium aktif wajib dipilih.');
@@ -199,6 +251,9 @@ export function KelasFormSheet({
     setErrorLokal(null);
     onSubmit({
       namaPraktikum: namaGabungan,
+      mataKuliah: namaBersih,
+      kodeKelas: kelasBersih,
+      tahun: tahunAngka,
       asistenUid,
       labId,
       gracePeriodMenit: graceAngka,
@@ -371,7 +426,6 @@ export function KelasFormSheet({
             />
             <Text style={styles.bantuan}>0–{GRACE_PERIOD_MAKS_MENIT} menit</Text>
           </View>
-
         </View>
         <Text style={styles.bantuan}>
           Denda keterlambatan ditetapkan Rp
