@@ -4,7 +4,7 @@ export type StatusBarisBulk = 'PENDING' | 'ACCEPTED' | 'DENIED';
 
 export type FilterPeriodeDashboard = 'HARI' | 'MINGGU' | 'BULAN';
 
-export type KodeLab = 'B' | 'C' | 'D' | 'AP';
+export type KodeLab = string;
 
 export const DAFTAR_KODE_LAB: readonly KodeLab[] = ['B', 'C', 'D', 'AP'] as const;
 
