@@ -55,6 +55,7 @@ export type StatusTransaksiMidtrans =
 
 export type AlasanGagal =
   | 'BELUM_DIBUKA'
+  | 'BELUM_DIMULAI'
   | 'SUDAH_DITUTUP'
   | 'SUDAH_PRESENSI'
   | 'QR_TIDAK_VALID'

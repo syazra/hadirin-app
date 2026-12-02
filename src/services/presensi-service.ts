@@ -26,6 +26,7 @@ const TIMEOUT_PRESENSI_MS = 15_000;
 
 const ALASAN_GAGAL_VALID: readonly AlasanGagal[] = [
   'BELUM_DIBUKA',
+  'BELUM_DIMULAI',
   'SUDAH_DITUTUP',
   'SUDAH_PRESENSI',
   'QR_TIDAK_VALID',
@@ -68,6 +69,7 @@ function petakanErrorFirebase(error: unknown): Hasil<never> {
     const errObj = error as {
       code?: unknown;
       message?: unknown;
+      details?: unknown;
     };
 
     const kode = String(errObj.code).replace(/^(firestore|auth)\//, '');
@@ -98,6 +100,17 @@ function petakanErrorFirebase(error: unknown): Hasil<never> {
           'JARINGAN',
           'Koneksi terganggu. Periksa jaringan lalu coba lagi.',
         );
+      case 'failed-precondition': {
+        const details = adalahObjek(errObj.details) ? errObj.details : null;
+        const alasanServer = details && typeof details.alasan === 'string'
+          ? details.alasan
+          : '';
+        const alasanValid = ALASAN_GAGAL_VALID.includes(alasanServer as AlasanGagal);
+        return gagal(
+          alasanValid ? alasanServer as AlasanGagal : 'INPUT_TIDAK_VALID',
+          pesanServer ?? 'Presensi tidak memenuhi ketentuan sesi.',
+        );
+      }
       case 'deadline-exceeded':
         return gagal(
           'TIMEOUT',
