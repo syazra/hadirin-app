@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
-import { IconHome, IconMapPin, IconPlus, IconUsers, IconWallet } from '@/components/ui/icons';
+import { IconArrowLeft, IconHome, IconMapPin, IconUsers } from '@/components/ui/icons';
 import { Colors, Fonts } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { keluar } from '@/services/auth-service';
@@ -125,8 +125,17 @@ export default function AslabLayout() {
           name="keuangan"
           options={{
             title: 'Keuangan',
-            tabBarIcon: ({ color, size }) => (
-              <IconWallet size={size} color={color} />
+            href: null,
+            headerLeft: () => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Kembali ke Dashboard"
+                onPress={() => router.navigate('/(aslab)/dashboard')}
+                hitSlop={8}
+                style={{ paddingHorizontal: 16, paddingVertical: 6 }}
+              >
+                <IconArrowLeft size={21} color={Colors.light.text} />
+              </Pressable>
             ),
           }}
         />
@@ -134,8 +143,17 @@ export default function AslabLayout() {
           name="bulk-insert"
           options={{
             title: 'Import / Tambah',
-            tabBarIcon: ({ color, size }) => (
-              <IconPlus size={size} color={color} />
+            href: null,
+            headerLeft: () => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Kembali ke Dashboard"
+                onPress={() => router.navigate('/(aslab)/dashboard')}
+                hitSlop={8}
+                style={{ paddingHorizontal: 16, paddingVertical: 6 }}
+              >
+                <IconArrowLeft size={21} color={Colors.light.text} />
+              </Pressable>
             ),
           }}
         />

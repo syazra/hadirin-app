@@ -1,14 +1,31 @@
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { DashboardKeuanganCard } from '@/components/aslab/dashboard-keuangan-card';
+import {
+  BerandaMenuGrid,
+  type BerandaMenuItem,
+} from '@/components/shared/beranda-menu-grid';
 import { AppCard } from '@/components/ui/app-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
-import { IconCalendar, IconClock, IconFlask, IconMapPin, IconUsers } from '@/components/ui/icons';
+import {
+  IconCalendar,
+  IconClock,
+  IconFlask,
+  IconMapPin,
+  IconPlus,
+  IconUsers,
+  IconWallet,
+} from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
+import { EnterView } from '@/components/ui/motion';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 import { useAslabDashboard } from '@/hooks/use-aslab-dashboard';
+import { useAuth } from '@/hooks/use-auth';
+import { useKeuanganAslab } from '@/hooks/use-keuangan-aslab';
 import type { AktivitasSesiDashboard } from '@/services/aslab-dashboard-service';
 import type { FilterPeriodeDashboard } from '@/types';
 import { formatTanggalJamWib } from '@/utils/periode-waktu';
@@ -124,8 +141,49 @@ function BagianAktivitas({
 }
 
 export default function DashboardAslabScreen() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { peran } = useAuth();
   const dashboard = useAslabDashboard();
+  const keuangan = useKeuanganAslab({
+    peran: peran ?? undefined,
+    periode: dashboard.periode,
+  });
+
+  const jumlahTagihanBelumLunas =
+    keuangan.ringkasan.jumlahBelumDibayar + keuangan.ringkasan.jumlahPending;
+
+  const shortcutItems: BerandaMenuItem[] = [
+    {
+      key: 'import',
+      label: 'Import',
+      bgTint: Colors.light.primarySoft,
+      icon: <IconPlus size={23} color={Colors.light.primary} strokeWidth={2} />,
+      onPress: () => router.push('/(aslab)/bulk-insert'),
+    },
+    {
+      key: 'keuangan',
+      label: 'Keuangan',
+      bgTint: Colors.light.successSoft,
+      badge: jumlahTagihanBelumLunas > 0 ? jumlahTagihanBelumLunas : undefined,
+      icon: <IconWallet size={23} color={Colors.light.success} strokeWidth={2} />,
+      onPress: () => router.push('/(aslab)/keuangan'),
+    },
+    {
+      key: 'kelas',
+      label: 'Kelas',
+      bgTint: Colors.light.brandMidSoft,
+      icon: <IconUsers size={23} color={Colors.light.brandMid} strokeWidth={2} />,
+      onPress: () => router.push('/(aslab)/kelas'),
+    },
+    {
+      key: 'lab',
+      label: 'Lab',
+      bgTint: Colors.light.tealSoft,
+      icon: <IconFlask size={23} color={Colors.light.teal} strokeWidth={1.9} />,
+      onPress: () => router.push('/(aslab)/laboratorium'),
+    },
+  ];
 
   const errorRingkasanPraktikan =
     dashboard.status.laboratorium.error ??
@@ -165,6 +223,20 @@ export default function DashboardAslabScreen() {
           </Text>
         </View>
       </View>
+
+      <EnterView delay={40}>
+        <BerandaMenuGrid title="Pintasan" items={shortcutItems} columns={4} />
+      </EnterView>
+
+      <EnterView delay={90}>
+        <DashboardKeuanganCard
+          labelPeriode={keuangan.rentangPeriode.label}
+          ringkasan={keuangan.ringkasan}
+          loading={keuangan.memuat}
+          error={keuangan.galat}
+          onPress={() => router.push('/(aslab)/keuangan')}
+        />
+      </EnterView>
 
       <View style={styles.sectionHeading}>
         <Text style={styles.sectionTitle}>Ringkasan</Text>
