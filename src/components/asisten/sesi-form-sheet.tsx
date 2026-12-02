@@ -1,17 +1,14 @@
 import { useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SesiWaktuPicker } from '@/components/asisten/sesi-waktu-picker';
+import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { IconCheck } from '@/components/ui/icons';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
@@ -108,12 +105,7 @@ function SesiFormSheetIsi({
     loading || loadingLab || labAktif.length === 0 || !adaPerubahan;
 
   return (
-    <ScrollView
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.formBody}
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={styles.formBody}>
       <Text style={styles.title} accessibilityRole="header">
         {mode === 'tambah' ? 'Tambah Sesi Baru' : 'Ubah Sesi'}
       </Text>
@@ -252,7 +244,7 @@ function SesiFormSheetIsi({
           </Text>
         </Pressable>
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
@@ -265,44 +257,43 @@ export function SesiFormSheet({
   onSubmit,
   onTutup,
 }: SesiFormSheetProps) {
+  const [prevVisible, setPrevVisible] = useState(visible);
+  const [bukaCount, setBukaCount] = useState(visible ? 1 : 0);
+
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setBukaCount((count) => count + 1);
+    }
+  }
+
   return (
-    <Modal
+    <BottomSheet
       visible={visible}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={() => {
-        if (!loading) onTutup();
-      }}
+      onTutup={onTutup}
+      nonaktifTutup={loading}
+      denganKeyboard
+      accessibilityLabelTutup="Tutup form sesi"
     >
-      <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        <SafeAreaView style={styles.screen}>
-          {visible ? (
-            <SesiFormSheetIsi
-              key={`${mode}-${sesiAwal?.idSesi ?? 'baru'}`}
-              mode={mode}
-              sesiAwal={sesiAwal}
-              loading={loading}
-              errorPesan={errorPesan}
-              onSubmit={onSubmit}
-              onTutup={onTutup}
-            />
-          ) : null}
-        </SafeAreaView>
-      </KeyboardAvoidingView>
-    </Modal>
+      {bukaCount > 0 ? (
+        <SesiFormSheetIsi
+          key={`${bukaCount}-${mode}-${sesiAwal?.idSesi ?? 'baru'}`}
+          mode={mode}
+          sesiAwal={sesiAwal}
+          loading={loading}
+          errorPesan={errorPesan}
+          onSubmit={onSubmit}
+          onTutup={onTutup}
+        />
+      ) : null}
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.light.card,
-  },
   formBody: {
     gap: 14,
-    padding: 24,
+    paddingBottom: 4,
   },
   title: {
     fontFamily: Fonts.sansBold,
