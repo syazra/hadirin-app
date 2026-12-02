@@ -694,33 +694,41 @@ test('ACC-RULE-14: legacy keanggotaan tanpa status tidak dapat diaktifkan oleh c
     assert.equal((await getDocs(anggotaAktif)).empty, true);
 });
 
-test('ACC-RULE-09: sesi dibuat bersama QR oleh pemilik, sementara transisi status dan lock ditolak dari client', async () => {
+test('ACC-RULE-09: sesi dibuat bersama QR oleh Aslab (asisten ditolak), sementara transisi status dan lock ditolak dari client', async () => {
     await siapkanDataAkses();
     await tutupSesiFixtureKelasA();
-    const db = context(UID_ASISTEN_A);
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'sesi', 'sesi-baru'), dataSesi('kelas-a', {
+    const dbAsisten = context(UID_ASISTEN_A);
+    const batchAsisten = writeBatch(dbAsisten);
+    batchAsisten.set(doc(dbAsisten, 'sesi', 'sesi-asisten'), dataSesi('kelas-a', {
         statusSesi: 'BELUM_DIBUKA',
     }));
-    batch.set(doc(db, 'sesi', 'sesi-baru', 'rahasia', 'qr'), { kodeQr: KODE_QR });
-    await assertSucceeds(batch.commit());
+    batchAsisten.set(doc(dbAsisten, 'sesi', 'sesi-asisten', 'rahasia', 'qr'), { kodeQr: KODE_QR });
+    await assertFails(batchAsisten.commit());
 
-    const guardRef = doc(db, 'sessionMembershipGuards', 'kelas-a');
-    const buka = writeBatch(db);
-    buka.update(doc(db, 'sesi', 'sesi-baru'), { statusSesi: 'DIBUKA' });
+    const dbAslab = context(UID_ASLAB);
+    const batchAslab = writeBatch(dbAslab);
+    batchAslab.set(doc(dbAslab, 'sesi', 'sesi-baru'), dataSesi('kelas-a', {
+        statusSesi: 'BELUM_DIBUKA',
+    }));
+    batchAslab.set(doc(dbAslab, 'sesi', 'sesi-baru', 'rahasia', 'qr'), { kodeQr: KODE_QR });
+    await assertSucceeds(batchAslab.commit());
+
+    const guardRef = doc(dbAsisten, 'sessionMembershipGuards', 'kelas-a');
+    const buka = writeBatch(dbAsisten);
+    buka.update(doc(dbAsisten, 'sesi', 'sesi-baru'), { statusSesi: 'DIBUKA' });
     buka.set(guardRef, { kelasId: 'kelas-a', revision: 1, activeSesiId: 'sesi-baru' });
-    buka.set(doc(db, 'activeSessionLocks', UID_ASISTEN_A), {
+    buka.set(doc(dbAsisten, 'activeSessionLocks', UID_ASISTEN_A), {
         uid: UID_ASISTEN_A, peran: 'ASISTEN', sesiId: 'sesi-baru', kelasId: 'kelas-a',
     });
-    buka.set(doc(db, 'activeSessionLocks', UID_PRAKTIKAN_A), {
+    buka.set(doc(dbAsisten, 'activeSessionLocks', UID_PRAKTIKAN_A), {
         uid: UID_PRAKTIKAN_A, peran: 'PRAKTIKAN', sesiId: 'sesi-baru', kelasId: 'kelas-a',
     });
     await assertFails(buka.commit());
 
-    await assertFails(updateDoc(doc(db, 'sesi', 'sesi-baru'), {
+    await assertFails(updateDoc(doc(dbAsisten, 'sesi', 'sesi-baru'), {
         statusSesi: 'DIBUKA',
     }));
-    await assertFails(updateDoc(doc(db, 'sesi', 'sesi-a'), {
+    await assertFails(updateDoc(doc(dbAsisten, 'sesi', 'sesi-a'), {
         statusSesi: 'DITUTUP',
     }));
 });
