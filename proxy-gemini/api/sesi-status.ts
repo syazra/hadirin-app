@@ -228,8 +228,7 @@ export async function prosesBukaSesi(
     const waktuSelesaiMs = timestampMs(sesiData.waktuSelesai);
     if (
       waktuMulaiMs === null ||
-      waktuSelesaiMs === null ||
-      waktuSelesaiMs <= waktuMulaiMs
+      (waktuSelesaiMs !== null && waktuSelesaiMs <= waktuMulaiMs)
     ) {
       throw new SesiStatusError(
         422,
@@ -244,7 +243,7 @@ export async function prosesBukaSesi(
         'Sesi belum memasuki waktu mulai yang dijadwalkan.',
       );
     }
-    if (waktuServerMs >= waktuSelesaiMs) {
+    if (waktuSelesaiMs !== null && waktuServerMs >= waktuSelesaiMs) {
       throw new SesiStatusError(
         409,
         'SUDAH_DITUTUP',
