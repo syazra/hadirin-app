@@ -53,6 +53,11 @@ const dataIzin = (statusAi = 'BELUM') => ({
   statusAi,
   modelAi: null,
   waktuAi: null,
+  sentimenLokal: 'NEGATIF',
+  statusSentimenLokal: 'SUKSES',
+  versiSentimenLokal: 'edom-linearsvc-v1',
+  modelSentimenLokal: 'model-edom-linearsvc',
+  waktuSentimenLokal: new Date(),
   dibuatPada: new Date(),
 });
 
@@ -75,6 +80,7 @@ beforeEach(async () => {
 
     await setDoc(doc(db, 'pengguna', 'asisten-01'), profil('ASISTEN'));
     await setDoc(doc(db, 'pengguna', 'asisten-02'), profil('ASISTEN'));
+    await setDoc(doc(db, 'pengguna', 'aslab-01'), profil('ASLAB'));
     await setDoc(doc(db, 'pengguna', 'praktikan-01'), profil('PRAKTIKAN'));
 
     await setDoc(doc(db, 'kelas', ID_KELAS), {
@@ -122,6 +128,8 @@ async function siapkanDataPresensiIzin(
     statusSesi?: string;
     statusAnggota?: string;
     diarsipkan?: boolean;
+    asistenUid?: string;
+    asistenUids?: string[];
     statusIzin?: string | null;
     sudahPresensi?: boolean;
   } = {},
@@ -141,7 +149,8 @@ async function siapkanDataPresensiIzin(
 
     await setDoc(doc(db, 'kelas', ID_KELAS), {
       namaPraktikum: 'Pemrograman',
-      asistenUid: 'asisten-01',
+      asistenUid: opsi.asistenUid ?? 'asisten-01',
+      ...(opsi.asistenUids ? { asistenUids: opsi.asistenUids } : {}),
       diarsipkan: opsi.diarsipkan ?? false,
       dibuatPada: new Date(),
     });
@@ -305,6 +314,96 @@ test('B07-11: keputusan menyimpan UID pemeriksa dan waktu server', async () => {
     assert.equal(snapshot.data()?.diperiksaOleh, 'asisten-01');
     assert.ok(snapshot.data()?.waktuPeriksa);
   });
+});
+
+test('B07-12: asisten pemilik dapat membaca daftar izin kelasnya', async () => {
+  await siapkanIzinAwal();
+
+  const db = dbSebagai('asisten-01');
+  await assertSucceeds(
+    getDocs(query(collection(db, 'izin'), where('kelasId', '==', ID_KELAS))),
+  );
+});
+
+test('B07-13: asisten sekunder dapat membaca izin kelas yang ditugaskan', async () => {
+  await siapkanDataPresensiIzin({ asistenUids: ['asisten-01', 'asisten-02'] });
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'izin', ID_IZIN), dataIzin());
+  });
+
+  const db = dbSebagai('asisten-02');
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(db, 'kelas'),
+        where('asistenUids', 'array-contains', 'asisten-02'),
+      ),
+    ),
+  );
+  await assertSucceeds(
+    getDocs(query(collection(db, 'izin'), where('kelasId', '==', ID_KELAS))),
+  );
+});
+
+test('B07-14: asisten yang tidak ditugaskan tidak dapat membaca izin kelas lain', async () => {
+  await siapkanIzinAwal();
+
+  const db = dbSebagai('asisten-02');
+  await assertFails(
+    getDocs(query(collection(db, 'izin'), where('kelasId', '==', ID_KELAS))),
+  );
+});
+
+test('B07-15: Aslab dapat membaca daftar izin dan presensi lintas kelas', async () => {
+  await siapkanIzinAwal();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'izin', 'sesi-lain_praktikan-lain'), {
+      ...dataIzin(),
+      sesiId: 'sesi-lain',
+      kelasId: 'kelas-lain',
+      uid: 'praktikan-lain',
+    });
+    await setDoc(doc(db, 'presensi', ID_IZIN), {
+      sesiId: ID_SESI,
+      kelasId: ID_KELAS,
+      uid: 'praktikan-01',
+    });
+    await setDoc(doc(db, 'presensi', 'sesi-lain_praktikan-lain'), {
+      sesiId: 'sesi-lain',
+      kelasId: 'kelas-lain',
+      uid: 'praktikan-lain',
+    });
+  });
+
+  const db = dbSebagai('aslab-01');
+  const [izin, presensi] = await Promise.all([
+    getDocs(collection(db, 'izin')),
+    getDocs(collection(db, 'presensi')),
+  ]);
+  assert.equal(izin.size, 2);
+  assert.equal(presensi.size, 2);
+});
+
+test('B07-16: praktikan hanya dapat membaca daftar izinnya sendiri', async () => {
+  await siapkanIzinAwal();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'izin', 'sesi-lain_praktikan-lain'), {
+      ...dataIzin(),
+      sesiId: 'sesi-lain',
+      kelasId: 'kelas-lain',
+      uid: 'praktikan-lain',
+    });
+  });
+
+  const db = dbSebagai('praktikan-01');
+  const milikSendiri = await getDocs(
+    query(collection(db, 'izin'), where('uid', '==', 'praktikan-01')),
+  );
+  assert.equal(milikSendiri.size, 1);
+  await assertFails(
+    getDocs(query(collection(db, 'izin'), where('uid', '==', 'praktikan-lain'))),
+  );
 });
 
 // ==========================================
@@ -565,6 +664,7 @@ test('B04-14: batch presensi dan izin MENUNGGU bersamaan ditolak', async () => {
 
   batch.set(doc(db, 'izin', ID_IZIN), {
     ...dataIzin(),
+    waktuSentimenLokal: serverTimestamp(),
     dibuatPada: serverTimestamp(),
   });
 
@@ -632,6 +732,25 @@ test('B04-17: asisten pemilik dapat membaca rekap presensi kelasnya, asisten lai
   );
 });
 
+test('B04-18: asisten sekunder dapat membaca presensi kelas yang ditugaskan', async () => {
+  await siapkanDataPresensiIzin({
+    asistenUids: ['asisten-01', 'asisten-02'],
+    sudahPresensi: true,
+  });
+
+  const db = dbSebagai('asisten-02');
+  await assertSucceeds(getDoc(doc(db, 'presensi', ID_IZIN)));
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(db, 'presensi'),
+        where('kelasId', '==', ID_KELAS),
+        where('sesiId', '==', ID_SESI),
+      ),
+    ),
+  );
+});
+
 // ==========================================
 // B06 — PENGAJUAN IZIN
 // ==========================================
@@ -644,6 +763,7 @@ test('B06-01: praktikan aktif dapat mengajukan izin', async () => {
   await assertSucceeds(
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -658,6 +778,7 @@ test('B06-02: pengajuan izin dengan UID orang lain ditolak', async () => {
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
       uid: 'praktikan-lain',
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -672,6 +793,7 @@ test('B06-03: asisten tidak dapat mengajukan izin sebagai praktikan', async () =
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
       uid: 'asisten-01',
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -685,6 +807,7 @@ test('B06-04: anggota nonaktif tidak dapat mengajukan izin', async () => {
   await assertFails(
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -698,6 +821,7 @@ test('B06-05: pengajuan izin pada sesi yang ditutup ditolak', async () => {
   await assertFails(
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -711,6 +835,7 @@ test('B06-06: pengajuan izin pada kelas atau sesi arsip ditolak', async () => {
   await assertFails(
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -724,6 +849,7 @@ test('B06-07: pengajuan izin dengan ID yang berbeda dari sesi_UID ditolak', asyn
   await assertFails(
     setDoc(doc(db, 'izin', 'id-izin-acak'), {
       ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -737,6 +863,7 @@ test('B06-08: pengajuan izin kedua pada sesi yang sama ditolak', async () => {
   await assertFails(
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -750,6 +877,7 @@ test('B06-09: pengajuan izin setelah presensi ditolak', async () => {
   await assertFails(
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -764,6 +892,7 @@ test('B06-10: status awal izin harus MENUNGGU', async () => {
     setDoc(doc(db, 'izin', ID_IZIN), {
       ...dataIzin(),
       statusIzin: 'DISETUJUI',
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );
@@ -781,6 +910,106 @@ test('B06-11: field AI dan pemeriksaan harus kosong saat pengajuan', async () =>
       statusAi: 'SUKSES',
       modelAi: 'model-test',
       waktuAi: serverTimestamp(),
+      waktuSentimenLokal: serverTimestamp(),
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('B06-12: field sentimen lokal valid diterima dan tetap terpisah dari Gemini', async () => {
+  await siapkanDataPresensiIzin();
+
+  const db = dbSebagai('praktikan-01');
+  await assertSucceeds(
+    setDoc(doc(db, 'izin', ID_IZIN), {
+      ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('B06-13: label sentimen lokal yang tidak dikenal ditolak', async () => {
+  await siapkanDataPresensiIzin();
+
+  const db = dbSebagai('praktikan-01');
+  await assertFails(
+    setDoc(doc(db, 'izin', ID_IZIN), {
+      ...dataIzin(),
+      sentimenLokal: 'CAMPUR',
+      waktuSentimenLokal: serverTimestamp(),
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('B06-14: status TIDAK_DIKENAL harus memiliki sentimen null', async () => {
+  await siapkanDataPresensiIzin();
+
+  const db = dbSebagai('praktikan-01');
+  await assertFails(
+    setDoc(doc(db, 'izin', ID_IZIN), {
+      ...dataIzin(),
+      statusSentimenLokal: 'TIDAK_DIKENAL',
+      waktuSentimenLokal: serverTimestamp(),
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('B06-15: status sentimen lokal tidak dikenal ditolak', async () => {
+  await siapkanDataPresensiIzin();
+
+  const db = dbSebagai('praktikan-01');
+  await assertFails(
+    setDoc(doc(db, 'izin', ID_IZIN), {
+      ...dataIzin(),
+      statusSentimenLokal: 'MENUNGGU',
+      waktuSentimenLokal: serverTimestamp(),
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('B06-16: field tambahan yang tidak dikenal tetap ditolak', async () => {
+  await siapkanDataPresensiIzin();
+
+  const db = dbSebagai('praktikan-01');
+  await assertFails(
+    setDoc(doc(db, 'izin', ID_IZIN), {
+      ...dataIzin(),
+      sentimentConfidence: 0.99,
+      waktuSentimenLokal: serverTimestamp(),
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('B06-17: sentimen null dengan status GAGAL tetap dapat disimpan', async () => {
+  await siapkanDataPresensiIzin();
+
+  const db = dbSebagai('praktikan-01');
+  await assertSucceeds(
+    setDoc(doc(db, 'izin', ID_IZIN), {
+      ...dataIzin(),
+      sentimenLokal: null,
+      statusSentimenLokal: 'GAGAL',
+      waktuSentimenLokal: serverTimestamp(),
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('B06-18: sentimen null dengan status TIDAK_DIKENAL dapat disimpan', async () => {
+  await siapkanDataPresensiIzin();
+
+  const db = dbSebagai('praktikan-01');
+  await assertSucceeds(
+    setDoc(doc(db, 'izin', ID_IZIN), {
+      ...dataIzin(),
+      sentimenLokal: null,
+      statusSentimenLokal: 'TIDAK_DIKENAL',
+      waktuSentimenLokal: serverTimestamp(),
       dibuatPada: serverTimestamp(),
     }),
   );

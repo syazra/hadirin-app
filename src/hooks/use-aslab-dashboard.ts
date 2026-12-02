@@ -20,7 +20,9 @@ import {
   hitungRingkasanLaboratoriumDashboard,
   hitungRingkasanPraktikanDashboard,
   klasifikasikanAktivitasSesiDashboard,
+  ringkasKegiatanPerLaboratoriumDashboard,
   type AktivitasSesiDashboard,
+  type KegiatanLaboratoriumDashboard,
   type RingkasanLaboratoriumDashboard,
   type RingkasanPraktikanDashboard,
 } from '@/services/aslab-dashboard-service';
@@ -228,6 +230,7 @@ export interface UseAslabDashboardResult {
   ubahPeriode: (periode: FilterPeriodeDashboard) => void;
   ringkasanLaboratorium: RingkasanLaboratoriumDashboard | null;
   ringkasanPraktikan: RingkasanPraktikanDashboard | null;
+  kegiatanLaboratorium: KegiatanLaboratoriumDashboard[];
   aktivitasSaatIni: AktivitasSesiDashboard[];
   aktivitasAkanDatang: AktivitasSesiDashboard[];
   riwayatAktivitas: AktivitasSesiDashboard[];
@@ -713,6 +716,10 @@ export function useAslabDashboard(
     periode,
     sekarang,
   );
+  const kegiatanLaboratorium = ringkasKegiatanPerLaboratoriumDashboard(
+    daftarLaboratorium,
+    daftarAktivitas,
+  );
   const aktivitasLoading = kelasStatus.loading || sesiStatus.loading;
   const aktivitasError = [kelasStatus.error, sesiStatus.error]
     .filter((error): error is string => Boolean(error))
@@ -723,6 +730,7 @@ export function useAslabDashboard(
     ubahPeriode: setPeriode,
     ringkasanLaboratorium,
     ringkasanPraktikan,
+    kegiatanLaboratorium,
     aktivitasSaatIni: daftarAktivitas.filter((item) => item.kategoriWaktu === 'SAAT_INI'),
     aktivitasAkanDatang: daftarAktivitas.filter((item) => item.kategoriWaktu === 'AKAN_DATANG'),
     riwayatAktivitas: daftarAktivitas.filter((item) => item.kategoriWaktu === 'RIWAYAT'),

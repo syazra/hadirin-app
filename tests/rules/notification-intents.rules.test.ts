@@ -95,18 +95,28 @@ function tutupSesi(db: ReturnType<typeof asUser>) {
   return batch.commit();
 }
 
-test('compatibility permits old writes, strict rollout requires all four linked intents', async () => {
+async function simulasiSesiDibukaBackend() {
+  await env.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'sesi/session-1'), {
+      statusSesi: 'DIBUKA',
+      notificationEventId: OPEN_EVENT,
+    });
+  });
+}
+
+test('compatibility permits old writes, strict rollout enforces linked intents and blocks client SESI_DIBUKA', async () => {
   const db = asUser();
   const sesi = doc(db, 'sesi/session-1');
   await assertSucceeds(updateDoc(sesi, { judul: 'Legacy schedule update' }));
   await enableEnforcement();
   await assertFails(updateDoc(sesi, { statusSesi: 'DIBUKA' }));
+  await assertFails(bukaSesiDenganIntent(db, OPEN_EVENT));
   await assertFails(updateDoc(sesi, { judul: 'Unlinked edit' }));
   await assertFails(updateDoc(doc(db, 'izin/leave-1'), {
     statusIzin: 'DISETUJUI', diperiksaOleh: 'owner', waktuPeriksa: serverTimestamp(),
   }));
 
-  await assertSucceeds(bukaSesiDenganIntent(db, OPEN_EVENT));
+  await simulasiSesiDibukaBackend();
   // A retained pointer cannot authorize a later legacy update.
   await assertFails(updateDoc(sesi, { judul: 'Pointer reuse' }));
   await assertSucceeds(commit(db, 'sesi/session-1', EDIT_EVENT,
@@ -118,12 +128,11 @@ test('compatibility permits old writes, strict rollout requires all four linked 
       statusIzin: status, diperiksaOleh: 'owner', waktuPeriksa: serverTimestamp(),
     }, intent(id, `IZIN_${status}`)));
   }
-  await assertSucceeds(tutupSesi(db));
-  await assertSucceeds(updateDoc(sesi, { diarsipkan: true }));
+  await assertFails(tutupSesi(db));
   await env.withSecurityRulesDisabled(async context => {
-    const stored = await getDoc(doc(context.firestore(), 'notificationIntents', OPEN_EVENT));
-    assert.ok(stored.get('createdAt').isEqual(stored.get('nextAttemptAt')));
+    await updateDoc(doc(context.firestore(), 'sesi/session-1'), { statusSesi: 'DITUTUP' });
   });
+  await assertSucceeds(updateDoc(sesi, { diarsipkan: true }));
 });
 
 test('forged events and unauthorized actors are rejected on both sides of the write', async () => {
@@ -135,22 +144,22 @@ test('forged events and unauthorized actors are rejected on both sides of the wr
   await assertFails(setDoc(eventRef, event));
   await assertFails(updateDoc(doc(db, sesi), { ...open, notificationEventId: OPEN_EVENT }));
   for (const forged of [
-    intent('another-session', 'SESI_DIBUKA'), intent('session-1', 'JADWAL_BERUBAH'),
-    intent('session-1', 'SESI_DIBUKA', { nextAttemptAt: new Date() }),
-    intent('session-1', 'SESI_DIBUKA', { recipientUids: ['student'] }),
-    intent('session-1', 'SESI_DIBUKA', { state: 'QUEUED' }),
+    intent('another-session', 'JADWAL_BERUBAH'), intent('session-1', 'SESI_DIBUKA'),
+    intent('session-1', 'JADWAL_BERUBAH', { nextAttemptAt: new Date() }),
+    intent('session-1', 'JADWAL_BERUBAH', { recipientUids: ['student'] }),
+    intent('session-1', 'JADWAL_BERUBAH', { state: 'QUEUED' }),
   ]) {
-    await assertFails(commit(db, sesi, OPEN_EVENT, open, forged));
+    await assertFails(commit(db, sesi, EDIT_EVENT, { judul: 'Revisi' }, forged));
   }
   await assertFails(commit(db, sesi, EDIT_EVENT, { judul: 'Praktikum' },
     intent('session-1', 'JADWAL_BERUBAH')));
   await assertFails(commit(db, 'izin/leave-1', APPROVE_EVENT,
     { statusIzin: 'DISETUJUI', diperiksaOleh: 'owner', waktuPeriksa: serverTimestamp() },
     intent('leave-1', 'IZIN_DITOLAK')));
-  await assertFails(commit(asUser('stranger'), sesi, OPEN_EVENT, open, event));
-  await assertFails(commit(asUser('student'), sesi, OPEN_EVENT, open, event));
-  await assertSucceeds(bukaSesiDenganIntent(db, OPEN_EVENT));
-  await assertFails(commit(db, sesi, OPEN_EVENT, { judul: 'Replay' }, intent('session-1', 'JADWAL_BERUBAH')));
+  await assertFails(commit(asUser('stranger'), sesi, EDIT_EVENT, { judul: 'Revisi' }, intent('session-1', 'JADWAL_BERUBAH')));
+  await assertFails(commit(asUser('student'), sesi, EDIT_EVENT, { judul: 'Revisi' }, intent('session-1', 'JADWAL_BERUBAH')));
+  await assertSucceeds(commit(db, sesi, EDIT_EVENT, { judul: 'Revisi Valid' }, intent('session-1', 'JADWAL_BERUBAH')));
+  await assertFails(commit(db, sesi, EDIT_EVENT, { judul: 'Replay' }, intent('session-1', 'JADWAL_BERUBAH')));
   await assertFails(getDoc(eventRef));
   await assertFails(updateDoc(eventRef, { state: 'COMPLETE' }));
   await assertFails(deleteDoc(eventRef));

@@ -7,6 +7,7 @@ import {
 import { useEffect, useState } from 'react';
 
 import { getFirebaseServices } from '@/lib/firebase';
+import { listenKelasAsisten } from '@/services/kelas-service';
 import { listenIzinKelas } from '@/services/izin-service';
 import type { Izin } from '@/types';
 
@@ -34,15 +35,10 @@ export function useIzinAsisten(uid: string | null | undefined) {
     const errorPerKelas = new Map<string, string>();
     const namaPerKelas = new Map<string, Record<string, string>>();
 
-    const qKelas = query(
-      collection(db, 'kelas'),
-      where('asistenUid', '==', uid),
-    );
-
-    const unsubscribeKelas = onSnapshot(
-      qKelas,
-      (snapshot) => {
-        if (!aktif || !snapshot) return;
+    const unsubscribeKelas = listenKelasAsisten(
+      uid,
+      (kelas) => {
+        if (!aktif) return;
 
         const idSiklus = ++siklus;
 
@@ -53,9 +49,9 @@ export function useIzinAsisten(uid: string | null | undefined) {
         namaPerKelas.clear();
         setNamaPraktikanByUid({});
 
-        const kelasIds = snapshot.docs
-          .filter((item) => item.data().diarsipkan !== true)
-          .map((item) => item.id);
+        const kelasIds = kelas
+          .filter((item) => item.diarsipkan !== true)
+          .map((item) => item.idKelas);
 
         kelasIds.forEach((kelasId) => kelasBelumDimuat.add(kelasId));
 
@@ -159,6 +155,7 @@ export function useIzinAsisten(uid: string | null | undefined) {
           error: err.message,
         });
       },
+      true,
     );
 
     return () => {
