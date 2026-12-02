@@ -484,3 +484,34 @@ test('menerbitkan tagihanDenda dan notifikasi saat presensi melewati batas grace
   const notifDoc = telatStore.get(notifKeys[0]) as { input?: { type?: string } } | undefined;
   assert.equal(notifDoc?.input?.type, 'DENDA_TERBIT');
 });
+
+test('menolak presensi sebelum waktuMulai dan sesudah waktuSelesai meski statusSesi DIBUKA', async () => {
+  const belumMulai = ubahEntri(`sesi/${SESI_ID}`, (v) => ({
+    ...v,
+    waktuMulai: new Date(WAKTU_SERVER + 5 * 60_000),
+    waktuSelesai: new Date(WAKTU_SERVER + 60 * 60_000),
+  }));
+  const resBelumMulai = await siapkanHandler(belumMulai).handler(buatRequest());
+  assert.equal(resBelumMulai.status, 409);
+  assert.equal((await json(resBelumMulai)).alasan, 'BELUM_DIBUKA');
+
+  const sudahLewat = ubahEntri(`sesi/${SESI_ID}`, (v) => ({
+    ...v,
+    waktuMulai: new Date(WAKTU_SERVER - 60 * 60_000),
+    waktuSelesai: new Date(WAKTU_SERVER - 1_000),
+  }));
+  const resSudahLewat = await siapkanHandler(sudahLewat).handler(buatRequest());
+  assert.equal(resSudahLewat.status, 409);
+  assert.equal((await json(resSudahLewat)).alasan, 'SUDAH_DITUTUP');
+});
+
+test('mengizinkan presensi saat waktuSelesai bernilai null (opsional) setelah waktuMulai', async () => {
+  const tanpaSelesai = ubahEntri(`sesi/${SESI_ID}`, (v) => ({
+    ...v,
+    waktuMulai: new Date(WAKTU_SERVER - 5 * 60_000),
+    waktuSelesai: null,
+  }));
+  const res = await siapkanHandler(tanpaSelesai).handler(buatRequest());
+  assert.equal(res.status, 200);
+  assert.equal((await json(res)).ok, true);
+});
