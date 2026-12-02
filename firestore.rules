@@ -168,7 +168,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'kelasId', 'judul', 'labId', 'lokasi', 'waktuMulai', 'waktuSelesai',
-          'statusSesi', 'diarsipkan', 'notificationEventId'
+          'statusSesi', 'diarsipkan', 'notificationEventId',
+          'ditutupOtomatis', 'ditutupPada'
         ])
         && data.kelasId is string
         && (!('labId' in data) || data.labId == null || teksValid(data.labId, 128))
@@ -180,7 +181,9 @@ service cloud.firestore {
           || (data.waktuSelesai is timestamp && data.waktuSelesai > data.waktuMulai)
         )
         && data.statusSesi in ['BELUM_DIBUKA', 'DIBUKA', 'DITUTUP']
-        && data.diarsipkan is bool;
+        && data.diarsipkan is bool
+        && (!('ditutupOtomatis' in data) || data.ditutupOtomatis is bool)
+        && (!('ditutupPada' in data) || data.ditutupPada is timestamp);
     }
 
     function kodeQrValid(kodeQr) {
