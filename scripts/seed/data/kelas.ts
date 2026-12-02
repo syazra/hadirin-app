@@ -1,6 +1,9 @@
 export interface SeedKelas {
   idKelas: string;
   namaPraktikum: string;
+  hari: string;
+  jamMulai: string;
+  jamSelesai: string;
   asistenUid: string;
   asistenUids: string[];
   labId: 'lab-b' | 'lab-c' | 'lab-d' | 'lab-ap';
@@ -11,10 +14,13 @@ export interface SeedKelas {
 }
 
 export const DATA_KELAS: SeedKelas[] = [
-  // Asisten 01 (Shafa Aqilla Zahira) - 10 kelas (9 aktif + 1 arsip)
+  // Asisten 01 (Shafa Aqilla Zahira) - 10 kelas (9 aktif + 1 arsip, seluruh jadwal bebas bentrok)
   {
     idKelas: 'kelas-ppk-d1-26',
     namaPraktikum: 'Pengembangan Platform Khusus D1 - 2026',
+    hari: 'Senin',
+    jamMulai: '08:00',
+    jamSelesai: '10:00',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-b',
@@ -26,6 +32,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-ppk-a2-26',
     namaPraktikum: 'Pengembangan Platform Khusus A2 - 2026',
+    hari: 'Senin',
+    jamMulai: '10:30',
+    jamSelesai: '12:30',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-c',
@@ -37,6 +46,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-ppk-b2-26',
     namaPraktikum: 'Pengembangan Platform Khusus B2 - 2026',
+    hari: 'Senin',
+    jamMulai: '13:00',
+    jamSelesai: '15:00',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-c',
@@ -48,6 +60,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-pbo-a1-26',
     namaPraktikum: 'Pemrograman Berorientasi Objek A1 - 2026',
+    hari: 'Selasa',
+    jamMulai: '08:00',
+    jamSelesai: '10:00',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-d',
@@ -59,6 +74,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-basdat-d2-26',
     namaPraktikum: 'Basis Data D2 - 2026',
+    hari: 'Selasa',
+    jamMulai: '13:00',
+    jamSelesai: '15:00',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-d',
@@ -70,6 +88,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-ml-c1-26',
     namaPraktikum: 'Machine Learning C1 - 2026',
+    hari: 'Rabu',
+    jamMulai: '08:00',
+    jamSelesai: '10:00',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-ap',
@@ -81,6 +102,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-so-a2-26',
     namaPraktikum: 'Sistem Operasi A2 - 2026',
+    hari: 'Rabu',
+    jamMulai: '13:00',
+    jamSelesai: '15:00',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-ap',
@@ -92,6 +116,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-rpl-b1-26',
     namaPraktikum: 'Rekayasa Perangkat Lunak B1 - 2026',
+    hari: 'Kamis',
+    jamMulai: '08:00',
+    jamSelesai: '10:00',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-b',
@@ -103,6 +130,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-kcv-a1-26',
     namaPraktikum: 'Komputasi Cerdas & Visi A1 - 2026',
+    hari: 'Jumat',
+    jamMulai: '08:00',
+    jamSelesai: '10:00',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-ap',
@@ -114,6 +144,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-strukdat-c2-25',
     namaPraktikum: 'Struktur Data C2 - 2025',
+    hari: 'Jumat',
+    jamMulai: '13:30',
+    jamSelesai: '15:30',
     asistenUid: 'asisten-01',
     asistenUids: ['asisten-01'],
     labId: 'lab-c',
@@ -127,6 +160,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-jarkom-c1-26',
     namaPraktikum: 'Jaringan Komputer C1 - 2026',
+    hari: 'Senin',
+    jamMulai: '08:00',
+    jamSelesai: '10:00',
     asistenUid: 'asisten-02',
     asistenUids: ['asisten-02'],
     labId: 'lab-d',
@@ -138,6 +174,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-jarkom-d1-26',
     namaPraktikum: 'Jaringan Komputer D1 - 2026',
+    hari: 'Selasa',
+    jamMulai: '10:00',
+    jamSelesai: '12:00',
     asistenUid: 'asisten-02',
     asistenUids: ['asisten-02'],
     labId: 'lab-d',
@@ -149,6 +188,9 @@ export const DATA_KELAS: SeedKelas[] = [
   {
     idKelas: 'kelas-pbo-b1-26',
     namaPraktikum: 'Pemrograman Berorientasi Objek B1 - 2026',
+    hari: 'Rabu',
+    jamMulai: '10:00',
+    jamSelesai: '12:00',
     asistenUid: 'asisten-02',
     asistenUids: ['asisten-02'],
     labId: 'lab-b',

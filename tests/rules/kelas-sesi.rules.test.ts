@@ -1093,8 +1093,10 @@ test('#51-02: update jadwal sesi oleh aslab berhasil jika minimal satu field ber
       lokasi: 'Lab Komputer A',
       waktuMulai: mulai,
       waktuSelesai: selesai,
-      statusSesi: 'BELUM_DIBUKA',
+      statusSesi: 'DITUTUP',
       diarsipkan: false,
+      openedAt: new Date('2026-11-20T09:03:00Z'),
+      closedAt: new Date('2026-11-20T10:58:00Z'),
     });
   });
 
@@ -1281,4 +1283,157 @@ test('#40-05: listener detail sesi (listenSesiById) dan kelas induk untuk asiste
 
   // Praktikan non-anggota ditolak membaca detail sesi
   await assertFails(getDoc(doc(dbPraktikanNonAnggota, 'sesi', ID_SESI)));
+});
+
+// ==========================================
+// SPRINT 4 — JADWAL KELAS, MAKS 2 ASISTEN, OPENED_AT & CLOSED_AT
+// ==========================================
+
+test('S4-01: kelas menyimpan jadwal rutin (hari, jamMulai, jamSelesai) dan menolak asistenUids lebih dari 2', async () => {
+  const dbAslab = dbSebagai('aslab-01');
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'pengguna', 'asisten-03'),
+      profil('Asisten Tiga', '240601000003', 'ASISTEN', 'ASST0003'),
+    );
+  });
+
+  // Valid: jadwal lengkap & tepat 2 asisten
+  await assertSucceeds(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-jadwal-valid'), {
+      namaPraktikum: 'Basis Data A1 - 2026',
+      mataKuliah: 'Basis Data',
+      kodeKelas: 'A1',
+      tahun: 2026,
+      hari: 'Senin',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01', 'asisten-02'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+      diperbaruiPada: serverTimestamp(),
+    }),
+  );
+
+  // Invalid: asistenUids > 2
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-asisten-berlebih'), {
+      namaPraktikum: 'Basis Data A2 - 2026',
+      hari: 'Selasa',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01', 'asisten-02', 'asisten-03'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+
+  // Invalid: format jamMulai tidak valid
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-jam-invalid'), {
+      namaPraktikum: 'Basis Data B1 - 2026',
+      hari: 'Rabu',
+      jamMulai: '8 pagi',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-rentang-jam-invalid'), {
+      namaPraktikum: 'Basis Data B2 - 2026',
+      hari: 'Rabu',
+      jamMulai: '10:00',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-peran-asisten-invalid'), {
+      namaPraktikum: 'Basis Data B3 - 2026',
+      hari: 'Rabu',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01', 'praktikan-01'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('S4-02: asisten kedua di asistenUids memiliki hak baca kelas & kelola sesi yang sama dengan asisten pertama', async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'kelas', ID_KELAS), {
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01', 'asisten-02'],
+    });
+  });
+
+  await siapkanSesiDenganQr({ statusSesi: 'DIBUKA' });
+
+  const dbAsisten2 = dbSebagai('asisten-02');
+  await assertSucceeds(getDoc(doc(dbAsisten2, 'kelas', ID_KELAS)));
+  await assertSucceeds(
+    getDoc(doc(dbAsisten2, 'sesi', ID_SESI, 'rahasia', 'qr')),
+  );
+});
+
+test('S4-03: openedAt dan closedAt pada sesi tidak dapat diubah langsung oleh client dan terbaca setelah diset backend', async () => {
+  await siapkanSesiDenganQr({ statusSesi: 'BELUM_DIBUKA' });
+
+  const dbAsisten = dbSebagai('asisten-01');
+  const dbAslab = dbSebagai('aslab-01');
+
+  // Client tidak boleh memalsukan openedAt atau closedAt
+  await assertFails(
+    updateDoc(doc(dbAsisten, 'sesi', ID_SESI), {
+      openedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(dbAslab, 'sesi', ID_SESI), {
+      closedAt: serverTimestamp(),
+    }),
+  );
+
+  // Simulasi backend mengisi openedAt & closedAt saat buka/tutup sesi
+  const waktuBuka = new Date('2026-11-18T08:03:00Z');
+  const waktuTutup = new Date('2026-11-18T09:58:00Z');
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'sesi', ID_SESI), {
+      statusSesi: 'DITUTUP',
+      openedAt: waktuBuka,
+      closedAt: waktuTutup,
+    });
+  });
+
+  const snap = await assertSucceeds(getDoc(doc(dbAsisten, 'sesi', ID_SESI)));
+  assert.equal(snap.data()?.openedAt.toDate().toISOString(), waktuBuka.toISOString());
+  assert.equal(snap.data()?.closedAt.toDate().toISOString(), waktuTutup.toISOString());
 });

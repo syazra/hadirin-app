@@ -1,6 +1,6 @@
+import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 
 import {
   buatHandlerSesiStatus,
@@ -193,6 +193,10 @@ function buatSeedRoster(
         labId: 'lab-b',
         lokasi: 'Lab B',
         statusSesi: 'BELUM_DIBUKA',
+        waktuMulai: Timestamp.fromMillis(WAKTU_SERVER - 15 * 60_000),
+        waktuSelesai: Timestamp.fromMillis(WAKTU_SERVER + 90 * 60_000),
+        openedAt: null,
+        closedAt: null,
         diarsipkan: false,
       },
     ],
@@ -287,7 +291,7 @@ test('menolak method selain GET/POST, token hilang/invalid, dan payload tidak va
 });
 
 for (const ukuranRoster of [1, 7, 20, 50]) {
-  test(`buka dan tutup sesi mendukung roster ${ukuranRoster} praktikan secara atomik`, async () => {
+  test(`buka dan tutup sesi mendukung roster ${ukuranRoster} praktikan secara atomik serta mengisi openedAt dan closedAt`, async () => {
     const { db, store } = buatMockFirestore(buatSeedRoster(ukuranRoster));
 
     const hasilBuka = await prosesBukaSesi(
@@ -305,6 +309,8 @@ for (const ukuranRoster of [1, 7, 20, 50]) {
 
     const sesiSetelahBuka = store.get(`sesi/${SESI_ID}`);
     assert.equal(sesiSetelahBuka?.statusSesi, 'DIBUKA');
+    assert.ok(sesiSetelahBuka?.openedAt != null);
+    assert.equal(sesiSetelahBuka?.closedAt ?? null, null);
     assert.match(
       String(sesiSetelahBuka?.notificationEventId ?? ''),
       /^[A-Za-z0-9]{20}$/,
@@ -348,7 +354,9 @@ for (const ukuranRoster of [1, 7, 20, 50]) {
       jumlahLockPraktikan: ukuranRoster,
     });
 
-    assert.equal(store.get(`sesi/${SESI_ID}`)?.statusSesi, 'DITUTUP');
+    const sesiSetelahTutup = store.get(`sesi/${SESI_ID}`);
+    assert.equal(sesiSetelahTutup?.statusSesi, 'DITUTUP');
+    assert.ok(sesiSetelahTutup?.closedAt != null);
     assert.deepEqual(store.get(`sessionMembershipGuards/${KELAS_ID}`), {
       kelasId: KELAS_ID,
       revision: 2,
@@ -430,13 +438,13 @@ test('menolak non-asisten, asisten bukan pemilik, arsip, transisi status invalid
   );
 
   await assert.rejects(
-    () => prosesBukaSesi(db, 'praktikan-1', SESI_ID),
+    () => prosesBukaSesi(db, 'praktikan-1', SESI_ID, WAKTU_SERVER),
     (err: unknown) =>
       err instanceof SesiStatusError && err.alasan === 'TIDAK_BERWENANG',
   );
 
   await assert.rejects(
-    () => prosesBukaSesi(db, 'asisten-lain', SESI_ID),
+    () => prosesBukaSesi(db, 'asisten-lain', SESI_ID, WAKTU_SERVER),
     (err: unknown) =>
       err instanceof SesiStatusError && err.alasan === 'TIDAK_BERWENANG',
   );
@@ -452,7 +460,7 @@ test('menolak non-asisten, asisten bukan pemilik, arsip, transisi status invalid
     diarsipkan: true,
   });
   await assert.rejects(
-    () => prosesBukaSesi(db, ASISTEN_UID, SESI_ID),
+    () => prosesBukaSesi(db, ASISTEN_UID, SESI_ID, WAKTU_SERVER),
     (err: unknown) =>
       err instanceof SesiStatusError && err.alasan === 'DATA_DIARSIPKAN',
   );
@@ -463,7 +471,7 @@ test('menolak non-asisten, asisten bukan pemilik, arsip, transisi status invalid
   });
   store.delete('pengguna/praktikan-2');
   await assert.rejects(
-    () => prosesBukaSesi(db, ASISTEN_UID, SESI_ID),
+    () => prosesBukaSesi(db, ASISTEN_UID, SESI_ID, WAKTU_SERVER),
     (err: unknown) =>
       err instanceof SesiStatusError && err.alasan === 'INPUT_TIDAK_VALID',
   );
@@ -474,7 +482,7 @@ test('menolak non-asisten, asisten bukan pemilik, arsip, transisi status invalid
     statusSesi: 'DITUTUP',
   });
   await assert.rejects(
-    () => prosesBukaSesi(db, ASISTEN_UID, SESI_ID),
+    () => prosesBukaSesi(db, ASISTEN_UID, SESI_ID, WAKTU_SERVER),
     (err: unknown) =>
       err instanceof SesiStatusError && err.alasan === 'SUDAH_DITUTUP',
   );

@@ -8,6 +8,8 @@ export interface SeedSesi {
   lokasi: 'Gedung E Lt. 2' | 'Gedung AP Lt. 5';
   waktuMulai: string;
   waktuSelesai: string;
+  openedAt?: string | null;
+  closedAt?: string | null;
   statusSesi: StatusSesi;
   diarsipkan: boolean;
   kodeQr: string;

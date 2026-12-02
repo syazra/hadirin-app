@@ -155,9 +155,10 @@ test('extractKebijakanDenda prioritizes kelas config and falls back to lab when 
   );
 });
 
-test('prosesDendaPresensi creates at most one tagihanDenda and notificationEvents entry idempotently', async () => {
-  const mulaiMs = 1_760_000_000_000;
-  const hadirMs = mulaiMs + 25 * 60_000;
+test('prosesDendaPresensi evaluates lateness against openedAt + gracePeriodMenit and creates tagihanDenda idempotently', async () => {
+  const jadwalMulaiMs = 1_760_000_000_000;
+  const openedAtMs = jadwalMulaiMs + 30 * 60_000;
+  const hadirMs = openedAtMs + 25 * 60_000;
   const db = createMockDb([
     [
       'presensi/sesi-1_mhs-1',
@@ -174,7 +175,8 @@ test('prosesDendaPresensi creates at most one tagihanDenda and notificationEvent
       {
         kelasId: 'kelas-1',
         judul: 'Pertemuan 4',
-        waktuMulai: Timestamp.fromMillis(mulaiMs),
+        waktuMulai: Timestamp.fromMillis(jadwalMulaiMs),
+        openedAt: Timestamp.fromMillis(openedAtMs),
       },
     ],
     [
@@ -217,9 +219,10 @@ test('prosesDendaPresensi creates at most one tagihanDenda and notificationEvent
   assert.deepEqual(second, { created: false, reason: 'TAGIHAN_SUDAH_ADA' });
 });
 
-test('prosesRecordAttendance issues tagihanDenda synchronously when late and stays idempotent with safety-net trigger', async () => {
-  const mulaiMs = 1_763_550_000_000;
-  const waktuServerMs = mulaiMs + 20 * 60_000;
+test('prosesRecordAttendance issues tagihanDenda synchronously against openedAt + gracePeriodMenit and stays idempotent', async () => {
+  const jadwalMulaiMs = 1_763_540_000_000;
+  const openedAtMs = 1_763_550_000_000;
+  const waktuServerMs = openedAtMs + 20 * 60_000;
   const db = createMockDb([
     [
       'sesi/sesi-telat',
@@ -230,7 +233,9 @@ test('prosesRecordAttendance issues tagihanDenda synchronously when late and sta
         judul: 'Modul 5',
         statusSesi: 'DIBUKA',
         diarsipkan: false,
-        waktuMulai: Timestamp.fromMillis(mulaiMs),
+        waktuMulai: Timestamp.fromMillis(jadwalMulaiMs),
+        waktuSelesai: Timestamp.fromMillis(waktuServerMs + 60 * 60_000),
+        openedAt: Timestamp.fromMillis(openedAtMs),
       },
     ],
     ['sesi/sesi-telat/rahasia/qr', { kodeQr: 'QR-TELAT-1' }],
@@ -278,7 +283,6 @@ test('prosesRecordAttendance issues tagihanDenda synchronously when late and sta
   });
   assert.equal(db.docs.get('tagihanDenda/sesi-telat_mhs-2').nominal, 12_000);
 
-  // Subsequent Firestore onDocumentCreated safety net must not duplicate anything.
   const triggerRes = await prosesDendaPresensi(db, 'sesi-telat_mhs-2');
   assert.deepEqual(triggerRes, { created: false, reason: 'TAGIHAN_SUDAH_ADA' });
 });

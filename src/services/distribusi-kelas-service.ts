@@ -9,13 +9,19 @@ import {
   where,
 } from '@react-native-firebase/firestore';
 
+import { MAKS_ASISTEN_PER_KELAS } from '@/constants/kelas';
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import type {
   AlasanGagal,
   Hasil,
   InputPindahPeserta,
   Keanggotaan,
+  Kelas,
 } from '@/types';
+import {
+  ambilDaftarAsistenKelas,
+  cekBentrokJadwalKelas,
+} from '@/utils/validasi-form';
 
 function gagal(error: unknown): Hasil<never> {
   if (typeof error === 'object' && error !== null && 'code' in error) {
@@ -96,7 +102,7 @@ function ekstrakNamaDasarMatkul(dataKelas: Record<string, unknown>): string {
 /**
  * Mengambil seluruh anggota aktif pada suatu kelas:
  * - PRAKTIKAN dari koleksi `keanggotaan` (status === 'AKTIF')
- * - ASISTEN tunggal dari field `kelas.asistenUid` + profil `/pengguna/{asistenUid}`
+ * - ASISTEN (maksimal 2 orang) dari array `kelas.asistenUids` / `kelas.asistenUid`
  */
 export async function ambilAnggotaAktifKelas(
   kelasId: string,
@@ -142,10 +148,20 @@ export async function ambilAnggotaAktifKelas(
 
     if (snapKelas.exists()) {
       const dataKelas = snapKelas.data() ?? {};
-      const asistenUid = String(dataKelas.asistenUid ?? '').trim();
-      if (asistenUid) {
-        const snapAsisten = await getDoc(doc(db, 'pengguna', asistenUid));
-        const dataAsisten = snapAsisten.exists() ? snapAsisten.data() ?? {} : {};
+      const daftarUidAsisten = ambilDaftarAsistenKelas({
+        asistenUid: String(dataKelas.asistenUid ?? ''),
+        asistenUids: Array.isArray(dataKelas.asistenUids)
+          ? dataKelas.asistenUids
+          : undefined,
+      });
+
+      const profilAsistenList = await Promise.all(
+        daftarUidAsisten.map((uid) => getDoc(doc(db, 'pengguna', uid))),
+      );
+
+      daftarUidAsisten.forEach((asistenUid, idx) => {
+        const snapAsisten = profilAsistenList[idx];
+        const dataAsisten = snapAsisten?.exists() ? snapAsisten.data() ?? {} : {};
         daftar.push({
           idKeanggotaan: `asisten_${kelasIdBersih}_${asistenUid}`,
           kelasId: kelasIdBersih,
@@ -155,7 +171,7 @@ export async function ambilAnggotaAktifKelas(
           peran: 'ASISTEN',
           status: 'AKTIF',
         });
-      }
+      });
     }
 
     daftar.sort((a, b) => {
@@ -231,17 +247,12 @@ export async function pindahkanAnggotaKelas(
     const refKelasTujuan = doc(db, 'kelas', input.kelasIdTujuan);
 
     // =========================================================================
-    // ALUR PEMINDAHAN ASISTEN (field tunggal `asistenUid` pada dokumen `kelas`)
+    // ALUR PEMINDAHAN ASISTEN (array `asistenUids` maks. 2 + anti-bentrok jadwal)
     // =========================================================================
     if (input.peran === 'ASISTEN') {
-      const [snapKelasTujuanAwal, snapKelasLainAsisten] = await Promise.all([
+      const [snapKelasTujuanAwal, snapSemuaKelasAktif] = await Promise.all([
         getDoc(refKelasTujuan),
-        getDocs(
-          query(
-            collection(db, 'kelas'),
-            where('asistenUid', '==', input.uidPengguna),
-          ),
-        ),
+        getDocs(query(collection(db, 'kelas'), where('diarsipkan', '==', false))),
       ]);
 
       if (!snapKelasTujuanAwal.exists()) {
@@ -261,33 +272,74 @@ export async function pindahkanAnggotaKelas(
         };
       }
 
-      if (String(dataTujuanAwal.asistenUid ?? '').trim()) {
+      const asistenTujuanAwal = ambilDaftarAsistenKelas({
+        asistenUid: String(dataTujuanAwal.asistenUid ?? ''),
+        asistenUids: Array.isArray(dataTujuanAwal.asistenUids)
+          ? dataTujuanAwal.asistenUids
+          : undefined,
+      });
+
+      if (asistenTujuanAwal.includes(input.uidPengguna)) {
         return {
           ok: false,
           alasan: 'PESERTA_SUDAH_AKTIF',
-          pesan:
-            'Kelas tujuan sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.',
+          pesan: 'Asisten tersebut sudah bertugas pada kelas tujuan.',
         };
       }
 
-      const matkulTujuan = ekstrakNamaDasarMatkul(dataTujuanAwal);
-      const tahunTujuan = ekstrakTahunKelas(dataTujuanAwal);
+      if (asistenTujuanAwal.length >= MAKS_ASISTEN_PER_KELAS) {
+        return {
+          ok: false,
+          alasan: 'PESERTA_SUDAH_AKTIF',
+          pesan: `Kelas tujuan sudah memiliki maksimal ${MAKS_ASISTEN_PER_KELAS} asisten.`,
+        };
+      }
 
-      for (const dokKelas of snapKelasLainAsisten.docs) {
-        if (dokKelas.id === input.kelasIdAsal) continue;
-        const dataLain = dokKelas.data() ?? {};
-        if (dataLain.diarsipkan === true) continue;
-
-        const matkulSama = ekstrakNamaDasarMatkul(dataLain) === matkulTujuan;
-        const tahunSama = ekstrakTahunKelas(dataLain) === tahunTujuan;
-
-        if (matkulSama && tahunSama) {
+      const kelasAktifAsisten: Pick<
+          Kelas,
+          'idKelas' | 'namaPraktikum' | 'hari' | 'jamMulai' | 'jamSelesai' | 'diarsipkan'
+        >[] = snapSemuaKelasAktif.docs
+        .filter((dok) => dok.id !== input.kelasIdAsal)
+        .map((dok) => {
+          const d = dok.data() ?? {};
           return {
-            ok: false,
-            alasan: 'PESERTA_SUDAH_AKTIF',
-            pesan: `Asisten sudah mengampu ${String(dataLain.namaPraktikum ?? 'kelas lain')}. Tidak boleh mengampu dua rombel mata kuliah yang sama pada tahun ${tahunTujuan}.`,
+            idKelas: dok.id,
+            namaPraktikum: String(d.namaPraktikum ?? ''),
+            hari: typeof d.hari === 'string' ? d.hari : undefined,
+            jamMulai: typeof d.jamMulai === 'string' ? d.jamMulai : undefined,
+            jamSelesai: typeof d.jamSelesai === 'string' ? d.jamSelesai : undefined,
+            diarsipkan: Boolean(d.diarsipkan),
+            asistenUid: String(d.asistenUid ?? ''),
+            asistenUids: Array.isArray(d.asistenUids) ? d.asistenUids : undefined,
           };
-        }
+        })
+        .filter((k) => ambilDaftarAsistenKelas(k).includes(input.uidPengguna));
+
+      const bentrok = cekBentrokJadwalKelas(
+        {
+          idKelas: input.kelasIdTujuan,
+          hari:
+            typeof dataTujuanAwal.hari === 'string'
+              ? dataTujuanAwal.hari
+              : undefined,
+          jamMulai:
+            typeof dataTujuanAwal.jamMulai === 'string'
+              ? dataTujuanAwal.jamMulai
+              : undefined,
+          jamSelesai:
+            typeof dataTujuanAwal.jamSelesai === 'string'
+              ? dataTujuanAwal.jamSelesai
+              : undefined,
+        },
+        kelasAktifAsisten,
+      );
+
+      if (bentrok) {
+        return {
+          ok: false,
+          alasan: 'JADWAL_BENTROK',
+          pesan: `Jadwal asisten bentrok dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
+        };
       }
 
       await runTransaction(db, async (tx) => {
@@ -303,7 +355,14 @@ export async function pindahkanAnggotaKelas(
         const dataKelasAsal = snapKelasAsal.data() ?? {};
         const dataKelasTujuan = snapKelasTujuan.data() ?? {};
 
-        if (String(dataKelasAsal.asistenUid ?? '').trim() !== input.uidPengguna) {
+        const asistenAsal = ambilDaftarAsistenKelas({
+          asistenUid: String(dataKelasAsal.asistenUid ?? ''),
+          asistenUids: Array.isArray(dataKelasAsal.asistenUids)
+            ? dataKelasAsal.asistenUids
+            : undefined,
+        });
+
+        if (!asistenAsal.includes(input.uidPengguna)) {
           throw new Error('Asisten tersebut sudah tidak bertugas pada kelas asal.');
         }
 
@@ -311,19 +370,37 @@ export async function pindahkanAnggotaKelas(
           throw new Error('Kelas tujuan sudah diarsipkan dan tidak menerima perpindahan.');
         }
 
-        if (String(dataKelasTujuan.asistenUid ?? '').trim()) {
+        const asistenTujuan = ambilDaftarAsistenKelas({
+          asistenUid: String(dataKelasTujuan.asistenUid ?? ''),
+          asistenUids: Array.isArray(dataKelasTujuan.asistenUids)
+            ? dataKelasTujuan.asistenUids
+            : undefined,
+        });
+
+        if (asistenTujuan.includes(input.uidPengguna)) {
+          throw new Error('Asisten tersebut sudah bertugas pada kelas tujuan.');
+        }
+
+        if (asistenTujuan.length >= MAKS_ASISTEN_PER_KELAS) {
           throw new Error(
-            'Kelas tujuan sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.',
+            `Kelas tujuan sudah memiliki maksimal ${MAKS_ASISTEN_PER_KELAS} asisten.`,
           );
         }
 
+        const sisaAsistenAsal = asistenAsal.filter(
+          (uid) => uid !== input.uidPengguna,
+        );
+        const gabunganAsistenTujuan = [...asistenTujuan, input.uidPengguna];
+
         tx.update(refKelasAsal, {
-          asistenUid: '',
+          asistenUid: sisaAsistenAsal[0] ?? '',
+          asistenUids: sisaAsistenAsal,
           diperbaruiPada: serverTimestamp(),
         });
 
         tx.update(refKelasTujuan, {
-          asistenUid: input.uidPengguna,
+          asistenUid: gabunganAsistenTujuan[0] ?? '',
+          asistenUids: gabunganAsistenTujuan,
           diperbaruiPada: serverTimestamp(),
         });
       });
@@ -441,12 +518,10 @@ export async function pindahkanAnggotaKelas(
         }
       }
 
-      // 1. Nonaktifkan keanggotaan lama (menjaga integritas histori presensi/sesi lama)
       tx.update(refKeanggotaanLama, {
         status: 'NONAKTIF',
       });
 
-      // 2. Buat / aktifkan kembali keanggotaan baru pada kelas tujuan
       if (snapAnggotaTujuan.exists()) {
         tx.update(refKeanggotaanBaru, {
           status: 'AKTIF',
@@ -480,6 +555,8 @@ export async function pindahkanAnggotaKelas(
         return { ok: false, alasan: 'DATA_TIDAK_DITEMUKAN', pesan };
       }
       if (
+        pesan.includes('maksimal') ||
+        pesan.includes('sudah bertugas') ||
         pesan.includes('sudah memiliki asisten') ||
         pesan.includes('sudah terdaftar aktif') ||
         pesan.includes('dua rombel')
