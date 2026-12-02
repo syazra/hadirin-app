@@ -295,7 +295,10 @@ async function petakanDokumenSesi(
     };
 }
 
-async function verifikasiAsistenAktif(): Promise<
+async function verifikasiPeranAktif(
+    peranDiharapkan: Peran,
+    pesanDitolak: string,
+): Promise<
     | { ok: true; uid: string; db: ReturnType<typeof getFirebaseServices>['db'] }
     | { ok: false; hasil: Hasil<never> }
 > {
@@ -334,17 +337,25 @@ async function verifikasiAsistenAktif(): Promise<
     }
 
     const peran = penggunaData.peran as Peran | undefined;
-    if (peran !== 'ASISTEN') {
+    if (peran !== peranDiharapkan) {
         return {
             ok: false,
-            hasil: gagal(
-                'TIDAK_BERWENANG',
-                'Hanya asisten yang dapat mengelola sesi.',
-            ),
+            hasil: gagal('TIDAK_BERWENANG', pesanDitolak),
         };
     }
 
     return { ok: true, uid: user.uid, db };
+}
+
+async function verifikasiAsistenAktif() {
+    return verifikasiPeranAktif(
+        'ASISTEN',
+        'Hanya asisten yang dapat mengakses sesi ini.',
+    );
+}
+
+async function verifikasiAslabAktif(pesanDitolak: string) {
+    return verifikasiPeranAktif('ASLAB', pesanDitolak);
 }
 
 /**
@@ -373,12 +384,14 @@ export async function buatSesi(
     }
 
     try {
-        const cekAsisten = await verifikasiAsistenAktif();
-        if (!cekAsisten.ok) {
-            return cekAsisten.hasil;
+        const cekAslab = await verifikasiAslabAktif(
+            'Hanya Asisten Laboratorium (Aslab) yang dapat membuat sesi.',
+        );
+        if (!cekAslab.ok) {
+            return cekAslab.hasil;
         }
 
-        const { uid, db } = cekAsisten;
+        const { db } = cekAslab;
         const labIdRapi = typeof input.labId === 'string' ? input.labId.trim() : '';
         const labTerpilih = await ambilLabAktif(db, labIdRapi);
 
@@ -389,13 +402,6 @@ export async function buatSesi(
         const kelasData = kelasSnap.data();
         if (!kelasData) {
             return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
-        }
-
-        if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
-            return gagal(
-                'TIDAK_BERWENANG',
-                'Anda bukan asisten pemilik kelas ini.',
-            );
         }
 
         if (kelasData.diarsipkan === true) {
@@ -484,12 +490,14 @@ export async function ubahSesi(
     }
 
     try {
-        const cekAsisten = await verifikasiAsistenAktif();
-        if (!cekAsisten.ok) {
-            return cekAsisten.hasil;
+        const cekAslab = await verifikasiAslabAktif(
+            'Hanya Asisten Laboratorium (Aslab) yang dapat mengubah sesi.',
+        );
+        if (!cekAslab.ok) {
+            return cekAslab.hasil;
         }
 
-        const { uid, db } = cekAsisten;
+        const { db } = cekAslab;
         let labTerpilih: Awaited<ReturnType<typeof ambilLabAktif>> = null;
 
         if (labIdBaru !== undefined) {
@@ -518,13 +526,6 @@ export async function ubahSesi(
             const kelasData = kelasSnap.data();
             if (!kelasData) {
                 return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
-            }
-
-            if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
-                return gagal(
-                    'TIDAK_BERWENANG',
-                    'Anda bukan asisten pemilik kelas ini.',
-                );
             }
 
             if (kelasData.diarsipkan === true) {
@@ -622,12 +623,14 @@ export async function arsipkanSesi(
     }
 
     try {
-        const cekAsisten = await verifikasiAsistenAktif();
-        if (!cekAsisten.ok) {
-            return cekAsisten.hasil;
+        const cekAslab = await verifikasiAslabAktif(
+            'Hanya Asisten Laboratorium (Aslab) yang dapat mengarsipkan sesi.',
+        );
+        if (!cekAslab.ok) {
+            return cekAslab.hasil;
         }
 
-        const { uid, db } = cekAsisten;
+        const { db } = cekAslab;
         const sesiRef = doc(db, 'sesi', idSesiRapi);
 
         const hasilTransaksi = await runTransaction(db, async (tx) => {
@@ -643,13 +646,6 @@ export async function arsipkanSesi(
             const kelasData = kelasSnap.data();
             if (!kelasData) {
                 return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
-            }
-
-            if (!asistenDitugaskanPadaKelas(kelasData, uid)) {
-                return gagal(
-                    'TIDAK_BERWENANG',
-                    'Anda bukan asisten pemilik kelas ini.',
-                );
             }
 
             if (sesiData.diarsipkan === true) {
