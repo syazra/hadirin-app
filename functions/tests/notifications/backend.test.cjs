@@ -257,3 +257,32 @@ test('contract accepts fine and payment notification types with DENDA routeKey',
     );
   }
 });
+
+test('SESI_DIBUKA notification job processes openedAt session transition cleanly', async () => {
+  const db = database();
+  token(db, 'student-1', 'phone');
+  const openedAt = Timestamp.fromMillis(1_763_560_000_000);
+  db.docs.set('sesi/sesi-1', {
+    kelasId: 'kelas-1',
+    statusSesi: 'DIBUKA',
+    openedAt,
+  });
+
+  const { eventKey } = enqueue(
+    db,
+    input({
+      eventId: `SESI_DIBUKA:sesi-1:${openedAt.toMillis()}`,
+      type: 'SESI_DIBUKA',
+      entityId: 'sesi-1',
+      routeKey: 'SESI',
+      recipientUids: ['student-1'],
+    }),
+  );
+
+  const fcm = sender();
+  const res = await processNotification(db, fcm, eventKey);
+  assert.equal(res.state, 'COMPLETE');
+  assert.equal(res.accepted, 1);
+  assert.equal(fcm.messages[0].data.type, 'SESI_DIBUKA');
+  assert.equal(fcm.messages[0].data.entityId, 'sesi-1');
+});

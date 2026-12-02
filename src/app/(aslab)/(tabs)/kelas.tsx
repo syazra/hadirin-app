@@ -33,6 +33,7 @@ import {
   ubahKelasAslab,
 } from '@/services/kelas-service';
 import type { Kelas } from '@/types';
+import { ambilDaftarAsistenKelas } from '@/utils/validasi-form';
 
 export default function KelasAslabScreen() {
   const router = useRouter();
@@ -79,15 +80,27 @@ export default function KelasAslabScreen() {
     return peta;
   }, [daftarAsisten]);
 
+  const formatNamaSemuaAsisten = (item: Kelas): string | undefined => {
+    const daftarUid = ambilDaftarAsistenKelas(item);
+    if (daftarUid.length === 0) return undefined;
+    const namaList = daftarUid
+      .map((uid) => namaAsistenPerUid[uid])
+      .filter((nama): nama is string => Boolean(nama));
+    return namaList.length > 0 ? namaList.join(' • ') : undefined;
+  };
+
   const kelasTampil = useMemo(() => {
     const q = kataKunci.trim().toLowerCase();
     if (q.length === 0) return kelas;
 
     return kelas.filter((item) => {
       const namaLab = item.labId ? (labelLabPerId[item.labId] ?? '') : '';
-      const namaAsisten = namaAsistenPerUid[item.asistenUid] ?? '';
+      const namaSemuaAsisten = ambilDaftarAsistenKelas(item)
+        .map((uid) => namaAsistenPerUid[uid] ?? '')
+        .join(' ');
+      const jadwal = `${item.hari ?? ''} ${item.jamMulai ?? ''} ${item.jamSelesai ?? ''}`;
       const teksGabungan =
-        `${item.namaPraktikum} ${namaLab} ${namaAsisten}`.toLowerCase();
+        `${item.namaPraktikum} ${namaLab} ${namaSemuaAsisten} ${jadwal}`.toLowerCase();
       return teksGabungan.includes(q);
     });
   }, [kelas, kataKunci, labelLabPerId, namaAsistenPerUid]);
@@ -121,7 +134,11 @@ export default function KelasAslabScreen() {
           mataKuliah: nilai.mataKuliah,
           kodeKelas: nilai.kodeKelas,
           tahun: nilai.tahun,
+          hari: nilai.hari,
+          jamMulai: nilai.jamMulai,
+          jamSelesai: nilai.jamSelesai,
           asistenUid: nilai.asistenUid,
+          asistenUids: nilai.asistenUids,
           labId: nilai.labId,
           gracePeriodMenit: nilai.gracePeriodMenit,
         })
@@ -130,7 +147,11 @@ export default function KelasAslabScreen() {
           mataKuliah: nilai.mataKuliah,
           kodeKelas: nilai.kodeKelas,
           tahun: nilai.tahun,
+          hari: nilai.hari,
+          jamMulai: nilai.jamMulai,
+          jamSelesai: nilai.jamSelesai,
           asistenUid: nilai.asistenUid,
+          asistenUids: nilai.asistenUids,
           labId: nilai.labId,
           gracePeriodMenit: nilai.gracePeriodMenit,
         });
@@ -200,7 +221,7 @@ export default function KelasAslabScreen() {
           <TextInput
             value={kataKunci}
             onChangeText={setKataKunci}
-            placeholder="Cari praktikum, kelas, tahun, lab…"
+            placeholder="Cari praktikum, jadwal, asisten, lab…"
             placeholderTextColor={Colors.light.textSecondary}
             returnKeyType="search"
             style={styles.searchInput}
@@ -254,7 +275,7 @@ export default function KelasAslabScreen() {
               <KelasCard
                 kelas={item}
                 labelLab={item.labId ? labelLabPerId[item.labId] : undefined}
-                namaAsisten={namaAsistenPerUid[item.asistenUid]}
+                namaAsisten={formatNamaSemuaAsisten(item)}
                 jumlahPeserta={jumlahPesertaPerKelas[item.idKelas]}
                 onPress={() =>
                   router.push({

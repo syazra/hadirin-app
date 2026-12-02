@@ -16,9 +16,11 @@ import { ErrorState } from '@/components/ui/error-state';
 import { IconCheck, IconUsers } from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import { MAKS_ASISTEN_PER_KELAS } from '@/constants/kelas';
 import { useDistribusiKelas } from '@/hooks/use-distribusi-kelas';
 import { useKelasAslab } from '@/hooks/use-kelas-aslab';
 import type { Keanggotaan, PeranKeanggotaan } from '@/types';
+import { ambilDaftarAsistenKelas } from '@/utils/validasi-form';
 
 type FilterPeran = 'SEMUA' | PeranKeanggotaan;
 
@@ -55,7 +57,9 @@ export default function PindahPesertaScreen() {
   const daftarKelasTujuan = useMemo(() => {
     const kandidat = kelasAktifList.filter((k) => k.idKelas !== kelasIdAsalAktif);
     if (anggotaDipilih?.peran === 'ASISTEN') {
-      return kandidat.filter((k) => !k.asistenUid?.trim());
+      return kandidat.filter(
+        (k) => ambilDaftarAsistenKelas(k).length < MAKS_ASISTEN_PER_KELAS,
+      );
     }
     return kandidat;
   }, [kelasAktifList, kelasIdAsalAktif, anggotaDipilih]);

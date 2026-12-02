@@ -77,7 +77,10 @@ export async function resolvePushDestination(payload: PushPayload, user: { uid: 
     const kelas = await access.read('kelas', entity.kelasId);
     if (!kelas || kelas.diarsipkan === true) return null;
     if (user.peran === 'ASISTEN') {
-        if (kelas.asistenUid !== user.uid) return null;
+        const asistenUids = Array.isArray(kelas.asistenUids)
+            ? kelas.asistenUids
+            : [];
+        if (kelas.asistenUid !== user.uid && !asistenUids.includes(user.uid)) return null;
     } else {
         if (payload.routeKey === 'IZIN' || entity.diarsipkan === true) return null;
         const member = await access.read('keanggotaan', `${entity.kelasId}_${user.uid}`);

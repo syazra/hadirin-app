@@ -27,6 +27,9 @@ export interface InputBulkKelasLab {
   kodeKelas: string;
   tahun: number;
   namaPraktikum?: string;
+  hari?: string;
+  jamMulai?: string;
+  jamSelesai?: string;
   kodeLab: KodeLab;
   namaLab?: string;
   lokasiGedung?: string;

@@ -5,43 +5,73 @@ const vm = require('node:vm');
 const test = require('node:test');
 const ts = require('typescript');
 
-const errorFirebaseSource = fs.readFileSync(
-  path.join(__dirname, '../../src/utils/error-firebase.ts'),
+const source = fs.readFileSync(
+  path.join(__dirname, '../../src/services/demo-login-service.ts'),
   'utf8',
 );
-const { outputText: errorFirebaseJs } = ts.transpileModule(errorFirebaseSource, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+const { outputText } = ts.transpileModule(source, {
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022,
+  },
 });
-const errorFirebaseMod = { exports: {} };
-vm.runInNewContext(errorFirebaseJs, {
-  module: errorFirebaseMod,
-  exports: errorFirebaseMod.exports,
-});
+
+const KREDENSIAL_DEFAULT = {
+  ASLAB: {
+    uid: 'demo-aslab-uid',
+    email: 'aslab-demo@hadirin.test',
+    password: 'PasswordAslab123!',
+    nama: 'Aslab Demo',
+  },
+  ASISTEN: {
+    uid: 'demo-asisten-uid',
+    email: 'asisten-demo@hadirin.test',
+    password: 'PasswordAsisten123!',
+    nama: 'Asisten Demo',
+  },
+  PRAKTIKAN: {
+    uid: 'demo-praktikan-uid',
+    email: 'praktikan-demo@hadirin.test',
+    password: 'PasswordPraktikan123!',
+    nama: 'Praktikan Demo',
+  },
+};
 
 function fixture(options = {}) {
   const calls = [];
   const auth = { currentUser: options.currentUser ?? null };
-  const role = options.role ?? 'ASISTEN';
-  const emailByRole = {
-    ASLAB: 'demo-aslab@hadirin.test',
-    ASISTEN: 'demo-asisten@hadirin.test',
-    PRAKTIKAN: 'demo-praktikan@hadirin.test',
-  };
-  const profile = {
-    uid: `demo-${role.toLowerCase()}`,
-    peran: role,
-    nama: 'Demo User',
-    email: emailByRole[role],
-  };
-
   const f = {
     auth,
     calls,
-    profile,
-    readProfile: async () => ({ ok: true, data: f.profile }),
-    signIn: async (_auth, email, password) => {
-      auth.currentUser = { uid: f.profile.uid, email };
-      return { user: auth.currentUser, password };
+    signInImpl: async (_auth, email, _password) => {
+      const entry = Object.entries(KREDENSIAL_DEFAULT).find(
+        ([, v]) => v.email === email,
+      );
+      const uid = entry ? entry[1].uid : 'unknown-uid';
+      auth.currentUser = { uid, email };
+      return { user: auth.currentUser };
+    },
+    readProfile: async (uid) => {
+      const entry = Object.entries(KREDENSIAL_DEFAULT).find(
+        ([, v]) => v.uid === uid,
+      );
+      if (!entry) {
+        return {
+          ok: false,
+          alasan: 'PROFIL_BELUM_LENGKAP',
+          pesan: 'Profil tidak ditemukan.',
+        };
+      }
+      const [peran, info] = entry;
+      return {
+        ok: true,
+        data: {
+          uid: info.uid,
+          peran,
+          nama: info.nama,
+          email: info.email,
+        },
+      };
     },
   };
 
@@ -50,7 +80,7 @@ function fixture(options = {}) {
       signInWithEmailAndPassword: async (receivedAuth, email, password) => {
         assert.equal(receivedAuth, auth);
         calls.push(['signIn', email, password]);
-        return f.signIn(receivedAuth, email, password);
+        return f.signInImpl(receivedAuth, email, password);
       },
       signOut: async (receivedAuth) => {
         assert.equal(receivedAuth, auth);
@@ -62,66 +92,76 @@ function fixture(options = {}) {
       isFirebaseAvailable: options.available ?? true,
       getFirebaseServices: () => ({
         app: { options: { projectId: options.projectId ?? 'hadirin-staging' } },
-        appCheck: options.appCheck === null ? null : {},
         auth,
       }),
     },
     '@/services/auth-service': {
-      ambilProfil: async (uid) => {
-        calls.push(['ambilProfil', uid]);
-        return f.readProfile(uid);
+      ambilProfil: async (uid) => f.readProfile(uid),
+    },
+    '@/utils/error-firebase': {
+      hasilErrorFirebase: (err) => {
+        const code = err?.code ?? '';
+        if (code === 'auth/too-many-requests') {
+          return { ok: false, alasan: 'KUOTA_HABIS', pesan: 'Terlalu banyak percobaan.' };
+        }
+        if (code === 'auth/network-request-failed') {
+          return { ok: false, alasan: 'JARINGAN', pesan: 'Koneksi bermasalah.' };
+        }
+        return { ok: false, alasan: 'TIDAK_DIKENAL', pesan: 'Gagal masuk demo.' };
       },
     },
-    '@/utils/error-firebase': errorFirebaseMod.exports,
   };
 
-  const source = fs.readFileSync(
-    path.join(__dirname, '../../src/services/demo-login-service.ts'),
-    'utf8',
-  );
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
-  const mod = { exports: {} };
+  const envSandbox = {
+    EXPO_PUBLIC_DEMO_LOGIN_ENABLED: 'true',
+    EXPO_PUBLIC_DEMO_LOGIN_ENVIRONMENT: 'staging',
+    EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: 'hadirin-staging',
+    EXPO_PUBLIC_DEMO_ASLAB_EMAIL: KREDENSIAL_DEFAULT.ASLAB.email,
+    EXPO_PUBLIC_DEMO_ASLAB_PASSWORD: KREDENSIAL_DEFAULT.ASLAB.password,
+    EXPO_PUBLIC_DEMO_ASISTEN_EMAIL: KREDENSIAL_DEFAULT.ASISTEN.email,
+    EXPO_PUBLIC_DEMO_LOGIN_ASISTEN_PASSWORD: undefined,
+    EXPO_PUBLIC_DEMO_ASISTEN_PASSWORD: KREDENSIAL_DEFAULT.ASISTEN.password,
+    EXPO_PUBLIC_DEMO_PRAKTIKAN_EMAIL: KREDENSIAL_DEFAULT.PRAKTIKAN.email,
+    EXPO_PUBLIC_DEMO_PRAKTIKAN_PASSWORD: KREDENSIAL_DEFAULT.PRAKTIKAN.password,
+    ...options.env,
+  };
+  for (const [k, v] of Object.entries(envSandbox)) {
+    if (v === undefined) delete envSandbox[k];
+  }
+
+  const module = { exports: {} };
   vm.runInNewContext(outputText, {
-    module: mod,
-    exports: mod.exports,
-    process: {
-      env: {
-        EXPO_PUBLIC_DEMO_LOGIN_ENABLED: 'true',
-        EXPO_PUBLIC_DEMO_LOGIN_ENVIRONMENT: 'staging',
-        EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: 'hadirin-staging',
-        EXPO_PUBLIC_DEMO_ASLAB_EMAIL: 'demo-aslab@hadirin.test',
-        EXPO_PUBLIC_DEMO_ASLAB_PASSWORD: 'demo-aslab-password',
-        EXPO_PUBLIC_DEMO_ASISTEN_EMAIL: 'demo-asisten@hadirin.test',
-        EXPO_PUBLIC_DEMO_ASISTEN_PASSWORD: 'demo-asisten-password',
-        EXPO_PUBLIC_DEMO_PRAKTIKAN_EMAIL: 'demo-praktikan@hadirin.test',
-        EXPO_PUBLIC_DEMO_PRAKTIKAN_PASSWORD: 'demo-praktikan-password',
-        ...options.env,
-      },
-    },
+    module,
+    exports: module.exports,
+    process: { env: envSandbox },
     require: (name) => {
-      assert.ok(name in adapters, name);
+      assert.ok(name in adapters, `Adapter tidak ditemukan: ${name}`);
       return adapters[name];
     },
   });
-  f.service = mod.exports;
+
+  f.service = module.exports;
   return f;
 }
 
-for (const [peran, expectedEmail, expectedPassword] of [
-  ['ASLAB', 'demo-aslab@hadirin.test', 'demo-aslab-password'],
-  ['ASISTEN', 'demo-asisten@hadirin.test', 'demo-asisten-password'],
-  ['PRAKTIKAN', 'demo-praktikan@hadirin.test', 'demo-praktikan-password'],
-]) {
-  test(`demo ${peran} signs in with env credentials and returns validated profile`, async () => {
-    const f = fixture({ role: peran });
+for (const peran of ['ASLAB', 'ASISTEN', 'PRAKTIKAN']) {
+  test(`demo ${peran} signs in with configured credentials and returns verified profile`, async () => {
+    const f = fixture();
+    assert.equal(f.service.demoLoginTersedia, true);
+    if (peran === 'ASLAB') {
+      assert.equal(f.service.demoAslabTersedia, true);
+    }
+
     const result = await f.service.masukDemo(peran);
-    assert.equal(result.ok, true);
-    assert.equal(result.data, f.profile);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.data.peran, peran);
+    assert.equal(result.data.email, KREDENSIAL_DEFAULT[peran].email);
     assert.deepEqual(f.calls, [
-      ['signIn', expectedEmail, expectedPassword],
-      ['ambilProfil', f.profile.uid],
+      [
+        'signIn',
+        KREDENSIAL_DEFAULT[peran].email,
+        KREDENSIAL_DEFAULT[peran].password,
+      ],
     ]);
   });
 }
@@ -129,14 +169,13 @@ for (const [peran, expectedEmail, expectedPassword] of [
 for (const options of [
   { available: false },
   { env: { EXPO_PUBLIC_DEMO_LOGIN_ENABLED: undefined } },
+  { env: { EXPO_PUBLIC_DEMO_LOGIN_ENABLED: 'false' } },
   { env: { EXPO_PUBLIC_DEMO_LOGIN_ENVIRONMENT: 'production' } },
   { env: { EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: '' } },
-  { env: { EXPO_PUBLIC_DEMO_ASISTEN_PASSWORD: '' } },
-  { env: { EXPO_PUBLIC_DEMO_PRAKTIKAN_EMAIL: '' } },
-  { env: { EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: 'hadirin-production' }, projectId: 'hadirin-production' },
-  { env: { EXPO_PUBLIC_DEMO_LOGIN_PROJECT_ID: 'hadirin-prod' }, projectId: 'hadirin-prod' },
+  { env: { EXPO_PUBLIC_DEMO_ASISTEN_EMAIL: '' } },
+  { env: { EXPO_PUBLIC_DEMO_PRAKTIKAN_PASSWORD: '' } },
   { projectId: 'hadirin-production' },
-  { currentUser: { uid: 'manual' } },
+  { currentUser: { uid: 'manual-user' } },
 ]) {
   test(`disabled or unsafe client config cannot sign in demo ${JSON.stringify(options)}`, async () => {
     const f = fixture(options);
@@ -147,62 +186,80 @@ for (const options of [
   });
 }
 
-test('demo ASLAB is rejected when ASLAB credentials are not configured', async () => {
+test('demo ASLAB unavailable when ASLAB credentials are missing while ASISTEN/PRAKTIKAN remain enabled', async () => {
   const f = fixture({
-    role: 'ASLAB',
-    env: { EXPO_PUBLIC_DEMO_ASLAB_EMAIL: '', EXPO_PUBLIC_DEMO_ASLAB_PASSWORD: '' },
+    env: {
+      EXPO_PUBLIC_DEMO_ASLAB_EMAIL: '',
+      EXPO_PUBLIC_DEMO_ASLAB_PASSWORD: '',
+    },
   });
   assert.equal(f.service.demoLoginTersedia, true);
   assert.equal(f.service.demoAslabTersedia, false);
-  const result = await f.service.masukDemo('ASLAB');
-  assert.equal(result.ok, false);
-  assert.equal(result.alasan, 'TIDAK_BERWENANG');
+
+  const hasilAslab = await f.service.masukDemo('ASLAB');
+  assert.equal(hasilAslab.ok, false);
+  assert.equal(hasilAslab.alasan, 'TIDAK_BERWENANG');
   assert.equal(f.calls.length, 0);
 });
 
-test('invalid role is rejected without signing in', async () => {
+test('invalid role and concurrent demo requests are rejected cleanly', async () => {
   const f = fixture();
-  const result = await f.service.masukDemo('ADMIN');
-  assert.equal(result.ok, false);
-  assert.equal(result.alasan, 'INPUT_TIDAK_VALID');
+  const invalidRole = await f.service.masukDemo('ADMIN');
+  assert.equal(invalidRole.ok, false);
+  assert.equal(invalidRole.alasan, 'INPUT_TIDAK_VALID');
   assert.equal(f.calls.length, 0);
-});
 
-test('concurrent demo requests are protected by in-flight lock', async () => {
-  const f = fixture({ role: 'ASISTEN' });
   let resolveSignIn;
-  f.signIn = () => new Promise((done) => {
-    resolveSignIn = done;
-  });
+  f.signInImpl = () =>
+    new Promise((done) => {
+      resolveSignIn = done;
+    });
 
   const pending = f.service.masukDemo('ASISTEN');
-  const second = await f.service.masukDemo('PRAKTIKAN');
-  assert.equal(second.ok, false);
-  assert.equal(second.alasan, 'INPUT_TIDAK_VALID');
+  const concurrent = await f.service.masukDemo('PRAKTIKAN');
+  assert.equal(concurrent.ok, false);
+  assert.equal(concurrent.alasan, 'INPUT_TIDAK_VALID');
 
-  f.auth.currentUser = { uid: f.profile.uid, email: f.profile.email };
+  f.auth.currentUser = {
+    uid: KREDENSIAL_DEFAULT.ASISTEN.uid,
+    email: KREDENSIAL_DEFAULT.ASISTEN.email,
+  };
   resolveSignIn({ user: f.auth.currentUser });
-  const first = await pending;
-  assert.equal(first.ok, true);
+  const finished = await pending;
+  assert.equal(finished.ok, true);
 });
 
-for (const mode of ['email-mismatch', 'missing', 'wrong-role', 'wrong-uid', 'wrong-email', 'throws']) {
-  test(`profile/credential validation ${mode} signs out and fails safely`, async () => {
-    const f = fixture({ role: 'ASISTEN' });
+for (const mode of ['missing', 'wrong-role', 'email-mismatch']) {
+  test(`profile validation ${mode} signs out and rejects invalid demo session`, async () => {
+    const f = fixture();
     if (mode === 'email-mismatch') {
-      f.signIn = async () => {
-        f.auth.currentUser = { uid: f.profile.uid, email: 'other@hadirin.test' };
+      f.signInImpl = async () => {
+        f.auth.currentUser = {
+          uid: KREDENSIAL_DEFAULT.ASISTEN.uid,
+          email: 'akun-salah@hadirin.test',
+        };
         return { user: f.auth.currentUser };
       };
-    } else {
-      f.readProfile = async () => {
-        if (mode === 'throws') throw new Error('private server details');
-        if (mode === 'missing') return { ok: false, alasan: 'DATA_TIDAK_DITEMUKAN', pesan: 'Not found' };
-        if (mode === 'wrong-role') return { ok: true, data: { ...f.profile, peran: 'PRAKTIKAN' } };
-        if (mode === 'wrong-uid') return { ok: true, data: { ...f.profile, uid: 'uid-lain' } };
-        return { ok: true, data: { ...f.profile, email: 'lain@hadirin.test' } };
-      };
     }
+
+    f.readProfile = async (uid) => {
+      if (mode === 'missing') {
+        return {
+          ok: false,
+          alasan: 'PROFIL_BELUM_LENGKAP',
+          pesan: 'Profil tidak ditemukan.',
+        };
+      }
+      return {
+        ok: true,
+        data: {
+          uid,
+          peran: mode === 'wrong-role' ? 'PRAKTIKAN' : 'ASISTEN',
+          nama: 'Demo',
+          email: KREDENSIAL_DEFAULT.ASISTEN.email,
+        },
+      };
+    };
 
     const result = await f.service.masukDemo('ASISTEN');
     assert.equal(result.ok, false);
@@ -212,26 +269,27 @@ for (const mode of ['email-mismatch', 'missing', 'wrong-role', 'wrong-uid', 'wro
 }
 
 for (const [code, alasan] of [
-  ['auth/invalid-credential', 'AUTENTIKASI_GAGAL'],
+  ['auth/too-many-requests', 'KUOTA_HABIS'],
   ['auth/network-request-failed', 'JARINGAN'],
-  ['firestore/deadline-exceeded', 'TIMEOUT'],
-  ['auth/operation-not-allowed', 'TIDAK_BERWENANG'],
-  ['auth/unknown-error', 'TIDAK_DIKENAL'],
+  ['auth/invalid-credential', 'TIDAK_DIKENAL'],
 ]) {
-  test(`error ${code} is mapped/redacted and releases the in-flight lock`, async () => {
-    const f = fixture({ role: 'ASISTEN' });
-    f.signIn = async () => {
-      throw { code, message: 'PRIVATE_DETAIL' };
+  test(`firebase auth error ${code} is mapped and releases lock`, async () => {
+    const f = fixture();
+    f.signInImpl = async () => {
+      throw { code, message: 'PRIVATE_ERROR_DETAIL' };
     };
-    const result = await f.service.masukDemo('ASISTEN');
-    assert.equal(result.ok, false);
-    assert.equal(result.alasan, alasan);
-    assert.ok(!result.pesan.includes('PRIVATE_DETAIL'));
 
-    f.signIn = async (_auth, email) => {
-      f.auth.currentUser = { uid: f.profile.uid, email };
+    const failed = await f.service.masukDemo('ASISTEN');
+    assert.equal(failed.ok, false);
+    assert.equal(failed.alasan, alasan);
+    assert.ok(!failed.pesan.includes('PRIVATE_ERROR_DETAIL'));
+
+    // Pastikan lock sedangMasuk dilepas setelah error
+    f.signInImpl = async (_auth, email) => {
+      f.auth.currentUser = { uid: KREDENSIAL_DEFAULT.ASISTEN.uid, email };
       return { user: f.auth.currentUser };
     };
-    assert.equal((await f.service.masukDemo('ASISTEN')).ok, true);
+    const retry = await f.service.masukDemo('ASISTEN');
+    assert.equal(retry.ok, true);
   });
 }

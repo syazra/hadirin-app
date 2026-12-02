@@ -362,6 +362,16 @@ async function main() {
         lokasi: sesi.lokasi,
         waktuMulai: toTimestamp(sesi.waktuMulai),
         waktuSelesai: toTimestamp(sesi.waktuSelesai),
+        openedAt: sesi.openedAt
+          ? toTimestamp(sesi.openedAt)
+          : sesi.statusSesi === 'BELUM_DIBUKA'
+            ? null
+            : toTimestamp(sesi.waktuMulai),
+        closedAt: sesi.closedAt
+          ? toTimestamp(sesi.closedAt)
+          : sesi.statusSesi === 'DITUTUP'
+            ? toTimestamp(sesi.waktuSelesai)
+            : null,
         statusSesi: sesi.statusSesi,
         diarsipkan: sesi.diarsipkan,
       },

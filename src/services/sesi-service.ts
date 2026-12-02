@@ -7,6 +7,7 @@ import {
     collection,
     doc,
     getDoc,
+    getDocs,
     onSnapshot,
     orderBy,
     query,
@@ -37,6 +38,17 @@ export type InputBuatSesi = {
     waktuSelesai: Date;
 };
 
+/*Input untuk membuat banyak sesi mingguan sekaligus berdasarkan jadwal kelas.*/
+export type InputBuatSesiMingguan = {
+    kelasId: string;
+    judulAwalan?: string;
+    labId?: string;
+    tanggalMulai: Date;
+    jumlahPertemuan: number;
+    jamMulai?: string;
+    jamSelesai?: string;
+};
+
 /**
  * Data yang boleh diubah melalui edit sesi.
  */
@@ -60,6 +72,27 @@ const ALASAN_GAGAL_VALID: readonly AlasanGagal[] = [
     'RESPONS_TIDAK_VALID',
     'TIDAK_DIKENAL',
 ];
+
+const NAMA_HARI_LOKAL = [
+    'Minggu',
+    'Senin',
+    'Selasa',
+    'Rabu',
+    'Kamis',
+    'Jumat',
+    'Sabtu',
+] as const;
+
+const HARI_KE_INDEX: Record<string, number> = {
+    minggu: 0,
+    ahad: 0,
+    senin: 1,
+    selasa: 2,
+    rabu: 3,
+    kamis: 4,
+    jumat: 5,
+    sabtu: 6,
+};
 
 function adalahObjek(nilai: unknown): nilai is Record<string, unknown> {
     return typeof nilai === 'object' && nilai !== null && !Array.isArray(nilai);
@@ -145,7 +178,6 @@ function petakanErrorFirestore(error: unknown, pesanDefault: string): Hasil<neve
 }
 
 function buatKodeQrAcak(): string {
-    // 16 byte = 128 bit entropi; hex lowercase bebas titik dua dan spasi.
     const bytes = Crypto.getRandomBytes(16);
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -211,6 +243,99 @@ function validasiRentangWaktu(
     return null;
 }
 
+function validasiRentangWaktuAksiSesi(
+    waktuMulai: Date,
+    waktuSelesai: Date | null,
+    aksi: 'BUKA' | 'TUTUP',
+    sekarang: Date = new Date(),
+): Hasil<never> | null {
+    const nowMs = sekarang.getTime();
+    const mulaiMs = waktuMulai.getTime();
+    const selesaiMs = waktuSelesai?.getTime() ?? null;
+
+    if (selesaiMs === null || selesaiMs <= mulaiMs) {
+        return gagal(
+            'INPUT_TIDAK_VALID',
+            'Jadwal sesi belum lengkap atau tidak valid. Minta Aslab memperbaiki jadwal.',
+        );
+    }
+
+    if (nowMs < mulaiMs) {
+        return gagal(
+            'BELUM_DIBUKA',
+            aksi === 'BUKA'
+                ? 'Sesi belum memasuki waktu mulai yang dijadwalkan.'
+                : 'Sesi belum dapat ditutup sebelum waktu mulai yang dijadwalkan.',
+        );
+    }
+
+    if (aksi === 'BUKA' && nowMs >= selesaiMs) {
+        return gagal(
+            'SUDAH_DITUTUP',
+            'Waktu sesi sudah berakhir dan tidak dapat dibuka.',
+        );
+    }
+
+    return null;
+}
+
+function terapkanJamKeTanggalLokal(dasar: Date, jamTeks: string): Date | null {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(jamTeks.trim());
+    if (!match) return null;
+    const hasil = new Date(dasar);
+    hasil.setHours(Number(match[1]), Number(match[2]), 0, 0);
+    return Number.isNaN(hasil.getTime()) ? null : hasil;
+}
+
+function formatKunciTanggalLokal(tanggal: Date): string {
+    const tahun = tanggal.getFullYear();
+    const bulan = String(tanggal.getMonth() + 1).padStart(2, '0');
+    const hari = String(tanggal.getDate()).padStart(2, '0');
+    return `${tahun}-${bulan}-${hari}`;
+}
+
+function ekstrakNomorPertemuanDariJudul(judul: string): number {
+    const match = /\b(\d+)\s*$/.exec(judul.trim());
+    if (!match) return 0;
+    const angka = Number(match[1]);
+    return Number.isInteger(angka) && angka > 0 ? angka : 0;
+}
+
+function validasiTanggalSesuaiHariKelas(
+    tanggalAwal: Date,
+    hariKelas?: unknown,
+): Hasil<never> | null {
+    if (typeof hariKelas !== 'string' || hariKelas.trim().length === 0) {
+        return gagal(
+            'INPUT_TIDAK_VALID',
+            'Hari jadwal rutin pada kelas belum diatur.',
+        );
+    }
+
+    const key = hariKelas.trim().toLowerCase();
+    const targetIndex = Object.entries(HARI_KE_INDEX).find(([prefix]) =>
+        key.startsWith(prefix),
+    )?.[1];
+
+    if (targetIndex === undefined) {
+        return gagal(
+            'INPUT_TIDAK_VALID',
+            'Hari jadwal rutin pada kelas tidak valid.',
+        );
+    }
+
+    if (tanggalAwal.getDay() !== targetIndex) {
+        const hariTargetNama = NAMA_HARI_LOKAL[targetIndex];
+        const hariTerpilihNama = NAMA_HARI_LOKAL[tanggalAwal.getDay()];
+        return gagal(
+            'INPUT_TIDAK_VALID',
+            `Tanggal mulai harus jatuh pada hari ${hariTargetNama} sesuai jadwal kelas (tanggal terpilih: ${hariTerpilihNama}).`,
+        );
+    }
+
+    return null;
+}
+
 function konversiKeDate(nilai: unknown): Date | null {
     if (nilai === null || nilai === undefined) {
         return null;
@@ -265,8 +390,6 @@ async function petakanDokumenSesi(
     const labId = typeof data.labId === 'string' ? data.labId : null;
     let namaLab = typeof data.lokasi === 'string' ? data.lokasi : '';
 
-    // Ambil nama terbaru dari dokumen laboratorium.
-    // Jika dokumen hilang atau gagal dibaca, gunakan lokasi lama sebagai fallback.
     if (labId) {
         try {
             const { db } = getFirebaseServices();
@@ -288,6 +411,8 @@ async function petakanDokumenSesi(
         lokasi: namaLab || (labId ? 'Laboratorium tidak ditemukan' : 'Lokasi belum ditentukan'),
         waktuMulai,
         waktuSelesai: konversiKeDate(data.waktuSelesai),
+        openedAt: konversiKeDate(data.openedAt),
+        closedAt: konversiKeDate(data.closedAt),
         statusSesi: bacaStatusSesi(data.statusSesi),
         diarsipkan: Boolean(data.diarsipkan),
     };
@@ -421,6 +546,8 @@ export async function buatSesi(
             lokasi: labTerpilih.nama,
             waktuMulai: Timestamp.fromDate(input.waktuMulai),
             waktuSelesai: input.waktuSelesai !== null ? Timestamp.fromDate(input.waktuSelesai) : null,
+            openedAt: null,
+            closedAt: null,
             statusSesi: 'BELUM_DIBUKA' satisfies StatusSesi,
             diarsipkan: false,
         });
@@ -432,6 +559,223 @@ export async function buatSesi(
         return { ok: true, data: undefined };
     } catch (error) {
         return petakanErrorFirestore(error, 'Gagal membuat sesi baru.');
+    }
+}
+
+/**
+ * Membuat beberapa sesi pertemuan mingguan sekaligus berdasarkan jadwal rutin kelas
+ * (hari, jamMulai, jamSelesai, dan labId kelas) secara atomik dalam satu batch.
+ * - Menolak jika ada tanggal yang sudah terdaftar pada sesi aktif kelas tersebut.
+ * - Nomor pertemuan otomatis melanjutkan sesi aktif yang sudah ada.
+ */
+export async function buatSesiMingguan(
+    input: InputBuatSesiMingguan,
+): Promise<Hasil<{ jumlahDibuat: number; mulaiPertemuanKe: number }>> {
+    const idKelasRapi =
+        typeof input.kelasId === 'string' ? input.kelasId.trim() : '';
+    if (idKelasRapi.length === 0) {
+        return gagal('INPUT_TIDAK_VALID', 'ID kelas wajib diisi.');
+    }
+
+    if (!isDateValid(input.tanggalMulai)) {
+        return gagal('INPUT_TIDAK_VALID', 'Tanggal mulai sesi tidak valid.');
+    }
+
+    if (
+        typeof input.jumlahPertemuan !== 'number' ||
+        !Number.isInteger(input.jumlahPertemuan) ||
+        input.jumlahPertemuan < 1 ||
+        input.jumlahPertemuan > 24
+    ) {
+        return gagal(
+            'INPUT_TIDAK_VALID',
+            'Jumlah pertemuan harus berupa angka bulat antara 1 sampai 24.',
+        );
+    }
+
+    const awalanRapi =
+        typeof input.judulAwalan === 'string' && input.judulAwalan.trim().length > 0
+            ? input.judulAwalan.trim()
+            : 'Pertemuan';
+    if (awalanRapi.length > 80) {
+        return gagal('INPUT_TIDAK_VALID', 'Awalan judul sesi maksimal 80 karakter.');
+    }
+
+    try {
+        const cekAslab = await verifikasiAslabAktif(
+            'Hanya Asisten Laboratorium (Aslab) yang dapat membuat sesi.',
+        );
+        if (!cekAslab.ok) {
+            return cekAslab.hasil;
+        }
+
+        const { db } = cekAslab;
+        const kelasSnap = await getDoc(doc(db, 'kelas', idKelasRapi));
+        const kelasData = kelasSnap.data();
+        if (!kelasData) {
+            return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas tidak ditemukan.');
+        }
+
+        if (kelasData.diarsipkan === true) {
+            return gagal(
+                'DATA_DIARSIPKAN',
+                'Kelas sudah diarsipkan dan tidak dapat ditambah sesi baru.',
+            );
+        }
+
+        const errorHari = validasiTanggalSesuaiHariKelas(
+            input.tanggalMulai,
+            kelasData.hari,
+        );
+        if (errorHari) {
+            return errorHari;
+        }
+
+        const jamMulaiKelas =
+            typeof input.jamMulai === 'string' && input.jamMulai.trim()
+                ? input.jamMulai.trim()
+                : typeof kelasData.jamMulai === 'string'
+                    ? kelasData.jamMulai.trim()
+                    : '';
+        const jamSelesaiKelas =
+            typeof input.jamSelesai === 'string' && input.jamSelesai.trim()
+                ? input.jamSelesai.trim()
+                : typeof kelasData.jamSelesai === 'string'
+                    ? kelasData.jamSelesai.trim()
+                    : '';
+
+        if (!jamMulaiKelas || !jamSelesaiKelas) {
+            return gagal(
+                'INPUT_TIDAK_VALID',
+                'Jadwal jam mulai dan selesai pada kelas belum lengkap.',
+            );
+        }
+
+        const labIdTarget =
+            typeof input.labId === 'string' && input.labId.trim()
+                ? input.labId.trim()
+                : typeof kelasData.labId === 'string'
+                    ? kelasData.labId.trim()
+                    : '';
+        if (!labIdTarget) {
+            return gagal(
+                'INPUT_TIDAK_VALID',
+                'Laboratorium pada kelas belum ditentukan.',
+            );
+        }
+
+        const labTerpilih = await ambilLabAktif(db, labIdTarget);
+        if (!labTerpilih) {
+            return gagal(
+                'INPUT_TIDAK_VALID',
+                'Laboratorium tidak ditemukan atau sedang tidak aktif.',
+            );
+        }
+
+        const sesiEksistingSnap = await getDocs(
+            query(
+                collection(db, 'sesi'),
+                where('kelasId', '==', idKelasRapi),
+                where('diarsipkan', '==', false),
+            ),
+        );
+
+        const tanggalSudahAda = new Set<string>();
+        let nomorTertinggi = 0;
+
+        for (const docSnap of sesiEksistingSnap.docs) {
+            const data = docSnap.data();
+            const mulaiLama = konversiKeDate(data.waktuMulai);
+            if (mulaiLama) {
+                tanggalSudahAda.add(formatKunciTanggalLokal(mulaiLama));
+            }
+            const judulLama = typeof data.judul === 'string' ? data.judul : '';
+            const nomorDariJudul = ekstrakNomorPertemuanDariJudul(judulLama);
+            if (nomorDariJudul > nomorTertinggi) {
+                nomorTertinggi = nomorDariJudul;
+            }
+        }
+
+        const nomorAwal = Math.max(sesiEksistingSnap.size, nomorTertinggi) + 1;
+
+        const tanggalPertemuanPertama = new Date(input.tanggalMulai);
+        tanggalPertemuanPertama.setHours(0, 0, 0, 0);
+
+        const tanggalBentrok: string[] = [];
+        const jadwalSesiBaru: {
+            judul: string;
+            waktuMulai: Date;
+            waktuSelesai: Date;
+        }[] = [];
+
+        for (let i = 0; i < input.jumlahPertemuan; i += 1) {
+            const tanggalKeI = new Date(tanggalPertemuanPertama);
+            tanggalKeI.setDate(tanggalPertemuanPertama.getDate() + i * 7);
+
+            const kunciTanggal = formatKunciTanggalLokal(tanggalKeI);
+            if (tanggalSudahAda.has(kunciTanggal)) {
+                tanggalBentrok.push(kunciTanggal);
+                continue;
+            }
+
+            const mulaiKeI = terapkanJamKeTanggalLokal(tanggalKeI, jamMulaiKelas);
+            const selesaiKeI = terapkanJamKeTanggalLokal(tanggalKeI, jamSelesaiKelas);
+            if (!mulaiKeI || !selesaiKeI) {
+                return gagal('INPUT_TIDAK_VALID', 'Format jam jadwal kelas tidak valid.');
+            }
+
+            const errorWaktu = validasiRentangWaktu(mulaiKeI, selesaiKeI);
+            if (errorWaktu) {
+                return errorWaktu;
+            }
+
+            jadwalSesiBaru.push({
+                judul: `${awalanRapi} ${nomorAwal + i}`,
+                waktuMulai: mulaiKeI,
+                waktuSelesai: selesaiKeI,
+            });
+        }
+
+        if (tanggalBentrok.length > 0) {
+            return gagal(
+                'INPUT_TIDAK_VALID',
+                `Tanggal berikut sudah memiliki sesi aktif di kelas ini dan tidak dapat digunakan lagi: ${tanggalBentrok.join(', ')}.`,
+            );
+        }
+
+        const batch = writeBatch(db);
+        for (const item of jadwalSesiBaru) {
+            const kodeQr = buatKodeQrAcak();
+            const sesiRef = doc(collection(db, 'sesi'));
+            const qrRef = doc(db, 'sesi', sesiRef.id, 'rahasia', 'qr');
+
+            batch.set(sesiRef, {
+                kelasId: idKelasRapi,
+                judul: item.judul,
+                labId: labTerpilih.idLab,
+                lokasi: labTerpilih.nama,
+                waktuMulai: Timestamp.fromDate(item.waktuMulai),
+                waktuSelesai: Timestamp.fromDate(item.waktuSelesai),
+                openedAt: null,
+                closedAt: null,
+                statusSesi: 'BELUM_DIBUKA' satisfies StatusSesi,
+                diarsipkan: false,
+            });
+            batch.set(qrRef, {
+                kodeQr,
+            });
+        }
+
+        await batch.commit();
+        return {
+            ok: true,
+            data: {
+                jumlahDibuat: jadwalSesiBaru.length,
+                mulaiPertemuanKe: nomorAwal,
+            },
+        };
+    } catch (error) {
+        return petakanErrorFirestore(error, 'Gagal membuat sesi mingguan.');
     }
 }
 
@@ -454,7 +798,6 @@ export async function ubahSesi(
         data.waktuSelesai !== undefined;
 
     if (!adaInputField) {
-        // Tidak ada field jadwal yang diubah; selesaikan tanpa menulis ulang ke Firestore.
         return { ok: true, data: undefined };
     }
 
@@ -606,7 +949,6 @@ export async function ubahSesi(
             }
 
             if (Object.keys(payloadUpdate).length === 0) {
-                // Tidak ada yang berubah: anggap berhasil tanpa menulis ke Firestore.
                 return { ok: true, data: undefined } satisfies Hasil;
             }
 
@@ -686,6 +1028,56 @@ export async function arsipkanSesi(
     }
 }
 
+async function verifikasiWaktuSesiSebelumAksi(
+    idSesi: string,
+    aksi: 'BUKA' | 'TUTUP',
+): Promise<Hasil> {
+    if (!isFirebaseAvailable) {
+        return gagal(
+            'TIDAK_DIKENAL',
+            'Firebase Hadir.in saat ini hanya tersedia di Android.',
+        );
+    }
+
+    const { db } = getFirebaseServices();
+    const sesiSnap = await getDoc(doc(db, 'sesi', idSesi));
+    if (!sesiSnap.exists()) {
+        return { ok: true, data: undefined };
+    }
+
+    const sesiData = sesiSnap.data();
+    if (!sesiData) {
+        return { ok: true, data: undefined };
+    }
+
+    if (sesiData.diarsipkan === true) {
+        return gagal(
+            'DATA_DIARSIPKAN',
+            'Sesi sudah diarsipkan dan tidak dapat diubah statusnya.',
+        );
+    }
+
+    const waktuMulai = konversiKeDate(sesiData.waktuMulai);
+    const waktuSelesai = konversiKeDate(sesiData.waktuSelesai);
+    if (!waktuMulai) {
+        return gagal(
+            'INPUT_TIDAK_VALID',
+            'Jadwal sesi belum lengkap atau tidak valid. Minta Aslab memperbaiki jadwal.',
+        );
+    }
+
+    const errorWaktu = validasiRentangWaktuAksiSesi(
+        waktuMulai,
+        waktuSelesai,
+        aksi,
+    );
+    if (errorWaktu) {
+        return errorWaktu;
+    }
+
+    return { ok: true, data: undefined };
+}
+
 async function kirimPerubahanStatusSesi(
     idSesi: string,
     aksi: 'BUKA' | 'TUTUP',
@@ -717,6 +1109,15 @@ async function kirimPerubahanStatusSesi(
             'AUTENTIKASI_GAGAL',
             'Anda harus login terlebih dahulu.',
         );
+    }
+
+    try {
+        const cekWaktu = await verifikasiWaktuSesiSebelumAksi(idSesiRapi, aksi);
+        if (!cekWaktu.ok) {
+            return cekWaktu;
+        }
+    } catch (error) {
+        return petakanErrorFirestore(error, 'Gagal memverifikasi jadwal sesi.');
     }
 
     const pesanDefault =
@@ -818,8 +1219,6 @@ export async function tutupSesi(
 
 /**
  * Mendengarkan daftar sesi berdasarkan kelas, diurutkan berdasarkan waktuMulai menaik.
- * Secara default hanya mengambil sesi aktif (diarsipkan === false); sertakanArsip = true
- * menampilkan seluruh sesi termasuk yang diarsipkan (mode baca saja untuk kelas arsip).
  */
 export function listenSesiKelas(
     idKelas: string,

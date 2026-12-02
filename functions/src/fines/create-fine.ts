@@ -115,7 +115,9 @@ export async function prosesDendaPresensi(
       );
     }
 
-    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
+    const waktuMulaiMs =
+      parseTimestampMs(sesiData.openedAt) ??
+      parseTimestampMs(sesiData.waktuMulai);
     const kebijakan = extractKebijakanDenda({ kelas: kelasData, lab: labData });
 
     const evaluasi = evaluasiKeterlambatan({

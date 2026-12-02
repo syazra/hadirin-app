@@ -198,9 +198,6 @@ export function evaluasiKelayakanPresensi(
   const { sesi, lab, keanggotaan, izin, sudahPresensi, payload, waktuServerMs } =
     input;
 
-  // Aturan waktu memakai jam server, bukan jam perangkat praktikan.
-  // Field opsional untuk kompatibilitas unit test lama; pemanggilan produksi
-  // selalu mengirim kedua timestamp dan menolak data jadwal yang tidak valid.
   if (
     sesi.waktuMulaiMs !== undefined &&
     sesi.waktuMulaiMs !== null &&
@@ -563,13 +560,15 @@ export async function prosesRecordAttendance(
         { alasan: 'INPUT_TIDAK_VALID' },
       );
     }
+    const waktuAcuanMulaiMs =
+      parseTimestampMs(sesiData.openedAt) ?? waktuMulaiSesiMs;
 
     const hasilEvaluasi = evaluasiKelayakanPresensi({
       sesi: {
         idSesi: payload.sesiId,
         kelasId,
         statusSesi: String(sesiData.statusSesi ?? ''),
-        waktuMulaiMs: waktuMulaiSesiMs,
+        waktuMulaiMs: waktuAcuanMulaiMs,
         waktuSelesaiMs: waktuSelesaiSesiMs,
         diarsipkan: Boolean(sesiData.diarsipkan),
         tokenQrAktif,
@@ -595,7 +594,6 @@ export async function prosesRecordAttendance(
     });
 
     const waktuHadir = Timestamp.fromMillis(waktuServerMs);
-    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
     const kebijakanDenda = extractKebijakanDenda({
       kelas: kelasData,
       lab: labData,
@@ -604,7 +602,7 @@ export async function prosesRecordAttendance(
       ? null
       : evaluasiKeterlambatan({
           waktuHadirMs: waktuServerMs,
-          waktuMulaiMs,
+          waktuMulaiMs: waktuAcuanMulaiMs,
           gracePeriodMenit: kebijakanDenda.gracePeriodMenit,
           nominalDenda: kebijakanDenda.nominalDenda,
           izinDisetujui: izinData?.statusIzin === 'DISETUJUI',
@@ -617,10 +615,11 @@ export async function prosesRecordAttendance(
       uid,
       waktuHadir,
       jarakMeter: hasilEvaluasi.jarakMeter,
+      statusKehadiran: evaluasiDenda?.terlambat ? 'TERLAMBAT' : 'HADIR',
     });
 
     let dendaRingkasan: RecordAttendanceResponse['denda'] = null;
-    if (evaluasiDenda?.terlambat && waktuMulaiMs !== null) {
+    if (evaluasiDenda?.terlambat && waktuAcuanMulaiMs !== null) {
       const textOrNull = (v: unknown) =>
         typeof v === 'string' && v.trim() ? v.trim() : null;
       const tagihanDoc = buildTagihanDendaDoc({
@@ -638,7 +637,7 @@ export async function prosesRecordAttendance(
         nominal: evaluasiDenda.nominalDenda,
         keterlambatanMenit: evaluasiDenda.keterlambatanMenit,
         gracePeriodMenit: kebijakanDenda.gracePeriodMenit,
-        waktuMulaiSesi: Timestamp.fromMillis(waktuMulaiMs),
+        waktuMulaiSesi: Timestamp.fromMillis(waktuAcuanMulaiMs),
         batasWaktuHadir: Timestamp.fromMillis(evaluasiDenda.batasWaktuMs),
         waktuHadir,
         dibuatPada: waktuHadir,
