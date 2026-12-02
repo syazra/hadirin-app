@@ -394,16 +394,6 @@ export function listenIzinPengguna(
   return listenIzin(q, callback, onError);
 }
 
-export function listenIzinSesi(
-  sesiId: string,
-  callback: (data: Izin[]) => void,
-  onError: (error: Error) => void,
-) {
-  const { db } = getFirebaseServices();
-  const q = query(collection(db, 'izin'), where('sesiId', '==', sesiId));
-  return listenIzin(q, callback, onError);
-}
-
 export function listenIzinKelas(
   kelasId: string,
   callback: (data: Izin[]) => void,
