@@ -28,6 +28,7 @@ const state = {
   },
   autoIdCounter: 1,
   writesCount: 0,
+  batchCommitCount: 0,
   lastFetchCall: null,
   mockFetchResponse: null,
 };
@@ -46,6 +47,7 @@ function resetState() {
   state.collections.keanggotaan.clear();
   state.autoIdCounter = 1;
   state.writesCount = 0;
+  state.batchCommitCount = 0;
   state.lastFetchCall = null;
   state.mockFetchResponse = null;
 
@@ -85,7 +87,8 @@ const firestoreMock = {
     return { tipe: 'collection', namaKoleksi };
   },
   doc(_db, namaKoleksi, id) {
-    return { tipe: 'doc', namaKoleksi, id };
+    const docId = id ?? `auto-${namaKoleksi}-${state.autoIdCounter++}`;
+    return { tipe: 'doc', namaKoleksi, id: docId };
   },
   where(field, op, value) {
     return { tipe: 'where', field, op, value };
@@ -136,6 +139,23 @@ const firestoreMock = {
     const id = `auto-${colRef.namaKoleksi}-${state.autoIdCounter++}`;
     col.set(id, { ...payload });
     return { id };
+  },
+  writeBatch() {
+    const ops = [];
+    return {
+      set(docRef, payload) {
+        ops.push(() => {
+          state.writesCount += 1;
+          state.collections[docRef.namaKoleksi].set(docRef.id, { ...payload });
+        });
+      },
+      async commit() {
+        state.batchCommitCount += 1;
+        for (const apply of ops) {
+          apply();
+        }
+      },
+    };
   },
 };
 
@@ -263,7 +283,7 @@ describe('Bulk & Single Insert: Template, Parser, dan Service', () => {
     assert.ok(hasilParse[2].pesanError.some((p) => p.includes('Kode lab wajib')));
   });
 
-  it('hanya menyimpan baris KELAS_LAB ACCEPTED dengan asistenUid tunggal dan field terpisah', async () => {
+  it('menyimpan baris KELAS_LAB ACCEPTED secara batch dengan asistenUid tunggal dan field terpisah', async () => {
     const csv = [
       'mataKuliah,kodeKelas,tahun,kodeLab,gracePeriodMenit',
       'Jaringan Komputer,C1,2026,B,15', // duplikat di Firestore -> gagal
@@ -284,6 +304,8 @@ describe('Bulk & Single Insert: Template, Parser, dan Service', () => {
       assert.equal(hasil.data.gagal, 1);
       assert.equal(hasil.data.detailGagal[0].nomorBaris, 2);
     }
+
+    assert.equal(state.batchCommitCount, 1);
 
     const semuaKelas = Array.from(state.collections.kelas.values());
     const kelasBaru = semuaKelas.find(

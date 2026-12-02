@@ -1,5 +1,4 @@
 import {
-  addDoc,
   collection,
   doc,
   getDoc,
@@ -7,6 +6,7 @@ import {
   query,
   serverTimestamp,
   where,
+  writeBatch,
 } from '@react-native-firebase/firestore';
 
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
@@ -31,6 +31,8 @@ import {
   validasiBarisKelasLab,
   validasiBarisPraktikan,
 } from '@/utils/bulk-parser';
+
+const MAKS_OPERASI_BATCH = 450;
 
 function ambilBaseUrlApi(): string {
   const raw =
@@ -149,8 +151,12 @@ export async function simpanBulkKelasLab(
       };
     }
 
-    let berhasil = 0;
     const detailGagal: HasilSimpanBulk['detailGagal'] = [];
+    const antreanBatch: Array<{
+      nomorBaris: number;
+      payload: Record<string, unknown>;
+    }> = [];
+    const namaPraktikumAntrean = new Set<string>();
 
     for (const baris of barisDiterima) {
       const { pesanError } = validasiBarisKelasLab(baris.data);
@@ -188,6 +194,14 @@ export async function simpanBulkKelasLab(
         inputLengkap.tahun,
       );
 
+      if (namaPraktikumAntrean.has(namaPraktikum)) {
+        detailGagal.push({
+          nomorBaris: baris.nomorBaris,
+          pesan: `Duplikat kelas "${namaPraktikum}" dalam batch yang sama.`,
+        });
+        continue;
+      }
+
       try {
         const snapDuplikat = await getDocs(
           query(
@@ -206,28 +220,59 @@ export async function simpanBulkKelasLab(
         }
 
         const labId = await cariAtauBuatLabId(inputLengkap);
+        namaPraktikumAntrean.add(namaPraktikum);
 
-        await addDoc(collection(db, 'kelas'), {
-          namaPraktikum,
-          mataKuliah: inputLengkap.mataKuliah,
-          kodeKelas: inputLengkap.kodeKelas,
-          tahun: inputLengkap.tahun,
-          asistenUid: '',
-          labId,
-          kodeLab: inputLengkap.kodeLab,
-          gracePeriodMenit: inputLengkap.gracePeriodMenit,
-          nominalDenda: NOMINAL_DENDA_TETAP_RUPIAH,
-          diarsipkan: false,
-          dibuatPada: serverTimestamp(),
-          diperbaruiPada: serverTimestamp(),
+        antreanBatch.push({
+          nomorBaris: baris.nomorBaris,
+          payload: {
+            namaPraktikum,
+            mataKuliah: inputLengkap.mataKuliah,
+            kodeKelas: inputLengkap.kodeKelas,
+            tahun: inputLengkap.tahun,
+            asistenUid: '',
+            labId,
+            kodeLab: inputLengkap.kodeLab,
+            gracePeriodMenit: inputLengkap.gracePeriodMenit,
+            nominalDenda: NOMINAL_DENDA_TETAP_RUPIAH,
+            diarsipkan: false,
+            dibuatPada: serverTimestamp(),
+            diperbaruiPada: serverTimestamp(),
+          },
         });
-
-        berhasil += 1;
       } catch (errBaris) {
         detailGagal.push({
           nomorBaris: baris.nomorBaris,
-          pesan: errBaris instanceof Error ? errBaris.message : 'Gagal menyimpan baris kelas.',
+          pesan: errBaris instanceof Error ? errBaris.message : 'Gagal menyiapkan baris kelas.',
         });
+      }
+    }
+
+    let berhasil = 0;
+
+    for (let i = 0; i < antreanBatch.length; i += MAKS_OPERASI_BATCH) {
+      const chunk = antreanBatch.slice(i, i + MAKS_OPERASI_BATCH);
+      const batch = writeBatch(db);
+
+      for (const item of chunk) {
+        const idDokumenBaru = `kelas_${Date.now()}_${item.nomorBaris}_${Math.random()
+          .toString(36)
+          .slice(2, 8)}`;
+        const docRefBaru = doc(db, 'kelas', idDokumenBaru);
+        batch.set(docRefBaru, item.payload);
+      }
+
+      try {
+        await batch.commit();
+        berhasil += chunk.length;
+      } catch (errBatch) {
+        const pesanBatch =
+          errBatch instanceof Error ? errBatch.message : 'Gagal menyimpan batch kelas.';
+        for (const item of chunk) {
+          detailGagal.push({
+            nomorBaris: item.nomorBaris,
+            pesan: pesanBatch,
+          });
+        }
       }
     }
 
