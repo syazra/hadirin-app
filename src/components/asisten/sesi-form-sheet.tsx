@@ -18,7 +18,7 @@ export type NilaiFormSesi = {
   judul: string;
   labId: string;
   waktuMulai: Date;
-  waktuSelesai: Date | null;
+  waktuSelesai: Date;
 };
 
 export interface SesiFormSheetProps {
@@ -48,8 +48,8 @@ function SesiFormSheetIsi({
     sekarang.setSeconds(0, 0);
     return sekarang;
   });
-  const [waktuSelesai, setWaktuSelesai] = useState<Date | null>(
-    () => sesiAwalUbah?.waktuSelesai ?? null,
+  const [waktuSelesai, setWaktuSelesai] = useState<Date>(
+    () => sesiAwalUbah?.waktuSelesai ?? new Date(waktuMulai.getTime() + 60 * 60 * 1000),
   );
   const [errorLokal, setErrorLokal] = useState<string | null>(null);
   const { daftarLaboratorium, loading: loadingLab, error: errorLab } =
@@ -86,7 +86,7 @@ function SesiFormSheetIsi({
       return;
     }
 
-    if (waktuSelesai && waktuSelesai.getTime() <= waktuMulai.getTime()) {
+    if (!waktuSelesai || waktuSelesai.getTime() <= waktuMulai.getTime()) {
       setErrorLokal('Waktu selesai harus lebih besar dari waktu mulai.');
       return;
     }
@@ -188,16 +188,12 @@ function SesiFormSheetIsi({
         />
 
         <SesiWaktuPicker
-          label="Waktu Selesai (Opsional)"
+          label="Waktu Selesai (Wajib)"
           nilai={waktuSelesai}
           nilaiAwal={new Date(waktuMulai.getTime() + 60 * 60 * 1000)}
           nonaktif={loading}
           onUbah={(waktu) => {
             setWaktuSelesai(waktu);
-            setErrorLokal(null);
-          }}
-          onKosongkan={() => {
-            setWaktuSelesai(null);
             setErrorLokal(null);
           }}
         />

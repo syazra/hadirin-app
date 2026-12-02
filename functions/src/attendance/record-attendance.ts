@@ -166,6 +166,8 @@ export interface EvaluasiPresensiInput {
     idSesi: string;
     kelasId: string;
     statusSesi: string;
+    waktuMulaiMs?: number | null;
+    waktuSelesaiMs?: number | null;
     diarsipkan?: boolean;
     tokenQrAktif?: string | null;
   };
@@ -195,6 +197,28 @@ export function evaluasiKelayakanPresensi(
 ): { jarakMeter: number; radiusPresensi: number } {
   const { sesi, lab, keanggotaan, izin, sudahPresensi, payload, waktuServerMs } =
     input;
+
+  // Aturan waktu memakai jam server, bukan jam perangkat praktikan.
+  // Field opsional untuk kompatibilitas unit test lama; pemanggilan produksi
+  // selalu mengirim kedua timestamp dan menolak data jadwal yang tidak valid.
+  if (
+    sesi.waktuMulaiMs !== undefined &&
+    sesi.waktuMulaiMs !== null &&
+    waktuServerMs < sesi.waktuMulaiMs
+  ) {
+    throw new HttpsError('failed-precondition', 'Sesi belum memasuki waktu presensi.', {
+      alasan: 'BELUM_DIMULAI',
+    });
+  }
+  if (
+    sesi.waktuSelesaiMs !== undefined &&
+    sesi.waktuSelesaiMs !== null &&
+    waktuServerMs >= sesi.waktuSelesaiMs
+  ) {
+    throw new HttpsError('failed-precondition', 'Waktu presensi sesi sudah berakhir.', {
+      alasan: 'SUDAH_DITUTUP',
+    });
+  }
 
   if (sesi.diarsipkan) {
     throw new HttpsError(
@@ -526,11 +550,27 @@ export async function prosesRecordAttendance(
       ? { statusIzin: String(izinSnap.docs[0].data().statusIzin ?? '') }
       : null;
 
+    const waktuMulaiSesiMs = parseTimestampMs(sesiData.waktuMulai);
+    const waktuSelesaiSesiMs = parseTimestampMs(sesiData.waktuSelesai);
+    if (
+      waktuMulaiSesiMs === null ||
+      waktuSelesaiSesiMs === null ||
+      waktuSelesaiSesiMs <= waktuMulaiSesiMs
+    ) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Jadwal sesi belum lengkap atau tidak valid. Hubungi Aslab untuk memperbaiki jadwal.',
+        { alasan: 'INPUT_TIDAK_VALID' },
+      );
+    }
+
     const hasilEvaluasi = evaluasiKelayakanPresensi({
       sesi: {
         idSesi: payload.sesiId,
         kelasId,
         statusSesi: String(sesiData.statusSesi ?? ''),
+        waktuMulaiMs: waktuMulaiSesiMs,
+        waktuSelesaiMs: waktuSelesaiSesiMs,
         diarsipkan: Boolean(sesiData.diarsipkan),
         tokenQrAktif,
       },
