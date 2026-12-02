@@ -12,6 +12,7 @@ import {
   tambahLaboratorium,
   ubahLaboratorium,
   type InputLab,
+  type InputTambahLab,
 } from '@/services/laboratorium-service';
 import type { Laboratorium } from '@/types';
 
@@ -78,7 +79,7 @@ export function useLaboratorium() {
     };
   }, [percobaanKe]);
 
-  const tambah = async (data: InputLab) => {
+  const tambah = async (data: InputTambahLab) => {
     return tambahLaboratorium(data);
   };
 

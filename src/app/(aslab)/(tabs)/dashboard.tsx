@@ -292,7 +292,7 @@ export default function DashboardAslabScreen() {
           strokeWidth={2}
         />
       ),
-      onPress: () => router.push('/(aslab)/kelas'),
+      onPress: () => router.navigate('/(aslab)/(tabs)/kelas'),
     },
     {
       key: 'lab',
@@ -305,7 +305,7 @@ export default function DashboardAslabScreen() {
           strokeWidth={1.9}
         />
       ),
-      onPress: () => router.push('/(aslab)/laboratorium'),
+      onPress: () => router.navigate('/(aslab)/(tabs)/laboratorium'),
     },
   ];
 

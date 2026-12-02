@@ -13,25 +13,36 @@ import {
 
 import { BATAS_LABORATORIUM } from '@/constants/laboratorium';
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
-import {
-  DAFTAR_KODE_LAB,
-  type AlasanGagal,
-  type Hasil,
-  type KodeLab,
-  type Laboratorium,
+import type {
+  AlasanGagal,
+  Hasil,
+  KodeLab,
+  Laboratorium,
 } from '@/types';
 
 export type InputLab = Omit<Laboratorium, 'idLab'>;
+export type InputTambahLab = Omit<Laboratorium, 'idLab' | 'kodeLab'> & {
+  kodeLab?: string;
+};
 
 const KOLEKSI = 'laboratorium';
 
-function isKodeLabValid(nilai: string): nilai is KodeLab {
-  return (DAFTAR_KODE_LAB as readonly string[]).includes(nilai);
+export function buatKodeLabOtomatis(nama: string): string {
+  const dibersihkan = nama
+    .trim()
+    .replace(/^(?:laboratorium|lab)\s+/i, '')
+    .trim();
+  const sumber = dibersihkan || nama.trim();
+  const slug = sumber
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const kode = slug.slice(0, BATAS_LABORATORIUM.PANJANG_MAKS_KODE).replace(/-+$/g, '');
+  return kode || 'LAB';
 }
 
 function normalisasiKodeLab(kodeLab: string): KodeLab {
-  const normal = kodeLab.trim().toUpperCase();
-  return isKodeLabValid(normal) ? normal : 'B';
+  return kodeLab.trim().toUpperCase();
 }
 
 function gagal(error: unknown): Hasil<never> {
@@ -70,19 +81,21 @@ function gagal(error: unknown): Hasil<never> {
   };
 }
 
-export function validasiLaboratorium(data: InputLab): string | null {
-  const kodeLab = data.kodeLab.trim().toUpperCase();
+export function validasiLaboratorium(data: InputTambahLab): string | null {
   const nama = data.nama.trim();
   const lokasiGedung = data.lokasiGedung.trim();
 
-  if (!kodeLab || !nama || !lokasiGedung) {
-    return 'Kode, nama, dan lokasi wajib diisi.';
+  if (!nama || !lokasiGedung) {
+    return 'Nama dan lokasi laboratorium wajib diisi.';
   }
-  if (!isKodeLabValid(kodeLab)) {
-    return `Kode laboratorium harus salah satu dari: ${DAFTAR_KODE_LAB.join(', ')}.`;
-  }
-  if (kodeLab.length > BATAS_LABORATORIUM.PANJANG_MAKS_KODE) {
-    return `Kode laboratorium maksimal ${BATAS_LABORATORIUM.PANJANG_MAKS_KODE} karakter.`;
+  if (data.kodeLab !== undefined) {
+    const kodeLab = data.kodeLab.trim().toUpperCase();
+    if (!kodeLab) {
+      return 'Kode, nama, dan lokasi wajib diisi.';
+    }
+    if (kodeLab.length > BATAS_LABORATORIUM.PANJANG_MAKS_KODE) {
+      return `Kode laboratorium maksimal ${BATAS_LABORATORIUM.PANJANG_MAKS_KODE} karakter.`;
+    }
   }
   if (nama.length > BATAS_LABORATORIUM.PANJANG_MAKS_NAMA) {
     return `Nama laboratorium maksimal ${BATAS_LABORATORIUM.PANJANG_MAKS_NAMA} karakter.`;
@@ -117,9 +130,9 @@ export function validasiLaboratorium(data: InputLab): string | null {
   return null;
 }
 
-function payloadDokumen(data: InputLab): InputLab {
+function payloadDokumen(data: InputTambahLab, kodeLab: KodeLab): InputLab {
   return {
-    kodeLab: normalisasiKodeLab(data.kodeLab),
+    kodeLab,
     nama: data.nama.trim(),
     lokasiGedung: data.lokasiGedung.trim(),
     latitude: data.latitude,
@@ -160,6 +173,26 @@ async function cekDuplikatKode(kodeLab: KodeLab, kecualiIdLab?: string): Promise
   return snap.docs.some((d) => (kecualiIdLab ? d.id !== kecualiIdLab : true));
 }
 
+async function hasilkanKodeLabUnik(nama: string): Promise<string> {
+  const base = buatKodeLabOtomatis(nama);
+  if (!(await cekDuplikatKode(base))) {
+    return base;
+  }
+  for (let n = 2; n <= 99; n += 1) {
+    const suffix = `-${n}`;
+    const maxPrefixLen = BATAS_LABORATORIUM.PANJANG_MAKS_KODE - suffix.length;
+    const prefix = base.slice(0, maxPrefixLen).replace(/-+$/g, '') || 'LAB';
+    const kandidat = `${prefix}${suffix}`;
+    if (!(await cekDuplikatKode(kandidat))) {
+      return kandidat;
+    }
+  }
+  const timestampSuffix = `-${Date.now().toString(36).toUpperCase()}`;
+  const maxPrefixLen = BATAS_LABORATORIUM.PANJANG_MAKS_KODE - timestampSuffix.length;
+  const prefix = base.slice(0, maxPrefixLen).replace(/-+$/g, '') || 'LAB';
+  return `${prefix}${timestampSuffix}`;
+}
+
 export async function ambilLaboratorium(): Promise<Hasil<Laboratorium[]>> {
   try {
     if (!isFirebaseAvailable) {
@@ -192,7 +225,7 @@ export async function ambilLaboratorium(): Promise<Hasil<Laboratorium[]>> {
   }
 }
 
-export async function tambahLaboratorium(data: InputLab): Promise<Hasil<string>> {
+export async function tambahLaboratorium(data: InputTambahLab): Promise<Hasil<string>> {
   const pesan = validasiLaboratorium(data);
   if (pesan) return { ok: false, alasan: 'INPUT_TIDAK_VALID', pesan };
   try {
@@ -201,14 +234,20 @@ export async function tambahLaboratorium(data: InputLab): Promise<Hasil<string>>
     }
     const akses = await pastikanAslabAktif();
     if (akses) return akses;
-    const payload = payloadDokumen(data);
-    if (await cekDuplikatKode(payload.kodeLab)) {
-      return {
-        ok: false,
-        alasan: 'INPUT_TIDAK_VALID',
-        pesan: `Kode laboratorium "${payload.kodeLab}" sudah terdaftar.`,
-      };
+    let kodeLab: string;
+    if (data.kodeLab !== undefined) {
+      kodeLab = normalisasiKodeLab(data.kodeLab);
+      if (await cekDuplikatKode(kodeLab)) {
+        return {
+          ok: false,
+          alasan: 'INPUT_TIDAK_VALID',
+          pesan: `Kode laboratorium "${kodeLab}" sudah terdaftar.`,
+        };
+      }
+    } else {
+      kodeLab = await hasilkanKodeLabUnik(data.nama);
     }
+    const payload = payloadDokumen(data, kodeLab);
     const { db } = getFirebaseServices();
     const ref = await addDoc(collection(db, KOLEKSI), payload);
     return { ok: true, data: ref.id };
@@ -229,14 +268,15 @@ export async function ubahLaboratorium(idLab: string, data: InputLab): Promise<H
     }
     const akses = await pastikanAslabAktif();
     if (akses) return akses;
-    const payload = payloadDokumen(data);
-    if (await cekDuplikatKode(payload.kodeLab, idLab)) {
+    const kodeLab = normalisasiKodeLab(data.kodeLab);
+    if (await cekDuplikatKode(kodeLab, idLab)) {
       return {
         ok: false,
         alasan: 'INPUT_TIDAK_VALID',
-        pesan: `Kode laboratorium "${payload.kodeLab}" sudah digunakan laboratorium lain.`,
+        pesan: `Kode laboratorium "${kodeLab}" sudah digunakan laboratorium lain.`,
       };
     }
+    const payload = payloadDokumen(data, kodeLab);
     const { db } = getFirebaseServices();
     await updateDoc(doc(db, KOLEKSI, idLab), payload);
     return { ok: true, data: undefined };
