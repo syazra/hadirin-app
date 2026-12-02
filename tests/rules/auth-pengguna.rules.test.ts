@@ -694,7 +694,7 @@ test('ACC-RULE-14: legacy keanggotaan tanpa status tidak dapat diaktifkan oleh c
     assert.equal((await getDocs(anggotaAktif)).empty, true);
 });
 
-test('ACC-RULE-09: sesi dibuat bersama QR oleh pemilik, lalu status hanya bergerak maju', async () => {
+test('ACC-RULE-09: sesi dibuat bersama QR oleh pemilik, sementara transisi status dan lock ditolak dari client', async () => {
     await siapkanDataAkses();
     await tutupSesiFixtureKelasA();
     const db = context(UID_ASISTEN_A);
@@ -715,16 +715,13 @@ test('ACC-RULE-09: sesi dibuat bersama QR oleh pemilik, lalu status hanya berger
     buka.set(doc(db, 'activeSessionLocks', UID_PRAKTIKAN_A), {
         uid: UID_PRAKTIKAN_A, peran: 'PRAKTIKAN', sesiId: 'sesi-baru', kelasId: 'kelas-a',
     });
-    await assertSucceeds(buka.commit());
+    await assertFails(buka.commit());
 
-    const tutup = writeBatch(db);
-    tutup.update(doc(db, 'sesi', 'sesi-baru'), { statusSesi: 'DITUTUP' });
-    tutup.update(guardRef, { revision: 2, activeSesiId: null });
-    tutup.delete(doc(db, 'activeSessionLocks', UID_ASISTEN_A));
-    tutup.delete(doc(db, 'activeSessionLocks', UID_PRAKTIKAN_A));
-    await assertSucceeds(tutup.commit());
     await assertFails(updateDoc(doc(db, 'sesi', 'sesi-baru'), {
         statusSesi: 'DIBUKA',
+    }));
+    await assertFails(updateDoc(doc(db, 'sesi', 'sesi-a'), {
+        statusSesi: 'DITUTUP',
     }));
 });
 

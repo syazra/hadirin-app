@@ -6,6 +6,9 @@
     },
     "api/presensi.ts": {
       "maxDuration": 15
+    },
+    "api/sesi-status.ts": {
+      "maxDuration": 15
     }
   }
 }

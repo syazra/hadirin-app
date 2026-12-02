@@ -15,14 +15,6 @@ service cloud.firestore {
       return /databases/$(database)/documents/kelas/$(kelasId);
     }
 
-    function pathSessionMembershipGuard(kelasId) {
-      return /databases/$(database)/documents/sessionMembershipGuards/$(kelasId);
-    }
-
-    function pathActiveSessionLock(uid) {
-      return /databases/$(database)/documents/activeSessionLocks/$(uid);
-    }
-
     function pathAnggota(kelasId, uid) {
       return /databases/$(database)/documents/keanggotaan/$(kelasId + '_' + uid);
     }
@@ -93,46 +85,6 @@ service cloud.firestore {
       return get(pathAnggota(kelasId, uid)).data.kelasId == kelasId
         && get(pathAnggota(kelasId, uid)).data.uid == uid
         && get(pathAnggota(kelasId, uid)).data.status == 'AKTIF';
-    }
-
-    function guardRevisionBerubah(kelasId) {
-      let guard = pathSessionMembershipGuard(kelasId);
-      return existsAfter(guard)
-        && getAfter(guard).data.kelasId == kelasId
-        && getAfter(guard).data.revision is int
-        && (
-          (!exists(guard) && getAfter(guard).data.revision == 1)
-          || (
-            exists(guard)
-            && get(guard).data.revision is int
-            && getAfter(guard).data.revision == get(guard).data.revision + 1
-          )
-        );
-    }
-
-    function guardKelasBelumAktif(kelasId) {
-      let guard = pathSessionMembershipGuard(kelasId);
-      let asistenUid = get(pathKelas(kelasId)).data.asistenUid;
-      return (!exists(guard) || get(guard).data.activeSesiId == null)
-        && !exists(pathActiveSessionLock(asistenUid));
-    }
-
-    function guardBukaSesiValid(kelasId, sesiId) {
-      let guard = pathSessionMembershipGuard(kelasId);
-      return guardRevisionBerubah(kelasId)
-        && guardKelasBelumAktif(kelasId)
-        && getAfter(guard).data.activeSesiId == sesiId;
-    }
-
-    function guardTutupSesiValid(kelasId, sesiId) {
-      let guard = pathSessionMembershipGuard(kelasId);
-      return guardRevisionBerubah(kelasId)
-        && (
-          !exists(guard)
-          || get(guard).data.activeSesiId == null
-          || get(guard).data.activeSesiId == sesiId
-        )
-        && getAfter(guard).data.activeSesiId == null;
     }
 
     function punyaRiwayatPresensi(sesiId, uid) {
@@ -458,31 +410,6 @@ service cloud.firestore {
       return get(pathKelas(kelasId)).data.diarsipkan == true;
     }
 
-    function sesiStatusUpdateValid(sesiId) {
-      let kunciAsisten = /databases/$(database)/documents/activeSessionLocks/$(request.auth.uid);
-      let guardKelas = resource.data.kelasId;
-      return request.resource.data.kelasId == resource.data.kelasId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['statusSesi', 'notificationEventId'])
-        && request.resource.data.diff(resource.data).affectedKeys().hasAny(['statusSesi'])
-        && (
-          (
-            resource.data.statusSesi == 'BELUM_DIBUKA'
-            && request.resource.data.statusSesi == 'DIBUKA'
-            && !kelasDiarsipkan(resource.data.kelasId)
-            && guardBukaSesiValid(guardKelas, sesiId)
-            && existsAfter(kunciAsisten)
-            && getAfter(kunciAsisten).data.sesiId == sesiId
-          )
-          || (
-            resource.data.statusSesi == 'DIBUKA'
-            && request.resource.data.statusSesi == 'DITUTUP'
-            && guardTutupSesiValid(guardKelas, sesiId)
-            && (!exists(kunciAsisten) || get(kunciAsisten).data.sesiId == sesiId)
-            && !existsAfter(kunciAsisten)
-          )
-        );
-    }
-
     function sesiArsipUpdateValid() {
       return request.resource.data.kelasId == resource.data.kelasId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['diarsipkan'])
@@ -598,11 +525,9 @@ service cloud.firestore {
     }
 
     function jenisNotifikasiSesi(before, after) {
-      return before.statusSesi == 'BELUM_DIBUKA' && after.statusSesi == 'DIBUKA'
-        ? 'SESI_DIBUKA'
-        : after.diff(before).affectedKeys().hasAny(['judul', 'labId', 'waktuMulai', 'waktuSelesai'])
-          ? 'JADWAL_BERUBAH'
-          : null;
+      return after.diff(before).affectedKeys().hasAny(['judul', 'labId', 'waktuMulai', 'waktuSelesai'])
+        ? 'JADWAL_BERUBAH'
+        : null;
     }
 
     function jenisNotifikasiIzin(before, after) {
@@ -658,7 +583,7 @@ service cloud.firestore {
         && id is string && id.size() <= 256 && id.matches('^[^/]+$') && !(id in ['.', '..'])
         && dataIntentNotifikasiValid(data, id, data.type)
         && (
-          (data.type in ['SESI_DIBUKA', 'JADWAL_BERUBAH']
+          (data.type == 'JADWAL_BERUBAH'
             && sumberIntentNotifikasiValid(eventId, pathSesi(id), false))
           || (data.type in ['IZIN_DISETUJUI', 'IZIN_DITOLAK']
             && sumberIntentNotifikasiValid(eventId, /databases/$(database)/documents/izin/$(id), true))
@@ -757,7 +682,6 @@ service cloud.firestore {
         && resource.data.diarsipkan == false
         && (
           sesiJadwalUpdateValid()
-          || sesiStatusUpdateValid(sesiId)
           || sesiArsipUpdateValid()
         ) && updateNotifikasiValid(sesiId, jenisNotifikasiSesi(resource.data, request.resource.data));
       allow delete: if false;
@@ -829,101 +753,11 @@ service cloud.firestore {
     }
 
     match /sessionMembershipGuards/{kelasId} {
-      allow get: if isAsisten() && isPemilikKelas(kelasId);
-      allow list: if false;
-      allow create: if isAsisten()
-        && isPemilikKelas(kelasId)
-        && request.resource.data.keys().hasAll(['kelasId', 'revision', 'activeSesiId'])
-        && request.resource.data.keys().hasOnly(['kelasId', 'revision', 'activeSesiId'])
-        && request.resource.data.kelasId == kelasId
-        && request.resource.data.revision == 1
-        && (
-          (request.resource.data.activeSesiId == null
-            && !exists(pathActiveSessionLock(get(pathKelas(kelasId)).data.asistenUid)))
-          || (
-            request.resource.data.activeSesiId is string
-            && get(pathSesi(request.resource.data.activeSesiId)).data.kelasId == kelasId
-            && get(pathSesi(request.resource.data.activeSesiId)).data.statusSesi == 'BELUM_DIBUKA'
-            && getAfter(pathSesi(request.resource.data.activeSesiId)).data.kelasId == kelasId
-            && getAfter(pathSesi(request.resource.data.activeSesiId)).data.statusSesi == 'DIBUKA'
-            && getAfter(pathActiveSessionLock(get(pathKelas(kelasId)).data.asistenUid)).data.sesiId == request.resource.data.activeSesiId
-          )
-        );
-      allow update: if isAsisten()
-        && isPemilikKelas(kelasId)
-        && request.resource.data.keys().hasAll(['kelasId', 'revision', 'activeSesiId'])
-        && request.resource.data.keys().hasOnly(['kelasId', 'revision', 'activeSesiId'])
-        && request.resource.data.kelasId == kelasId
-        && request.resource.data.revision == resource.data.revision + 1
-        && (
-          request.resource.data.activeSesiId == resource.data.activeSesiId
-          || (
-            resource.data.activeSesiId == null
-            && request.resource.data.activeSesiId is string
-            && get(pathSesi(request.resource.data.activeSesiId)).data.kelasId == kelasId
-            && get(pathSesi(request.resource.data.activeSesiId)).data.statusSesi == 'BELUM_DIBUKA'
-            && getAfter(pathSesi(request.resource.data.activeSesiId)).data.kelasId == kelasId
-            && getAfter(pathSesi(request.resource.data.activeSesiId)).data.statusSesi == 'DIBUKA'
-            && getAfter(pathActiveSessionLock(get(pathKelas(kelasId)).data.asistenUid)).data.sesiId == request.resource.data.activeSesiId
-          )
-          || (
-            resource.data.activeSesiId is string
-            && request.resource.data.activeSesiId == null
-            && getAfter(pathSesi(resource.data.activeSesiId)).data.statusSesi == 'DITUTUP'
-          )
-        );
-      allow delete: if false;
+      allow read, write: if false;
     }
 
     match /activeSessionLocks/{lockId} {
-      allow get: if isAsisten() && (
-        lockId == request.auth.uid
-        || (
-          exists(pathPengguna(lockId))
-          && get(pathPengguna(lockId)).data.peran == 'PRAKTIKAN'
-          && (
-            resource == null
-            || (
-              resource.data.keys().hasAll(['uid', 'peran', 'sesiId', 'kelasId'])
-              && resource.data.uid == lockId
-              && resource.data.peran == 'PRAKTIKAN'
-            )
-          )
-        )
-      );
-      allow list: if isAsisten();
-      allow create: if isAsisten()
-        && request.resource.data.keys().hasAll(['uid', 'peran', 'sesiId', 'kelasId'])
-        && request.resource.data.keys().hasOnly(['uid', 'peran', 'sesiId', 'kelasId'])
-        && lockId == request.resource.data.uid
-        && request.resource.data.uid is string
-        && request.resource.data.sesiId is string
-        && request.resource.data.kelasId is string
-        && get(pathSesi(request.resource.data.sesiId)).data.statusSesi == 'BELUM_DIBUKA'
-        && getAfter(pathSesi(request.resource.data.sesiId)).data.statusSesi == 'DIBUKA'
-        && getAfter(pathSesi(request.resource.data.sesiId)).data.kelasId == request.resource.data.kelasId
-        && getAfter(pathSessionMembershipGuard(request.resource.data.kelasId)).data.activeSesiId == request.resource.data.sesiId
-        && isPemilikKelas(request.resource.data.kelasId)
-        && (
-          (request.resource.data.peran == 'ASISTEN'
-            && lockId == request.auth.uid
-            && request.resource.data.uid == request.auth.uid)
-          || (request.resource.data.peran == 'PRAKTIKAN'
-            && get(pathPengguna(request.resource.data.uid)).data.peran == 'PRAKTIKAN'
-            && anggotaAktif(request.resource.data.kelasId, request.resource.data.uid))
-        );
-      allow delete: if isAsisten()
-        && resource.data.keys().hasAll(['uid', 'peran', 'sesiId', 'kelasId'])
-        && resource.data.keys().hasOnly(['uid', 'peran', 'sesiId', 'kelasId'])
-        && lockId == resource.data.uid
-        && resource.data.sesiId is string
-        && resource.data.kelasId == get(pathSesi(resource.data.sesiId)).data.kelasId
-        && sesiDimilikiAsisten(resource.data.sesiId)
-        && get(pathSesi(resource.data.sesiId)).data.statusSesi == 'DIBUKA'
-        && getAfter(pathSesi(resource.data.sesiId)).data.statusSesi == 'DITUTUP'
-        && get(pathSessionMembershipGuard(resource.data.kelasId)).data.activeSesiId == resource.data.sesiId
-        && getAfter(pathSessionMembershipGuard(resource.data.kelasId)).data.activeSesiId == null;
-      allow update: if false;
+      allow read, write: if false;
     }
 
     match /tagihanDenda/{tagihanId} {
