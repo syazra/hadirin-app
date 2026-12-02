@@ -337,6 +337,7 @@ export default function DetailKelasScreen() {
   const adalahAsisten = pengguna?.peran === 'ASISTEN';
 
   const stateAslab = useKelasAslab({
+    enabled: adalahAslab,
     sertakanArsip: true,
     hitungPeserta: false,
   });

@@ -3,10 +3,10 @@ import { listenSemuaKelas } from '@/services/kelas-service';
 import { listenPesertaKelas } from '@/services/peserta-service';
 import type { Kelas, Pengguna } from '@/types';
 import {
-    collection,
-    onSnapshot,
-    query,
-    where,
+  collection,
+  onSnapshot,
+  query,
+  where,
 } from '@react-native-firebase/firestore';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -31,9 +31,11 @@ function formatPesanError(error: Error): string {
 }
 
 export function useKelasAslab(opsi?: {
+  enabled?: boolean;
   sertakanArsip?: boolean;
   hitungPeserta?: boolean;
 }) {
+  const enabled = opsi?.enabled ?? true;
   const sertakanArsip = opsi?.sertakanArsip ?? true;
   const hitungPeserta = opsi?.hitungPeserta ?? true;
 
@@ -47,13 +49,16 @@ export function useKelasAslab(opsi?: {
   const [retryKey, setRetryKey] = useState(0);
 
   const cobaLagi = useCallback(() => {
+    if (!enabled) return;
     setLoading(true);
     setError(null);
     setPesertaPerKelas({});
     setRetryKey((prev) => prev + 1);
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
+
     let aktif = true;
 
     const unsubscribe = listenSemuaKelas(
@@ -76,10 +81,10 @@ export function useKelasAslab(opsi?: {
       aktif = false;
       unsubscribe();
     };
-  }, [retryKey, sertakanArsip]);
+  }, [enabled, retryKey, sertakanArsip]);
 
   useEffect(() => {
-    if (!isFirebaseAvailable) return;
+    if (!enabled || !isFirebaseAvailable) return;
 
     let aktif = true;
     const { db } = getFirebaseServices();
@@ -116,15 +121,15 @@ export function useKelasAslab(opsi?: {
       aktif = false;
       unsubscribe();
     };
-  }, [retryKey]);
+  }, [enabled, retryKey]);
 
   const kunciKelas = useMemo(
-    () => daftarKelas.map((k) => k.idKelas).join(','),
-    [daftarKelas],
+    () => (enabled ? daftarKelas.map((k) => k.idKelas).join(',') : ''),
+    [enabled, daftarKelas],
   );
 
   useEffect(() => {
-    if (!hitungPeserta || !kunciKelas) return;
+    if (!enabled || !hitungPeserta || !kunciKelas) return;
 
     let aktif = true;
     const daftarId = kunciKelas.split(',');
@@ -151,12 +156,23 @@ export function useKelasAslab(opsi?: {
       aktif = false;
       unsubscribers.forEach((unsub) => unsub());
     };
-  }, [hitungPeserta, kunciKelas]);
+  }, [enabled, hitungPeserta, kunciKelas]);
 
   const jumlahPesertaPerKelas = useMemo(
-    () => (hitungPeserta && kunciKelas ? pesertaPerKelas : {}),
-    [hitungPeserta, kunciKelas, pesertaPerKelas],
+    () => (enabled && hitungPeserta && kunciKelas ? pesertaPerKelas : {}),
+    [enabled, hitungPeserta, kunciKelas, pesertaPerKelas],
   );
+
+  if (!enabled) {
+    return {
+      kelas: [],
+      daftarAsisten: [],
+      jumlahPesertaPerKelas: {},
+      loading: false,
+      error: null,
+      cobaLagi,
+    };
+  }
 
   return {
     kelas: daftarKelas,

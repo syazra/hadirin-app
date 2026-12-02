@@ -192,6 +192,8 @@ function buatSeedRoster(
         judul: 'Pertemuan 1',
         labId: 'lab-b',
         lokasi: 'Lab B',
+        waktuMulai: new Date(WAKTU_SERVER - 10 * 60_000),
+        waktuSelesai: new Date(Date.now() + 60 * 60_000),
         statusSesi: 'BELUM_DIBUKA',
         waktuMulai: Timestamp.fromMillis(WAKTU_SERVER - 15 * 60_000),
         waktuSelesai: Timestamp.fromMillis(WAKTU_SERVER + 90 * 60_000),

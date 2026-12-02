@@ -35,6 +35,7 @@ export const demoLoginTersedia =
   ) &&
   Boolean(
     PROJECT_ID &&
+    !/prod/i.test(PROJECT_ID) &&
     DEMO_ASISTEN_EMAIL &&
     DEMO_ASISTEN_PASSWORD &&
     DEMO_PRAKTIKAN_EMAIL &&

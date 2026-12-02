@@ -2,6 +2,8 @@
   "name": "hadirin-rules-tests",
   "private": true,
   "scripts": {
+    "test": "tsx --test auth-pengguna.rules.test.ts denda-pembayaran.rules.test.ts kategori-izin.test.ts kelas-sesi.rules.test.ts laboratorium.rules.test.ts notification-intents.rules.test.ts notification-tokens.rules.test.ts presensi-izin.rules.test.ts tentukan-status-rekap.test.ts",
+    "test:unit": "tsx --test kategori-izin.test.ts tentukan-status-rekap.test.ts",
     "test:b07": "tsx --test presensi-izin.rules.test.ts",
     "test:laboratorium": "tsx --test laboratorium.rules.test.ts",
     "test:notification-intents": "tsx --test notification-intents.rules.test.ts",

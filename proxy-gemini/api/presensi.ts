@@ -702,6 +702,9 @@ export async function prosesPresensi(
             ? sesiData.tokenQrAktif
             : null;
 
+    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
+    const waktuSelesaiMs = parseTimestampMs(sesiData.waktuSelesai);
+
     const hasilEvaluasi = evaluasiKelayakanPresensi({
       peran,
       sesi: {
