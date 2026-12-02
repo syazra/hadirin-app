@@ -25,6 +25,11 @@ const buatIzin = (overrides: Partial<Izin>): Izin => ({
   statusAi: 'BELUM',
   modelAi: null,
   waktuAi: null,
+  sentimenLokal: null,
+  statusSentimenLokal: null,
+  versiSentimenLokal: null,
+  modelSentimenLokal: null,
+  waktuSentimenLokal: null,
   dibuatPada: new Date(),
   ...overrides,
 });
