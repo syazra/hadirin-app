@@ -10,11 +10,13 @@ import {
 } from '@/components/ui/icons';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type { StatusIzin, StatusSesi } from '@/types';
+import { evaluasiPanelAksiPraktikan } from '@/utils/panel-aksi-praktikan';
 
 type PanelAksiPraktikanProps = {
   statusSesi: StatusSesi;
   statusIzin?: StatusIzin | null;
   izinLoading?: boolean;
+  izinError?: string | null;
   sudahPresensi?: boolean;
   waktuPresensi?: string;
   onPressPresensi: () => void;
@@ -25,18 +27,26 @@ export function PanelAksiPraktikan({
   statusSesi,
   statusIzin = null,
   izinLoading = false,
+  izinError = null,
   sudahPresensi = false,
   waktuPresensi,
   onPressPresensi,
   onPressAjukanIzin,
 }: PanelAksiPraktikanProps) {
-  const sesiDibuka = statusSesi === 'DIBUKA';
-
-  const izinAktif =
-    statusIzin === 'MENUNGGU' || statusIzin === 'DISETUJUI';
-
-  const presensiNonaktif =
-    !sesiDibuka || sudahPresensi || izinAktif || izinLoading;
+  const {
+    izinAktif,
+    presensiNonaktif,
+    bolehAjukanIzin,
+    judulTombol,
+    pesanPresensi,
+  } = evaluasiPanelAksiPraktikan({
+    statusSesi,
+    statusIzin,
+    izinLoading,
+    izinError,
+    sudahPresensi,
+    waktuPresensi,
+  });
 
   const statusInfo = {
     BELUM_DIBUKA: {
@@ -61,36 +71,6 @@ export function PanelAksiPraktikan({
       icon: <IconXCircle size={18} color={Colors.light.danger} />,
     },
   }[statusSesi];
-
-  let judulTombol = 'Scan QR';
-  let pesanPresensi = '';
-
-  if (sudahPresensi) {
-    judulTombol = 'Sudah Presensi';
-    pesanPresensi = waktuPresensi
-      ? `Tercatat pada ${waktuPresensi}`
-      : 'Kehadiranmu sudah tercatat.';
-  } else if (izinAktif) {
-    judulTombol = 'Presensi Tidak Tersedia';
-    pesanPresensi =
-      statusIzin === 'MENUNGGU'
-        ? 'Pengajuan izin sedang menunggu pemeriksaan.'
-        : 'Pengajuan izin telah disetujui.';
-  } else if (izinLoading) {
-    pesanPresensi = 'Memeriksa status izin...';
-  } else if (statusSesi === 'BELUM_DIBUKA') {
-    pesanPresensi = 'Scan QR aktif setelah sesi dibuka.';
-  } else if (statusSesi === 'DITUTUP') {
-    pesanPresensi = 'Sesi telah berakhir.';
-  } else if (statusIzin === 'DITOLAK') {
-    pesanPresensi = 'Izin ditolak · silakan lakukan scan QR.';
-  }
-
-  const bolehAjukanIzin =
-    statusSesi !== 'DITUTUP' &&
-    !sudahPresensi &&
-    !statusIzin &&
-    !izinLoading;
 
   return (
     <View style={styles.container}>

@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  ScrollView,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { KeuanganItemCard } from '@/components/aslab/keuangan-item-card';
 import {
@@ -92,6 +99,67 @@ function KartuDashboardAccordion({
         <View style={styles.dashboardAccordionContent}>{children}</View>
       ) : null}
     </AppCard>
+  );
+}
+
+function ScrollAreaDashboard({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [posisiScroll] = useState(() => new Animated.Value(0));
+  const [ukuran, setUkuran] = useState({ viewport: 0, content: 0 });
+
+  const tinggiTrack = Math.max(0, ukuran.viewport - 8);
+  const tinggiThumb = Math.min(
+    tinggiTrack,
+    Math.max(24, (tinggiTrack * ukuran.viewport) / Math.max(ukuran.content, 1)),
+  );
+  const jarakThumb = Math.max(0, tinggiTrack - tinggiThumb);
+  const jarakScrollMaks = Math.max(0, ukuran.content - ukuran.viewport);
+  const posisiThumb = posisiScroll.interpolate({
+    inputRange: [0, Math.max(1, jarakScrollMaks)],
+    outputRange: [0, jarakThumb],
+    extrapolate: 'clamp',
+  });
+  const perluScroll = ukuran.content > ukuran.viewport + 1;
+
+  return (
+    <View style={styles.dashboardScrollViewport}>
+      <Animated.ScrollView
+        style={styles.dashboardScroll}
+        contentContainerStyle={styles.dashboardScrollContent}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onLayout={(event) =>
+          setUkuran((sebelumnya) => ({
+            ...sebelumnya,
+            viewport: event.nativeEvent.layout.height,
+          }))
+        }
+        onContentSizeChange={(_, content) =>
+          setUkuran((sebelumnya) => ({ ...sebelumnya, content }))
+        }
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: posisiScroll } } }],
+          { useNativeDriver: true },
+        )}
+      >
+        {children}
+      </Animated.ScrollView>
+
+      {perluScroll ? (
+        <View pointerEvents="none" style={styles.dashboardScrollTrack}>
+          <Animated.View
+            style={[
+              styles.dashboardScrollThumb,
+              { height: tinggiThumb, transform: [{ translateY: posisiThumb }] },
+            ]}
+          />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -195,18 +263,21 @@ function BagianAktivitas({
       </View>
 
       {daftar.length > 0 ? (
-        <View style={styles.activityList}>
-          {daftar.map((aktivitas) => (
-            <KartuAktivitas
-              key={aktivitas.idSesi}
-              aktivitas={aktivitas}
-            />
-          ))}
-        </View>
+        <ScrollAreaDashboard>
+          <View style={styles.activityList}>
+            {daftar.map((aktivitas) => (
+              <KartuAktivitas
+                key={aktivitas.idSesi}
+                aktivitas={aktivitas}
+              />
+            ))}
+          </View>
+        </ScrollAreaDashboard>
       ) : loading || error ? null : (
         <EmptyState
           judul={`Tidak ada ${judul.toLowerCase()}`}
           pesan="Belum ada sesi pada periode yang dipilih."
+          compact
           icon={
             <IconCalendar
               size={27}
@@ -287,7 +358,6 @@ export default function DashboardAslabScreen() {
   const insets = useSafeAreaInsets();
   const [bagianTerbuka, setBagianTerbuka] =
     useState<KunciBagianDashboard | null>(null);
-  const [halamanRiwayatDenda, setHalamanRiwayatDenda] = useState(0);
 
   const { peran, pengguna } = useAuth();
   const dashboard = useAslabDashboard();
@@ -363,15 +433,6 @@ export default function DashboardAslabScreen() {
   const tagihanUnik = deduplikasiTagihanDashboard(keuangan.tagihanSemua);
 
   const ringkasanKeuangan = hitungRingkasanKeuangan(tagihanUnik);
-  const jumlahHalamanDenda = Math.ceil(tagihanUnik.length / 3);
-  const halamanDendaAktif = Math.min(
-    halamanRiwayatDenda,
-    Math.max(0, jumlahHalamanDenda - 1),
-  );
-  const tagihanHalaman = tagihanUnik.slice(
-    halamanDendaAktif * 3,
-    halamanDendaAktif * 3 + 3,
-  );
 
   const labelPeriodeAktif =
     PERIODE_OPTIONS.find(
@@ -491,52 +552,54 @@ export default function DashboardAslabScreen() {
           )
         }
       >
-        <Text style={styles.periodLabel}>Periode: {labelPeriodeAktif}</Text>
+        <ScrollAreaDashboard>
+          <Text style={styles.periodLabel}>Periode: {labelPeriodeAktif}</Text>
 
-        {dashboard.status.laboratorium.error ||
-        dashboard.status.aktivitas.error ? (
-          <ErrorState
-            judul="Status kegiatan belum lengkap"
-            pesan={
-              dashboard.status.laboratorium.error ??
-              dashboard.status.aktivitas.error ??
-              ''
-            }
-            onCobaLagi={
-              dashboard.status.laboratorium.error
-                ? dashboard.cobaLagiLaboratorium
-                : dashboard.cobaLagiSesi
-            }
-            layarPenuh={false}
-          />
-        ) : dashboard.status.laboratorium.loading ||
-          dashboard.status.aktivitas.loading ? (
-          <LoadingState
-            pesan="Memuat status laboratorium…"
-            layarPenuh={false}
-          />
-        ) : dashboard.kegiatanLaboratorium.length === 0 ? (
-          <EmptyState
-            judul="Belum ada laboratorium"
-            pesan="Laboratorium akan muncul setelah datanya tersedia."
-            icon={
-              <IconFlask
-                size={27}
-                color={Colors.light.warm}
-                strokeWidth={1.8}
-              />
-            }
-          />
-        ) : (
-          <View style={styles.activityList}>
-            {dashboard.kegiatanLaboratorium.map((kegiatan) => (
-              <KartuKegiatanLaboratorium
-                key={kegiatan.laboratorium.idLab}
-                kegiatan={kegiatan}
-              />
-            ))}
-          </View>
-        )}
+          {dashboard.status.laboratorium.error ||
+          dashboard.status.aktivitas.error ? (
+            <ErrorState
+              judul="Status kegiatan belum lengkap"
+              pesan={
+                dashboard.status.laboratorium.error ??
+                dashboard.status.aktivitas.error ??
+                ''
+              }
+              onCobaLagi={
+                dashboard.status.laboratorium.error
+                  ? dashboard.cobaLagiLaboratorium
+                  : dashboard.cobaLagiSesi
+              }
+              layarPenuh={false}
+            />
+          ) : dashboard.status.laboratorium.loading ||
+            dashboard.status.aktivitas.loading ? (
+            <LoadingState
+              pesan="Memuat status laboratorium…"
+              layarPenuh={false}
+            />
+          ) : dashboard.kegiatanLaboratorium.length === 0 ? (
+            <EmptyState
+              judul="Belum ada laboratorium"
+              pesan="Laboratorium akan muncul setelah datanya tersedia."
+              icon={
+                <IconFlask
+                  size={27}
+                  color={Colors.light.warm}
+                  strokeWidth={1.8}
+                />
+              }
+            />
+          ) : (
+            <View style={styles.activityList}>
+              {dashboard.kegiatanLaboratorium.map((kegiatan) => (
+                <KartuKegiatanLaboratorium
+                  key={kegiatan.laboratorium.idLab}
+                  kegiatan={kegiatan}
+                />
+              ))}
+            </View>
+          )}
+        </ScrollAreaDashboard>
       </KartuDashboardAccordion>
 
       <KartuDashboardAccordion
@@ -625,7 +688,6 @@ export default function DashboardAslabScreen() {
           setBagianTerbuka((bagian) =>
             bagian === 'keuangan' ? null : 'keuangan',
           );
-          setHalamanRiwayatDenda(0);
         }}
         ringkasan={
           <View style={styles.financeMetrics}>
@@ -680,9 +742,9 @@ export default function DashboardAslabScreen() {
             }
           />
         ) : (
-          <>
+          <ScrollAreaDashboard>
             <View style={styles.activityList}>
-              {tagihanHalaman.map((tagihan) => (
+              {tagihanUnik.map((tagihan) => (
                 <KeuanganItemCard
                   key={tagihan.idTagihan}
                   tagihan={tagihan}
@@ -696,50 +758,7 @@ export default function DashboardAslabScreen() {
                 />
               ))}
             </View>
-
-            {jumlahHalamanDenda > 1 ? (
-              <View style={styles.pagination}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Halaman riwayat denda sebelumnya"
-                  disabled={halamanDendaAktif === 0}
-                  onPress={() =>
-                    setHalamanRiwayatDenda(
-                      Math.max(0, halamanDendaAktif - 1),
-                    )
-                  }
-                  style={[
-                    styles.paginationButton,
-                    halamanDendaAktif === 0 && styles.paginationButtonDisabled,
-                  ]}
-                >
-                  <Text style={styles.paginationButtonText}>Sebelumnya</Text>
-                </Pressable>
-
-                <Text style={styles.paginationLabel}>
-                  {halamanDendaAktif + 1} / {jumlahHalamanDenda}
-                </Text>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Halaman riwayat denda berikutnya"
-                  disabled={halamanDendaAktif >= jumlahHalamanDenda - 1}
-                  onPress={() =>
-                    setHalamanRiwayatDenda(
-                      Math.min(jumlahHalamanDenda - 1, halamanDendaAktif + 1),
-                    )
-                  }
-                  style={[
-                    styles.paginationButton,
-                    halamanDendaAktif >= jumlahHalamanDenda - 1 &&
-                      styles.paginationButtonDisabled,
-                  ]}
-                >
-                  <Text style={styles.paginationButtonText}>Berikutnya</Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </>
+          </ScrollAreaDashboard>
         )}
       </KartuDashboardAccordion>
     </ScrollView>
@@ -800,6 +819,31 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
     borderTopWidth: 1,
     borderTopColor: Colors.light.border,
+  },
+  dashboardScrollViewport: {
+    maxHeight: 360,
+    position: 'relative',
+  },
+  dashboardScroll: {
+    maxHeight: 360,
+  },
+  dashboardScrollContent: {
+    gap: 10,
+    paddingRight: 12,
+  },
+  dashboardScrollTrack: {
+    position: 'absolute',
+    top: 4,
+    right: 2,
+    bottom: 4,
+    width: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.light.border,
+  },
+  dashboardScrollThumb: {
+    width: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.light.primary,
   },
   hero: {
     gap: 8,
@@ -995,32 +1039,6 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansBold,
     fontSize: 13,
     color: Colors.light.text,
-  },
-  pagination: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingTop: 2,
-  },
-  paginationButton: {
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.light.primarySoft,
-  },
-  paginationButtonDisabled: {
-    opacity: 0.45,
-  },
-  paginationButtonText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 11.5,
-    color: Colors.light.primary,
-  },
-  paginationLabel: {
-    fontFamily: Fonts.sansMedium,
-    fontSize: 12,
-    color: Colors.light.textSecondary,
   },
   activityHeading: {
     flexDirection: 'row',

@@ -45,7 +45,12 @@ export default function DetailSesiScreen() {
 
   const router = useRouter();
   const { pengguna, peran, loading: authLoading } = useAuth();
-  const { izin, loading: izinLoading } = useIzinPengguna(pengguna?.uid ?? null);
+  const {
+    izin,
+    loading: izinLoading,
+    error: izinError,
+    cobaLagi: cobaLagiIzin,
+  } = useIzinPengguna(peran === 'PRAKTIKAN' ? (pengguna?.uid ?? null) : null);
   const [stateListenerPresensi, setStateListenerPresensi] =
     useState<StateListenerPresensi>({
       identitas: null,
@@ -252,6 +257,13 @@ export default function DetailSesiScreen() {
                 layarPenuh={false}
                 onCobaLagi={() => setRetryListenerPresensi((nilai) => nilai + 1)}
               />
+            ) : izinError ? (
+              <ErrorState
+                judul="Status izin tidak dapat dimuat"
+                pesan="Kami belum dapat memeriksa status izinmu. Periksa koneksi internet lalu coba lagi."
+                layarPenuh={false}
+                onCobaLagi={cobaLagiIzin}
+              />
             ) : (
               <PanelAksiPraktikan
                 statusSesi={sesi.statusSesi}
@@ -260,6 +272,7 @@ export default function DetailSesiScreen() {
                   null
                 }
                 izinLoading={izinLoading}
+                izinError={izinError}
                 sudahPresensi={Boolean(presensiSesiIni)}
                 waktuPresensi={
                   presensiSesiIni?.waktuHadir

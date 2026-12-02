@@ -5,6 +5,7 @@ import { VERSI_KATEGORI_AI as VERSI_APP, adalahKategoriIzin } from '../../src/ut
 import {
     buatHandlerKlasifikasiIzin,
     buatPromptKlasifikasiIzin,
+    buatSimpanFieldAiFirestore,
     VERSI_KATEGORI_AI,
     KegagalanKlasifikasi,
     type DependensiKlasifikasiIzin,
@@ -342,4 +343,164 @@ test('prompt membatasi IZIN ke lomba delegasi dan menjaga teks alasan sebagai da
 test('versi kebijakan dan kategori proxy kompatibel dengan validator aplikasi', () => {
     assert.equal(VERSI_APP, VERSI_KATEGORI_AI);
     for (const kategori of ['SAKIT', 'IZIN', 'ALPHA']) assert.equal(adalahKategoriIzin(kategori), true);
+});
+
+type DbTransaksiArg = Parameters<typeof buatSimpanFieldAiFirestore>[0];
+
+function buatMockDbTransaksi(dokumenAwal: Record<string, unknown>) {
+    const dokumen: Record<string, unknown> = { ...dokumenAwal };
+    const riwayatUpdate: Array<Record<string, unknown>> = [];
+
+    const docRef = { id: 'izin-1' };
+    const db = {
+        collection: (nama: string) => {
+            assert.equal(nama, 'izin');
+            return {
+                doc: (id: string) => {
+                    assert.equal(id, 'izin-1');
+                    return docRef;
+                },
+            };
+        },
+        runTransaction: async <T>(fn: (tx: {
+            get: (ref: unknown) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+            update: (ref: unknown, data: Record<string, unknown>) => void;
+        }) => Promise<T>): Promise<T> => {
+            return fn({
+                get: async () => ({
+                    exists: true,
+                    data: () => ({ ...dokumen }),
+                }),
+                update: (_ref, data) => {
+                    riwayatUpdate.push({ ...data });
+                    Object.assign(dokumen, data);
+                },
+            });
+        },
+    } as unknown as DbTransaksiArg;
+
+    return { db, dokumen, riwayatUpdate };
+}
+
+test('dua permintaan bersamaan: timeout belakangan tidak menimpa hasil SUKSES dan keputusan izin tetap utuh', async () => {
+    const mock = buatMockDbTransaksi({
+        ...IZIN,
+        statusIzin: 'MENUNGGU',
+        diperiksaOleh: null,
+        waktuPeriksa: null,
+    });
+    const simpanFieldAi = buatSimpanFieldAiFirestore(mock.db);
+
+    let tolakPermintaanPertama!: (err: unknown) => void;
+    let panggilanKe = 0;
+
+    const fixture = siapkan({
+        ambilIzin: async () => ({
+            sesiId: mock.dokumen.sesiId,
+            kelasId: mock.dokumen.kelasId,
+            alasan: mock.dokumen.alasan,
+            statusAi: mock.dokumen.statusAi,
+            kategoriAi: mock.dokumen.kategoriAi,
+            versiKategoriAi: mock.dokumen.versiKategoriAi,
+        }),
+        klasifikasikan: async () => {
+            panggilanKe += 1;
+            if (panggilanKe === 1) {
+                return new Promise((_resolve, reject) => {
+                    tolakPermintaanPertama = reject;
+                });
+            }
+            return { teks: '{"kategori":"SAKIT"}', model: 'gemini-model-uji' };
+        },
+        simpanFieldAi,
+    });
+
+    const janjiPertama = fixture.handler(request());
+    const responsKedua = await fixture.handler(request());
+
+    assert.equal(responsKedua.status, 200);
+    assert.deepEqual(await json(responsKedua), {
+        ok: true,
+        data: { kategori: 'SAKIT' },
+        versiKategoriAi: VERSI_KATEGORI_AI,
+    });
+
+    tolakPermintaanPertama(new KegagalanKlasifikasi('TIMEOUT', 'timed out'));
+    const responsPertama = await janjiPertama;
+
+    assert.equal(responsPertama.status, 200);
+    assert.deepEqual(await json(responsPertama), {
+        ok: true,
+        data: { kategori: 'SAKIT' },
+        versiKategoriAi: VERSI_KATEGORI_AI,
+    });
+
+    assert.equal(mock.dokumen.statusAi, 'SUKSES');
+    assert.equal(mock.dokumen.kategoriAi, 'SAKIT');
+    assert.equal(mock.dokumen.versiKategoriAi, VERSI_KATEGORI_AI);
+    assert.equal(mock.dokumen.statusIzin, 'MENUNGGU');
+    assert.equal(mock.dokumen.diperiksaOleh, null);
+    assert.equal(mock.dokumen.waktuPeriksa, null);
+    assert.equal(mock.riwayatUpdate.length, 1);
+
+    const responsKetiga = await fixture.handler(request());
+    assert.equal(responsKetiga.status, 200);
+    assert.deepEqual(await json(responsKetiga), {
+        ok: true,
+        data: { kategori: 'SAKIT' },
+        versiKategoriAi: VERSI_KATEGORI_AI,
+    });
+    assert.equal(panggilanKe, 2);
+});
+
+test('respons model tidak valid belakangan tidak menimpa hasil SUKSES yang sudah tersimpan', async () => {
+    const mock = buatMockDbTransaksi({
+        ...IZIN,
+        statusIzin: 'MENUNGGU',
+        diperiksaOleh: null,
+        waktuPeriksa: null,
+    });
+    const simpanFieldAi = buatSimpanFieldAiFirestore(mock.db);
+
+    let selesaikanPermintaanPertama!: (hasil: { teks: string; model: string }) => void;
+    let panggilanKe = 0;
+
+    const fixture = siapkan({
+        ambilIzin: async () => ({
+            sesiId: mock.dokumen.sesiId,
+            kelasId: mock.dokumen.kelasId,
+            alasan: mock.dokumen.alasan,
+            statusAi: mock.dokumen.statusAi,
+            kategoriAi: mock.dokumen.kategoriAi,
+            versiKategoriAi: mock.dokumen.versiKategoriAi,
+        }),
+        klasifikasikan: async () => {
+            panggilanKe += 1;
+            if (panggilanKe === 1) {
+                return new Promise((resolve) => {
+                    selesaikanPermintaanPertama = resolve;
+                });
+            }
+            return { teks: '{"kategori":"IZIN"}', model: 'gemini-model-uji' };
+        },
+        simpanFieldAi,
+    });
+
+    const janjiPertama = fixture.handler(request());
+    const responsKedua = await fixture.handler(request());
+    assert.equal(responsKedua.status, 200);
+
+    selesaikanPermintaanPertama({ teks: '{"kategori":"KESEHATAN"}', model: 'gemini-model-uji' });
+    const responsPertama = await janjiPertama;
+
+    assert.equal(responsPertama.status, 200);
+    assert.deepEqual(await json(responsPertama), {
+        ok: true,
+        data: { kategori: 'IZIN' },
+        versiKategoriAi: VERSI_KATEGORI_AI,
+    });
+    assert.equal(mock.dokumen.statusAi, 'SUKSES');
+    assert.equal(mock.dokumen.kategoriAi, 'IZIN');
+    assert.equal(mock.dokumen.statusIzin, 'MENUNGGU');
+    assert.equal(mock.riwayatUpdate.length, 1);
 });
