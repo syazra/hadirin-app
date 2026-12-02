@@ -357,6 +357,8 @@ export interface EvaluasiKelayakanInput {
     statusSesi: string;
     diarsipkan: boolean;
     tokenQrAktif: string | null;
+    waktuMulaiMs?: number | null;
+    waktuSelesaiMs?: number | null;
   };
   kelas: {
     exists: boolean;
@@ -433,6 +435,30 @@ export function evaluasiKelayakanPresensi(
       409,
       'SUDAH_DITUTUP',
       'Sesi presensi sudah ditutup.',
+    );
+  }
+
+  if (
+    sesi.waktuMulaiMs !== undefined &&
+    sesi.waktuMulaiMs !== null &&
+    waktuServerMs < sesi.waktuMulaiMs
+  ) {
+    throw new PresensiError(
+      409,
+      'BELUM_DIBUKA',
+      'Sesi belum memasuki waktu presensi.',
+    );
+  }
+
+  if (
+    sesi.waktuSelesaiMs !== undefined &&
+    sesi.waktuSelesaiMs !== null &&
+    waktuServerMs >= sesi.waktuSelesaiMs
+  ) {
+    throw new PresensiError(
+      409,
+      'SUDAH_DITUTUP',
+      'Waktu presensi sesi sudah berakhir.',
     );
   }
 
@@ -683,6 +709,9 @@ export async function prosesPresensi(
             ? sesiData.tokenQrAktif
             : null;
 
+    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
+    const waktuSelesaiMs = parseTimestampMs(sesiData.waktuSelesai);
+
     const hasilEvaluasi = evaluasiKelayakanPresensi({
       peran,
       sesi: {
@@ -691,6 +720,8 @@ export async function prosesPresensi(
         statusSesi: String(sesiData.statusSesi ?? ''),
         diarsipkan: sesiData.diarsipkan === true,
         tokenQrAktif,
+        waktuMulaiMs,
+        waktuSelesaiMs,
       },
       kelas: {
         exists: kelasSnap.exists,
@@ -736,7 +767,6 @@ export async function prosesPresensi(
     const nominalFromLab = clampInt(labRaw?.nominalDenda, BATAS_NOMINAL_DENDA_RUPIAH);
     const nominalDenda = nominalFromKelas ?? nominalFromLab ?? 0;
 
-    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
     const izinDisetujui = izinData?.statusIzin === 'DISETUJUI';
     const batasWaktuMs =
       waktuMulaiMs !== null ? waktuMulaiMs + gracePeriodMenit * 60_000 : null;
