@@ -1,5 +1,5 @@
 import { doc, onSnapshot } from '@react-native-firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import { listenPresensiPengguna } from '@/services/presensi-service';
@@ -13,18 +13,25 @@ export type ItemRiwayatKehadiran = {
 
 type StateRiwayat = {
   uid: string;
+  retryKey: number;
   riwayat: ItemRiwayatKehadiran[];
   loading: boolean;
   error: string | null;
 };
 
 export function useRiwayatKehadiran(uid: string) {
+  const [retryKey, setRetryKey] = useState(0);
   const [state, setState] = useState<StateRiwayat>({
     uid,
+    retryKey: 0,
     riwayat: [],
     loading: !!uid,
     error: null,
   });
+
+  const cobaLagi = useCallback(() => {
+    setRetryKey((prev) => prev + 1);
+  }, []);
 
   useEffect(() => {
     if (!uid) return;
@@ -61,6 +68,7 @@ export function useRiwayatKehadiran(uid: string) {
         if (daftar.length === 0) {
           setState({
             uid,
+            retryKey,
             riwayat: [],
             loading: false,
             error: null,
@@ -70,6 +78,7 @@ export function useRiwayatKehadiran(uid: string) {
 
         setState((sebelumnya) => ({
           uid,
+          retryKey,
           riwayat: sebelumnya.uid === uid ? sebelumnya.riwayat : [],
           loading: true,
           error: null,
@@ -104,6 +113,7 @@ export function useRiwayatKehadiran(uid: string) {
 
           setState({
             uid,
+            retryKey,
             riwayat,
             loading: sesiSelesai.size < daftar.length,
             error:
@@ -159,16 +169,16 @@ export function useRiwayatKehadiran(uid: string) {
                 hasilSesi.delete(presensi.idPresensi);
               }
 
-              sesiSelesai.add(presensi.sesiId);
-              errorSesi.delete(presensi.sesiId);
+              sesiSelesai.add(presensi.idPresensi);
+              errorSesi.delete(presensi.idPresensi);
 
               perbaruiState();
             },
             (kesalahan) => {
               if (!aktif || idSiklus !== siklus) return;
 
-              sesiSelesai.add(presensi.sesiId);
-              errorSesi.set(presensi.sesiId, kesalahan.message);
+              sesiSelesai.add(presensi.idPresensi);
+              errorSesi.set(presensi.idPresensi, kesalahan.message);
 
               perbaruiState();
             },
@@ -182,6 +192,7 @@ export function useRiwayatKehadiran(uid: string) {
 
         setState({
           uid,
+          retryKey,
           riwayat: [],
           loading: false,
           error: kesalahan.message,
@@ -195,19 +206,20 @@ export function useRiwayatKehadiran(uid: string) {
       berhentiSesi.forEach((berhenti) => berhenti());
       bersihkanListenerKelas();
     };
-  }, [uid]);
+  }, [uid, retryKey]);
 
   if (!uid) {
-    return { riwayat: [], loading: false, error: null };
+    return { riwayat: [], loading: false, error: null, cobaLagi };
   }
 
-  if (state.uid !== uid) {
-    return { riwayat: [], loading: true, error: null };
+  if (state.uid !== uid || state.retryKey !== retryKey) {
+    return { riwayat: [], loading: true, error: null, cobaLagi };
   }
 
   return {
     riwayat: state.riwayat,
     loading: state.loading,
     error: state.error,
+    cobaLagi,
   };
 }
