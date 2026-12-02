@@ -191,6 +191,7 @@ export function useKeuanganAslab(params: {
     diizinkan,
     rentangPeriode,
     ringkasan,
+    tagihanSemua: scoped?.semuaTagihan ?? [],
     tagihanTersaring,
     pembayaranByOrderId,
     memuat: activeScopeKey
