@@ -74,7 +74,7 @@ type FilterKelasBarProps = {
   jumlahSesi: number;
   jumlahPraktikan: number;
   onGanti: (filter: FilterKelas) => void;
-  /** Dipanggil saat tombol + ditekan. Hanya tampil di tab Sesi untuk Asisten. */
+  /** Dipanggil saat tombol + ditekan. Hanya tampil di tab Sesi untuk Aslab. */
   onTambah?: () => void;
 };
 
@@ -551,7 +551,7 @@ export default function DetailKelasScreen() {
 
   const handleSimpanSesi = async (nilai: NilaiFormSesi) => {
     if (
-      !adalahAsisten ||
+      !adalahAslab ||
       !kelasAktif ||
       kelasAktif.diarsipkan ||
       loadingSimpanSesi
@@ -596,7 +596,7 @@ export default function DetailKelasScreen() {
   const handleKonfirmasiArsipSesi = async () => {
     if (
       !kelasAktif ||
-      !adalahAsisten ||
+      !adalahAslab ||
       kelasAktif.diarsipkan ||
       !sesiDiarsipkan ||
       loadingArsipSesi
@@ -617,7 +617,7 @@ export default function DetailKelasScreen() {
   };
 
   const handleTambahSesi = () => {
-    if (!kelasAktif || kelasAktif.diarsipkan || !adalahAsisten) return;
+    if (!kelasAktif || kelasAktif.diarsipkan || !adalahAslab) return;
     setModeFormSesi('tambah');
     setSesiDiedit(null);
     setErrorFormSesi(null);
@@ -805,7 +805,7 @@ export default function DetailKelasScreen() {
             jumlahPraktikan={jumlahPesertaAktif}
             onGanti={setFilter}
             onTambah={
-              !kelasAktif.diarsipkan && filter === 'sesi' && adalahAsisten
+              !kelasAktif.diarsipkan && filter === 'sesi' && adalahAslab
                 ? handleTambahSesi
                 : undefined
             }
@@ -844,7 +844,7 @@ export default function DetailKelasScreen() {
                     pesan={
                       kelasAktif.diarsipkan
                         ? 'Tidak ada sesi pada kelas arsip ini.'
-                        : adalahAsisten
+                        : adalahAslab
                           ? 'Tekan tombol + untuk menambah sesi praktikum.'
                           : 'Belum ada sesi praktikum pada kelas ini.'
                     }
@@ -971,7 +971,7 @@ export default function DetailKelasScreen() {
                               </View>
 
                               <View style={styles.barisTombolSesi}>
-                                {!sesiTerkunci && adalahAsisten ? (
+                                {!sesiTerkunci && adalahAslab ? (
                                   <Pressable
                                     onPress={(e) => {
                                       e.stopPropagation();
@@ -997,7 +997,7 @@ export default function DetailKelasScreen() {
                                 ) : null}
 
                                 {!sesiTerkunci &&
-                                adalahAsisten &&
+                                adalahAslab &&
                                 item.statusSesi !== 'DIBUKA' ? (
                                   <Pressable
                                     onPress={(e) => {
@@ -1172,7 +1172,7 @@ export default function DetailKelasScreen() {
         />
       ) : null}
 
-      {adalahAsisten ? (
+      {adalahAslab ? (
         <SesiFormSheet
           visible={formSesiTerbuka}
           mode={modeFormSesi}
@@ -1189,7 +1189,7 @@ export default function DetailKelasScreen() {
         />
       ) : null}
 
-      {adalahAsisten ? (
+      {adalahAslab ? (
         <ConfirmSheet
           visible={sesiDiarsipkan !== null}
           judul="Arsipkan sesi?"

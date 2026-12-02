@@ -35,7 +35,11 @@ function siapkanLayanan(
       orderBy: () => ({}),
       query: () => ({}),
       runTransaction: async () => undefined,
-      Timestamp: { fromDate: (d) => d },
+      Timestamp: class Timestamp {
+        static fromDate(d) {
+          return d;
+        }
+      },
       where: () => ({}),
       writeBatch: () => ({}),
     },
@@ -154,6 +158,259 @@ test('bukaSesi dan tutupSesi menolak ID kosong dan user belum login tanpa fetch'
   assert.equal(belumLogin.ok, false);
   assert.equal(belumLogin.alasan, 'AUTENTIKASI_GAGAL');
   assert.equal(fetchCalled, false);
+});
+
+function buatLayananDenganFirestoreMock({
+  currentUser = { uid: 'aslab-01' },
+  dokumen = {},
+} = {}) {
+  const exports = {};
+  const batchSetCalls = [];
+  let batchCommitCount = 0;
+  const txUpdateCalls = [];
+  const notifikasiCalls = [];
+
+  const getDocMock = async (ref) => {
+    const data = Object.prototype.hasOwnProperty.call(dokumen, ref.path)
+      ? dokumen[ref.path]
+      : undefined;
+    return {
+      id: ref.id,
+      exists: () => data !== undefined,
+      data: () => data,
+    };
+  };
+
+  const imports = {
+    '@react-native-firebase/auth': {
+      getIdToken: async () => 'id-token',
+    },
+    '@react-native-firebase/firestore': {
+      collection: (_db, name) => ({ path: name }),
+      doc: (_dbOrCollection, ...segments) => {
+        if (segments.length === 0 && _dbOrCollection && _dbOrCollection.path) {
+          return { id: 'sesi-baru', path: `${_dbOrCollection.path}/sesi-baru` };
+        }
+        const pathJoined = segments.join('/');
+        return { id: segments[segments.length - 1], path: pathJoined };
+      },
+      getDoc: getDocMock,
+      onSnapshot: () => () => {},
+      orderBy: () => ({}),
+      query: () => ({}),
+      runTransaction: async (_db, fn) => {
+        const tx = {
+          get: getDocMock,
+          update: (ref, payload) => {
+            txUpdateCalls.push({ path: ref.path, payload });
+          },
+        };
+        return fn(tx);
+      },
+      Timestamp: class Timestamp {
+        static fromDate(d) {
+          return d;
+        }
+      },
+      where: () => ({}),
+      writeBatch: () => ({
+        set: (ref, payload) => {
+          batchSetCalls.push({ path: ref.path, payload });
+        },
+        commit: async () => {
+          batchCommitCount += 1;
+        },
+      }),
+    },
+    'expo-crypto': {
+      getRandomBytes: (len) => new Uint8Array(len).fill(0xab),
+    },
+    '@/lib/firebase': {
+      isFirebaseAvailable: true,
+      getFirebaseServices: () => ({
+        auth: { currentUser },
+        db: {},
+      }),
+    },
+    './notification-intent': {
+      buatReferensiNotifikasi: () => ({ id: 'notif-event-01' }),
+      catatNotifikasi: (_tx, _ref, entityId, type) => {
+        notifikasiCalls.push({ entityId, type });
+        return { notificationEventId: 'notif-event-01' };
+      },
+    },
+  };
+
+  vm.runInNewContext(serviceSource, {
+    exports,
+    Date,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    process: {
+      env: {
+        EXPO_PUBLIC_GEMINI_PROXY_URL: 'https://proxy.example/',
+      },
+    },
+    fetch: async () => Response.json({ ok: true }),
+    require: (name) => imports[name],
+  });
+
+  return {
+    buatSesi: exports.buatSesi,
+    ubahSesi: exports.ubahSesi,
+    arsipkanSesi: exports.arsipkanSesi,
+    ambilKodeQr: exports.ambilKodeQr,
+    batchSetCalls,
+    getBatchCommitCount: () => batchCommitCount,
+    txUpdateCalls,
+    notifikasiCalls,
+  };
+}
+
+test('buatSesi menolak ASISTEN dan mengizinkan ASLAB membuat sesi beserta QR rahasia', async () => {
+  const dokumenDasar = {
+    'pengguna/asisten-01': { peran: 'ASISTEN' },
+    'pengguna/aslab-01': { peran: 'ASLAB' },
+    'laboratorium/lab-b': { nama: 'Lab B', aktif: true },
+    'kelas/kelas-01': { asistenUid: 'asisten-01', diarsipkan: false },
+  };
+  const input = {
+    kelasId: 'kelas-01',
+    judul: 'Pertemuan 1',
+    labId: 'lab-b',
+    waktuMulai: new Date('2026-12-01T08:00:00Z'),
+    waktuSelesai: new Date('2026-12-01T10:00:00Z'),
+  };
+
+  const layananAsisten = buatLayananDenganFirestoreMock({
+    currentUser: { uid: 'asisten-01' },
+    dokumen: dokumenDasar,
+  });
+  const hasilAsisten = await layananAsisten.buatSesi(input);
+  assert.equal(hasilAsisten.ok, false);
+  assert.equal(hasilAsisten.alasan, 'TIDAK_BERWENANG');
+  assert.equal(layananAsisten.getBatchCommitCount(), 0);
+
+  const layananAslab = buatLayananDenganFirestoreMock({
+    currentUser: { uid: 'aslab-01' },
+    dokumen: dokumenDasar,
+  });
+  const hasilAslab = await layananAslab.buatSesi(input);
+  assert.equal(hasilAslab.ok, true);
+  assert.equal(layananAslab.getBatchCommitCount(), 1);
+  assert.equal(layananAslab.batchSetCalls.length, 2);
+  assert.equal(layananAslab.batchSetCalls[0].path, 'sesi/sesi-baru');
+  assert.equal(layananAslab.batchSetCalls[0].payload.statusSesi, 'BELUM_DIBUKA');
+  assert.equal(layananAslab.batchSetCalls[1].path, 'sesi/sesi-baru/rahasia/qr');
+  assert.equal(layananAslab.batchSetCalls[1].payload.kodeQr, 'ab'.repeat(16));
+});
+
+test('ubahSesi menolak ASISTEN dan mengizinkan ASLAB memperbarui jadwal dengan intent JADWAL_BERUBAH', async () => {
+  const dokumenDasar = {
+    'pengguna/asisten-01': { peran: 'ASISTEN' },
+    'pengguna/aslab-01': { peran: 'ASLAB' },
+    'laboratorium/lab-c': { nama: 'Lab C', aktif: true },
+    'kelas/kelas-01': { asistenUid: 'asisten-01', diarsipkan: false },
+    'sesi/sesi-01': {
+      kelasId: 'kelas-01',
+      judul: 'Pertemuan 1',
+      labId: 'lab-b',
+      lokasi: 'Lab B',
+      waktuMulai: new Date('2026-12-01T08:00:00Z'),
+      waktuSelesai: new Date('2026-12-01T10:00:00Z'),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    },
+  };
+
+  const layananAsisten = buatLayananDenganFirestoreMock({
+    currentUser: { uid: 'asisten-01' },
+    dokumen: dokumenDasar,
+  });
+  const hasilAsisten = await layananAsisten.ubahSesi('sesi-01', {
+    judul: 'Pertemuan 1 Revisi',
+  });
+  assert.equal(hasilAsisten.ok, false);
+  assert.equal(hasilAsisten.alasan, 'TIDAK_BERWENANG');
+  assert.equal(layananAsisten.txUpdateCalls.length, 0);
+
+  const layananAslab = buatLayananDenganFirestoreMock({
+    currentUser: { uid: 'aslab-01' },
+    dokumen: dokumenDasar,
+  });
+  const hasilAslab = await layananAslab.ubahSesi('sesi-01', {
+    judul: 'Pertemuan 1 Revisi',
+    labId: 'lab-c',
+  });
+  assert.equal(hasilAslab.ok, true);
+  assert.equal(layananAslab.txUpdateCalls.length, 1);
+  assert.equal(layananAslab.txUpdateCalls[0].path, 'sesi/sesi-01');
+  assert.equal(layananAslab.txUpdateCalls[0].payload.judul, 'Pertemuan 1 Revisi');
+  assert.equal(layananAslab.txUpdateCalls[0].payload.labId, 'lab-c');
+  assert.equal(layananAslab.txUpdateCalls[0].payload.lokasi, 'Lab C');
+  assert.equal(layananAslab.notifikasiCalls.length, 1);
+  assert.equal(layananAslab.notifikasiCalls[0].entityId, 'sesi-01');
+  assert.equal(layananAslab.notifikasiCalls[0].type, 'JADWAL_BERUBAH');
+});
+
+test('arsipkanSesi menolak ASISTEN dan mengizinkan ASLAB saat sesi tidak DIBUKA', async () => {
+  const dokumenDasar = {
+    'pengguna/asisten-01': { peran: 'ASISTEN' },
+    'pengguna/aslab-01': { peran: 'ASLAB' },
+    'kelas/kelas-01': { asistenUid: 'asisten-01', diarsipkan: false },
+    'sesi/sesi-01': {
+      kelasId: 'kelas-01',
+      statusSesi: 'DITUTUP',
+      diarsipkan: false,
+    },
+  };
+
+  const layananAsisten = buatLayananDenganFirestoreMock({
+    currentUser: { uid: 'asisten-01' },
+    dokumen: dokumenDasar,
+  });
+  const hasilAsisten = await layananAsisten.arsipkanSesi('sesi-01');
+  assert.equal(hasilAsisten.ok, false);
+  assert.equal(hasilAsisten.alasan, 'TIDAK_BERWENANG');
+  assert.equal(layananAsisten.txUpdateCalls.length, 0);
+
+  const layananAslab = buatLayananDenganFirestoreMock({
+    currentUser: { uid: 'aslab-01' },
+    dokumen: dokumenDasar,
+  });
+  const hasilAslab = await layananAslab.arsipkanSesi('sesi-01');
+  assert.equal(hasilAslab.ok, true);
+  assert.equal(layananAslab.txUpdateCalls.length, 1);
+  assert.equal(layananAslab.txUpdateCalls[0].path, 'sesi/sesi-01');
+  assert.equal(layananAslab.txUpdateCalls[0].payload.diarsipkan, true);
+});
+
+test('ambilKodeQr tetap hanya mengizinkan ASISTEN pemilik kelas dan menolak ASLAB', async () => {
+  const kodeQr = '0123456789abcdef0123456789abcdef';
+  const dokumenDasar = {
+    'pengguna/asisten-01': { peran: 'ASISTEN' },
+    'pengguna/aslab-01': { peran: 'ASLAB' },
+    'kelas/kelas-01': { asistenUid: 'asisten-01', diarsipkan: false },
+    'sesi/sesi-01': { kelasId: 'kelas-01', statusSesi: 'DIBUKA', diarsipkan: false },
+    'sesi/sesi-01/rahasia/qr': { kodeQr },
+  };
+
+  const layananAslab = buatLayananDenganFirestoreMock({
+    currentUser: { uid: 'aslab-01' },
+    dokumen: dokumenDasar,
+  });
+  const hasilAslab = await layananAslab.ambilKodeQr('sesi-01');
+  assert.equal(hasilAslab.ok, false);
+  assert.equal(hasilAslab.alasan, 'TIDAK_BERWENANG');
+
+  const layananAsisten = buatLayananDenganFirestoreMock({
+    currentUser: { uid: 'asisten-01' },
+    dokumen: dokumenDasar,
+  });
+  const hasilAsisten = await layananAsisten.ambilKodeQr('sesi-01');
+  assert.equal(hasilAsisten.ok, true);
+  assert.equal(hasilAsisten.data, kodeQr);
 });
 
 test('meneruskan error terstruktur dari backend dan memetakan jaringan/timeout', async () => {

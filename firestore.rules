@@ -383,12 +383,12 @@ service cloud.firestore {
     }
 
     function sesiBaruValid(sesiId) {
-      return isAsisten()
+      return isAslab()
         && sesiDataValid(request.resource.data)
         && !('notificationEventId' in request.resource.data)
         && request.resource.data.statusSesi == 'BELUM_DIBUKA'
         && request.resource.data.diarsipkan == false
-        && isPemilikKelas(request.resource.data.kelasId)
+        && exists(pathKelas(request.resource.data.kelasId))
         && kelasAktif(request.resource.data.kelasId)
         && existsAfter(pathQr(sesiId))
         && kodeQrValid(getAfter(pathQr(sesiId)).data.kodeQr);
@@ -579,13 +579,15 @@ service cloud.firestore {
     function intentNotifikasiValid(eventId) {
       let data = request.resource.data;
       let id = data.entityId;
-      return isAsisten() && idEventNotifikasiValid(eventId)
+      return idEventNotifikasiValid(eventId)
         && id is string && id.size() <= 256 && id.matches('^[^/]+$') && !(id in ['.', '..'])
         && dataIntentNotifikasiValid(data, id, data.type)
         && (
-          (data.type == 'JADWAL_BERUBAH'
+          (isAslab()
+            && data.type == 'JADWAL_BERUBAH'
             && sumberIntentNotifikasiValid(eventId, pathSesi(id), false))
-          || (data.type in ['IZIN_DISETUJUI', 'IZIN_DITOLAK']
+          || (isAsisten()
+            && data.type in ['IZIN_DISETUJUI', 'IZIN_DITOLAK']
             && sumberIntentNotifikasiValid(eventId, /databases/$(database)/documents/izin/$(id), true))
         );
     }
@@ -677,8 +679,8 @@ service cloud.firestore {
           && resource.data.labId.size() > 0
         );
       allow create: if sesiBaruValid(sesiId);
-      allow update: if isAsisten()
-        && isPemilikKelas(resource.data.kelasId)
+      allow update: if isAslab()
+        && exists(pathKelas(resource.data.kelasId))
         && resource.data.diarsipkan == false
         && (
           sesiJadwalUpdateValid()
@@ -691,12 +693,13 @@ service cloud.firestore {
           && sesiDimilikiAsisten(sesiId);
         allow list: if false;
         allow create: if rahasiaId == 'qr'
-          && isAsisten()
+          && isAslab()
           && !exists(pathSesi(sesiId))
           && existsAfter(pathSesi(sesiId))
           && !exists(pathQr(sesiId))
           && getAfter(pathSesi(sesiId)).data.kelasId is string
-          && isPemilikKelas(getAfter(pathSesi(sesiId)).data.kelasId)
+          && exists(pathKelas(getAfter(pathSesi(sesiId)).data.kelasId))
+          && kelasAktif(getAfter(pathSesi(sesiId)).data.kelasId)
           && getAfter(pathSesi(sesiId)).data.statusSesi == 'BELUM_DIBUKA'
           && getAfter(pathSesi(sesiId)).data.diarsipkan == false
           && request.resource.data.keys().hasAll(['kodeQr'])
