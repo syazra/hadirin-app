@@ -34,7 +34,7 @@ export type InputBuatSesi = {
     judul: string;
     labId: string;
     waktuMulai: Date;
-    waktuSelesai: Date | null;
+    waktuSelesai: Date;
 };
 
 /**
@@ -197,17 +197,15 @@ function validasiRentangWaktu(
         return gagal('INPUT_TIDAK_VALID', 'Waktu mulai sesi tidak valid.');
     }
 
-    if (waktuSelesai !== null) {
-        if (!isDateValid(waktuSelesai)) {
-            return gagal('INPUT_TIDAK_VALID', 'Waktu selesai sesi tidak valid.');
-        }
+    if (!isDateValid(waktuSelesai)) {
+        return gagal('INPUT_TIDAK_VALID', 'Waktu selesai sesi wajib diisi dan harus valid.');
+    }
 
-        if (waktuSelesai.getTime() <= waktuMulai.getTime()) {
-            return gagal(
-                'INPUT_TIDAK_VALID',
-                'Waktu selesai harus lebih besar dari waktu mulai.',
-            );
-        }
+    if (waktuSelesai.getTime() <= waktuMulai.getTime()) {
+        return gagal(
+            'INPUT_TIDAK_VALID',
+            'Waktu selesai harus lebih besar dari waktu mulai.',
+        );
     }
 
     return null;
@@ -483,10 +481,9 @@ export async function ubahSesi(
 
     if (
         data.waktuSelesai !== undefined &&
-        data.waktuSelesai !== null &&
         !isDateValid(data.waktuSelesai)
     ) {
-        return gagal('INPUT_TIDAK_VALID', 'Waktu selesai sesi tidak valid.');
+        return gagal('INPUT_TIDAK_VALID', 'Waktu selesai sesi wajib diisi dan harus valid.');
     }
 
     try {
@@ -542,6 +539,18 @@ export async function ubahSesi(
                 );
             }
 
+            if (
+                sesiData.statusSesi === 'DIBUKA' &&
+                (data.labId !== undefined ||
+                    data.waktuMulai !== undefined ||
+                    data.waktuSelesai !== undefined)
+            ) {
+                return gagal(
+                    'INPUT_TIDAK_VALID',
+                    'Lokasi dan jadwal tidak dapat diubah saat sesi sedang dibuka. Tutup sesi terlebih dahulu.',
+                );
+            }
+
             const waktuMulaiLama = konversiKeDate(sesiData.waktuMulai);
             const waktuSelesaiLama = konversiKeDate(sesiData.waktuSelesai);
 
@@ -557,6 +566,10 @@ export async function ubahSesi(
                     'INPUT_TIDAK_VALID',
                     'Waktu mulai sesi tidak valid.',
                 );
+            }
+
+            if (!waktuSelesaiAkhir) {
+                return gagal('INPUT_TIDAK_VALID', 'Waktu selesai sesi wajib diisi.');
             }
 
             const errorWaktu = validasiRentangWaktu(

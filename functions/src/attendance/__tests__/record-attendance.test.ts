@@ -16,6 +16,8 @@ const SESI_AKTIF = {
   idSesi: 'seed-sesi-ppb-03',
   kelasId: 'seed-kelas-ppb-a',
   statusSesi: 'DIBUKA',
+  waktuMulaiMs: WAKTU_SERVER - 30 * 60 * 1000,
+  waktuSelesaiMs: WAKTU_SERVER + 60 * 60 * 1000,
   diarsipkan: false,
   tokenQrAktif: 'SEED-QR-PPB03',
 };
@@ -57,6 +59,8 @@ function buatDbValidasiCallable(opsi: {
       kelasId,
       labId: 'lab-callable',
       statusSesi: 'DIBUKA',
+      waktuMulai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER - 30 * 60 * 1000),
+      waktuSelesai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER + 60 * 60 * 1000),
       tokenQrAktif: 'QR-CALLABLE-VALID',
     }],
     [`pengguna/${uid}`, { uid, peran: opsi.peran ?? 'PRAKTIKAN' }],
@@ -374,6 +378,25 @@ describe('evaluasiKelayakanPresensi', () => {
     );
   });
 
+  it('menolak presensi sebelum jadwal mulai dan setelah waktu selesai sesi', () => {
+    assert.throws(
+      () => evaluasiKelayakanPresensi({
+        sesi: { ...SESI_AKTIF, waktuMulaiMs: WAKTU_SERVER + 1 },
+        lab: LAB_RPL, keanggotaan: ANGGOTA_AKTIF, izin: null,
+        sudahPresensi: false, payload: buatPayloadValid(), waktuServerMs: WAKTU_SERVER,
+      }),
+      (err: unknown) => err instanceof HttpsError && (err.details as { alasan?: string } | undefined)?.alasan === 'BELUM_DIMULAI',
+    );
+    assert.throws(
+      () => evaluasiKelayakanPresensi({
+        sesi: { ...SESI_AKTIF, waktuSelesaiMs: WAKTU_SERVER },
+        lab: LAB_RPL, keanggotaan: ANGGOTA_AKTIF, izin: null,
+        sudahPresensi: false, payload: buatPayloadValid(), waktuServerMs: WAKTU_SERVER,
+      }),
+      (err: unknown) => err instanceof HttpsError && (err.details as { alasan?: string } | undefined)?.alasan === 'SUDAH_DITUTUP',
+    );
+  });
+
   it('menolak presensi jika status sesi sudah DITUTUP', () => {
     assert.throws(
       () =>
@@ -451,6 +474,8 @@ describe('prosesRecordAttendance (transaction & concurrent duplicate)', () => {
           kelasId: 'seed-kelas-ppb-a',
           labId: 'seed-lab-rpl',
           statusSesi: 'DIBUKA',
+          waktuMulai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER - 30 * 60 * 1000),
+          waktuSelesai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER + 60 * 60 * 1000),
           diarsipkan: false,
           tokenQrAktif: 'SEED-QR-PPB03',
         },
@@ -610,6 +635,8 @@ describe('prosesRecordAttendance (transaction & concurrent duplicate)', () => {
           kelasId: 'seed-kelas-ppb-a',
           lokasi: 'Lab RPL',
           statusSesi: 'DIBUKA',
+          waktuMulai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER - 30 * 60 * 1000),
+          waktuSelesai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER + 60 * 60 * 1000),
           diarsipkan: false,
           tokenQrAktif: 'SEED-QR-PPB03',
         },

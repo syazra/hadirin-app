@@ -5,6 +5,23 @@ import { firebaseAdminApp } from '../firebase-admin-app.js';
 
 export const MAKS_PRAKTIKAN_PER_SESI = 450;
 
+function timestampMs(nilai: unknown): number | null {
+  if (nilai instanceof Date) return Number.isFinite(nilai.getTime()) ? nilai.getTime() : null;
+  if (nilai && typeof nilai === 'object') {
+    const kandidat = nilai as { toMillis?: () => number; toDate?: () => Date };
+    if (typeof kandidat.toMillis === 'function') {
+      const ms = kandidat.toMillis();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof kandidat.toDate === 'function') {
+      const date = kandidat.toDate();
+      return Number.isFinite(date.getTime()) ? date.getTime() : null;
+    }
+  }
+  return null;
+}
+
+
 const ALFABET_EVENT_ID =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const PANJANG_EVENT_ID = 20;
@@ -207,6 +224,33 @@ export async function prosesBukaSesi(
     }
 
     const sesiData = sesiSnap.data() ?? {};
+    const waktuMulaiMs = timestampMs(sesiData.waktuMulai);
+    const waktuSelesaiMs = timestampMs(sesiData.waktuSelesai);
+    if (
+      waktuMulaiMs === null ||
+      waktuSelesaiMs === null ||
+      waktuSelesaiMs <= waktuMulaiMs
+    ) {
+      throw new SesiStatusError(
+        422,
+        'INPUT_TIDAK_VALID',
+        'Jadwal sesi belum lengkap atau tidak valid. Minta Aslab memperbaiki jadwal.',
+      );
+    }
+    if (waktuServerMs < waktuMulaiMs) {
+      throw new SesiStatusError(
+        409,
+        'INPUT_TIDAK_VALID',
+        'Sesi belum memasuki waktu mulai yang dijadwalkan.',
+      );
+    }
+    if (waktuServerMs >= waktuSelesaiMs) {
+      throw new SesiStatusError(
+        409,
+        'SUDAH_DITUTUP',
+        'Waktu sesi sudah berakhir dan tidak dapat dibuka.',
+      );
+    }
     const kelasId =
       typeof sesiData.kelasId === 'string' ? sesiData.kelasId.trim() : '';
 

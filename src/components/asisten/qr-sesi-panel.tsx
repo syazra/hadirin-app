@@ -42,9 +42,19 @@ export function QrSesiPanel({
   const [qrDiperbesar, setQrDiperbesar] = useState(false);
   const [stateQr, setStateQr] = useState<StateQr | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  const [waktuSekarangMs, setWaktuSekarangMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const interval = setInterval(() => setWaktuSekarangMs(Date.now()), 5_000);
+    return () => clearInterval(interval);
+  }, []);
 
   const dataDiarsipkan = sesi.diarsipkan || kelasDiarsipkan;
-  const sesiAktifDibuka = sesi.statusSesi === 'DIBUKA' && !dataDiarsipkan;
+  const waktuSelesaiMs = sesi.waktuSelesai?.getTime() ?? null;
+  const jadwalValid = waktuSelesaiMs !== null && Number.isFinite(waktuSelesaiMs);
+  const waktuSesiBerakhir = !jadwalValid || waktuSekarangMs >= waktuSelesaiMs;
+  const sesiAktifDibuka =
+    sesi.statusSesi === 'DIBUKA' && !dataDiarsipkan && !waktuSesiBerakhir;
 
   const muatUlang = useCallback(() => {
     setRetryKey((prev) => prev + 1);
@@ -109,6 +119,20 @@ export function QrSesiPanel({
           {kelasDiarsipkan
             ? 'Kelas sudah diarsipkan.'
             : 'Sesi sudah diarsipkan.'}
+        </Text>
+      </AppCard>
+    );
+  }
+
+  if (waktuSesiBerakhir && sesi.statusSesi === 'DIBUKA') {
+    return (
+      <AppCard style={styles.card}>
+        <View style={styles.medallionNeutral}>
+          <IconLock size={22} color={Colors.light.textSecondary} />
+        </View>
+        <Text style={styles.title}>Waktu Sesi Berakhir</Text>
+        <Text style={styles.message}>
+          QR dinonaktifkan sesuai jadwal. Sesi mungkin masih perlu ditutup oleh sistem.
         </Text>
       </AppCard>
     );

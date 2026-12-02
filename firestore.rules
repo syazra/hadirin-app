@@ -471,6 +471,11 @@ service cloud.firestore {
         && get(pathSesi(sesiId)).data.kelasId == kelasId
         && get(pathSesi(sesiId)).data.statusSesi in ['BELUM_DIBUKA', 'DIBUKA']
         && get(pathSesi(sesiId)).data.diarsipkan == false
+        && get(pathSesi(sesiId)).data.waktuMulai is timestamp
+        && get(pathSesi(sesiId)).data.waktuSelesai is timestamp
+        && get(pathSesi(sesiId)).data.waktuSelesai > get(pathSesi(sesiId)).data.waktuMulai
+        // Izin dapat diajukan sebelum sesi dimulai, tetapi tidak setelah jadwal berakhir.
+        && request.time < get(pathSesi(sesiId)).data.waktuSelesai
         && exists(pathKelas(kelasId))
         && kelasAktif(kelasId)
         && exists(pathAnggota(kelasId, uid))
