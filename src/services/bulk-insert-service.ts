@@ -29,12 +29,14 @@ import {
   validasiBarisAsisten,
   validasiBarisKelasLab,
   validasiBarisPraktikan,
+  type SlotJadwalKelas,
 } from '@/utils/bulk-parser';
 import { hitungJamSelesaiOtomatis } from '@/utils/validasi-form';
 
 const KOLEKSI_KELAS = 'kelas';
 const KOLEKSI_LABORATORIUM = 'laboratorium';
 const MAKS_OPERASI_BATCH = 450;
+const TAHUN_SEKARANG = new Date().getFullYear();
 
 export type OpsiSimpanBulk = {
   onProgress?: (diproses: number, total: number) => void;
@@ -57,7 +59,10 @@ type ResponsImportPengguna = {
   };
 };
 
-type PetaLabAktif = Map<KodeLab, string>;
+type InfoLabAktif = {
+  petaKodeKeId: Map<KodeLab, string>;
+  petaIdKeKode: Map<string, KodeLab>;
+};
 type SetString = Set<string>;
 type FirestoreInstance = ReturnType<typeof getFirebaseServices>['db'];
 
@@ -66,6 +71,17 @@ function gagalBulk(
   pesan: string,
 ): Hasil<HasilSimpanBulk> {
   return { ok: false, alasan, pesan };
+}
+
+function cekTahunMinimalSekarang(tahunRaw: unknown): string | null {
+  const tahun = Number(tahunRaw);
+  if (!Number.isInteger(tahun)) {
+    return `Tahun wajib berupa angka bulat minimal ${TAHUN_SEKARANG}.`;
+  }
+  if (tahun < TAHUN_SEKARANG) {
+    return `Tahun minimal adalah ${TAHUN_SEKARANG} (tahun ${tahun} tidak diperbolehkan).`;
+  }
+  return null;
 }
 
 function ambilUrlEndpointImportPengguna(): string {
@@ -91,41 +107,77 @@ function ambilUrlEndpointImportPengguna(): string {
   return `${bersih}/api/import-pengguna`;
 }
 
-async function muatPetaLabAktif(db: FirestoreInstance): Promise<PetaLabAktif> {
+async function muatInfoLabAktif(db: FirestoreInstance): Promise<InfoLabAktif> {
   const snap = await getDocs(
     query(collection(db, KOLEKSI_LABORATORIUM), where('aktif', '==', true)),
   );
-  const peta: PetaLabAktif = new Map();
+  const petaKodeKeId: Map<KodeLab, string> = new Map();
+  const petaIdKeKode: Map<string, KodeLab> = new Map();
 
   snap.forEach((dok) => {
     const data = dok.data();
     const kodeRaw = String(data.kodeLab ?? data.kode ?? '')
       .trim()
       .toUpperCase();
-    if (isKodeLabValid(kodeRaw) && !peta.has(kodeRaw)) {
-      peta.set(kodeRaw, dok.id);
+    if (isKodeLabValid(kodeRaw)) {
+      if (!petaKodeKeId.has(kodeRaw)) {
+        petaKodeKeId.set(kodeRaw, dok.id);
+      }
+      petaIdKeKode.set(dok.id, kodeRaw);
     }
   });
 
-  return peta;
+  return { petaKodeKeId, petaIdKeKode };
 }
 
-async function muatNamaPraktikumTerpakai(
+async function muatKelasEksisting(
   db: FirestoreInstance,
-): Promise<SetString> {
+  petaIdKeKode: Map<string, KodeLab>,
+): Promise<{
+  namaKelasTerpakai: SetString;
+  slotJadwalEksisting: SlotJadwalKelas[];
+}> {
   const snap = await getDocs(collection(db, KOLEKSI_KELAS));
-  const terpakai: SetString = new Set();
+  const namaKelasTerpakai: SetString = new Set();
+  const slotJadwalEksisting: SlotJadwalKelas[] = [];
 
   snap.forEach((dok) => {
     const data = dok.data();
     if (data.diarsipkan === true) return;
-    const nama = String(data.namaPraktikum ?? '').trim().toLowerCase();
+
+    const nama = String(data.namaPraktikum ?? '').trim();
     if (nama) {
-      terpakai.add(nama);
+      namaKelasTerpakai.add(nama.toLowerCase());
+    }
+
+    const tahunRaw = Number(data.tahun);
+    const tahun = Number.isInteger(tahunRaw) ? tahunRaw : undefined;
+
+    const kodeLabDariDok = String(data.kodeLab ?? '')
+      .trim()
+      .toUpperCase();
+    const kodeLab = isKodeLabValid(kodeLabDariDok)
+      ? kodeLabDariDok
+      : petaIdKeKode.get(String(data.labId ?? '').trim());
+
+    const hari = String(data.hari ?? '').trim();
+    const jamMulai = String(data.jamMulai ?? '').trim();
+    const jamSelesai = String(data.jamSelesai ?? '').trim();
+
+    if (kodeLab && hari && jamMulai && jamSelesai) {
+      slotJadwalEksisting.push({
+        idKelas: dok.id,
+        namaPraktikum: nama || dok.id,
+        tahun,
+        kodeLab,
+        hari,
+        jamMulai,
+        jamSelesai,
+      });
     }
   });
 
-  return terpakai;
+  return { namaKelasTerpakai, slotJadwalEksisting };
 }
 
 export async function simpanBulkKelasLab(
@@ -152,24 +204,34 @@ export async function simpanBulkKelasLab(
 
   try {
     const { db } = getFirebaseServices();
-    const [petaLabAktif, namaKelasTerpakai] = await Promise.all([
-      muatPetaLabAktif(db),
-      muatNamaPraktikumTerpakai(db),
-    ]);
+    const infoLab = await muatInfoLabAktif(db);
+    const { namaKelasTerpakai, slotJadwalEksisting } =
+      await muatKelasEksisting(db, infoLab.petaIdKeKode);
 
     const kunciDalamBatch: SetString = new Set();
+    const slotTerakumulasi: SlotJadwalKelas[] = [...slotJadwalEksisting];
     const antreanBatch: ItemBatchKelas[] = [];
     let diprosesValidasi = 0;
 
     for (const baris of daftarBaris) {
       const raw = baris.data ?? {};
-      const cekValidasi = validasiBarisKelasLab(raw, kunciDalamBatch);
+      const errTahun = cekTahunMinimalSekarang(raw.tahun);
+      const cekValidasi = validasiBarisKelasLab(
+        raw,
+        kunciDalamBatch,
+        slotTerakumulasi,
+      );
 
-      if (!cekValidasi.lengkap) {
+      const semuaError = [
+        ...(errTahun ? [errTahun] : []),
+        ...cekValidasi.pesanError,
+      ];
+
+      if (semuaError.length > 0 || !cekValidasi.lengkap) {
         hasil.gagal += 1;
         hasil.detailGagal.push({
           nomorBaris: baris.nomorBaris,
-          pesan: cekValidasi.pesanError.join(' '),
+          pesan: semuaError.join(' '),
         });
         diprosesValidasi += 1;
         opsi?.onProgress?.(diprosesValidasi, daftarBaris.length);
@@ -177,7 +239,7 @@ export async function simpanBulkKelasLab(
       }
 
       const kodeLabUpper = String(raw.kodeLab).trim().toUpperCase() as KodeLab;
-      const labId = petaLabAktif.get(kodeLabUpper);
+      const labId = infoLab.petaKodeKeId.get(kodeLabUpper);
 
       if (!labId) {
         hasil.gagal += 1;
@@ -463,13 +525,19 @@ export async function simpanBulkAsisten(
 
   for (const baris of daftarBaris) {
     const raw = baris.data ?? {};
+    const errTahun = cekTahunMinimalSekarang(raw.tahun);
     const cek = validasiBarisAsisten(raw, kunciTerpakai);
 
-    if (!cek.lengkap) {
+    const semuaError = [
+      ...(errTahun ? [errTahun] : []),
+      ...cek.pesanError,
+    ];
+
+    if (semuaError.length > 0 || !cek.lengkap) {
       hasil.gagal += 1;
       hasil.detailGagal.push({
         nomorBaris: baris.nomorBaris,
-        pesan: cek.pesanError.join(' '),
+        pesan: semuaError.join(' '),
       });
       continue;
     }

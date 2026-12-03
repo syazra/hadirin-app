@@ -1,7 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Pressable,
   StyleSheet,
@@ -11,197 +10,48 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { KelasCard } from '@/components/asisten/kelas-card';
-import {
-  KelasFormSheet,
-  type NilaiFormKelas,
-} from '@/components/aslab/kelas-form-sheet';
-import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
-import { IconClose, IconPlus } from '@/components/ui/icons';
+import {
+  IconChevronRight,
+  IconClose,
+  IconSearch,
+} from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
 import { EnterView, PressableScale } from '@/components/ui/motion';
 import { getStaggerDelay } from '@/constants/motion';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useKelasAslab } from '@/hooks/use-kelas-aslab';
-import { useLaboratorium } from '@/hooks/use-laboratorium';
-import {
-  hapusKelasAslab,
-  pulihkanKelasAslab,
-  tambahKelasAslab,
-  ubahKelasAslab,
-} from '@/services/kelas-service';
-import type { Kelas } from '@/types';
-import { ambilDaftarAsistenKelas } from '@/utils/validasi-form';
+import { kelompokkanKelasPerPraktikum } from '@/utils/grup-kelas';
 
 export default function KelasAslabScreen() {
   const router = useRouter();
-  const {
-    kelas,
-    daftarAsisten,
-    jumlahPesertaPerKelas,
-    loading,
-    error,
-    cobaLagi,
-  } = useKelasAslab({ sertakanArsip: true });
-  const { daftarLaboratorium } = useLaboratorium();
+  const { kelas, jumlahPesertaPerKelas, loading, error, cobaLagi } =
+    useKelasAslab({ sertakanArsip: true });
 
   const [kataKunci, setKataKunci] = useState('');
 
-  const [formTerbuka, setFormTerbuka] = useState(false);
-  const [kelasDiedit, setKelasDiedit] = useState<Kelas | null>(null);
-  const [loadingForm, setLoadingForm] = useState(false);
-  const [errorForm, setErrorForm] = useState<string | null>(null);
-
-  const [kelasDihapus, setKelasDihapus] = useState<Kelas | null>(null);
-  const [loadingHapus, setLoadingHapus] = useState(false);
-  const [kelasDipulihkan, setKelasDipulihkan] = useState<Kelas | null>(null);
-  const [loadingPulihkan, setLoadingPulihkan] = useState(false);
-
-  const laboratoriumAktif = useMemo(
-    () => daftarLaboratorium.filter((item) => item.aktif),
-    [daftarLaboratorium],
+  const semuaGrup = useMemo(
+    () => kelompokkanKelasPerPraktikum(kelas),
+    [kelas],
   );
 
-  const labelLabPerId = useMemo(() => {
-    const peta: Record<string, string> = {};
-    for (const lab of daftarLaboratorium) {
-      peta[lab.idLab] = lab.namaLab?.trim() || lab.nama.trim() || lab.kodeLab;
-    }
-    return peta;
-  }, [daftarLaboratorium]);
-
-  const namaAsistenPerUid = useMemo(() => {
-    const peta: Record<string, string> = {};
-    for (const asisten of daftarAsisten) {
-      peta[asisten.uid] = asisten.nama;
-    }
-    return peta;
-  }, [daftarAsisten]);
-
-  const formatNamaSemuaAsisten = (item: Kelas): string | undefined => {
-    const daftarUid = ambilDaftarAsistenKelas(item);
-    if (daftarUid.length === 0) return undefined;
-    const namaList = daftarUid
-      .map((uid) => namaAsistenPerUid[uid])
-      .filter((nama): nama is string => Boolean(nama));
-    return namaList.length > 0 ? namaList.join(' • ') : undefined;
-  };
-
-  const kelasTampil = useMemo(() => {
+  const grupTampil = useMemo(() => {
     const q = kataKunci.trim().toLowerCase();
-    if (q.length === 0) return kelas;
+    if (q.length === 0) return semuaGrup;
 
-    return kelas.filter((item) => {
-      const namaLab = item.labId ? (labelLabPerId[item.labId] ?? '') : '';
-      const namaSemuaAsisten = ambilDaftarAsistenKelas(item)
-        .map((uid) => namaAsistenPerUid[uid] ?? '')
-        .join(' ');
-      const jadwal = `${item.hari ?? ''} ${item.jamMulai ?? ''} ${item.jamSelesai ?? ''}`;
-      const teksGabungan =
-        `${item.namaPraktikum} ${namaLab} ${namaSemuaAsisten} ${jadwal}`.toLowerCase();
-      return teksGabungan.includes(q);
+    return semuaGrup.filter((grup) => {
+      const kecocokanKelas = grup.daftarKelas.some((k) =>
+        k.namaPraktikum.toLowerCase().includes(q),
+      );
+      return grup.judulGrup.toLowerCase().includes(q) || kecocokanKelas;
     });
-  }, [kelas, kataKunci, labelLabPerId, namaAsistenPerUid]);
-
-  const bukaFormTambah = () => {
-    setKelasDiedit(null);
-    setErrorForm(null);
-    setFormTerbuka(true);
-  };
-
-  const bukaFormEdit = (item: Kelas) => {
-    setKelasDiedit(item);
-    setErrorForm(null);
-    setFormTerbuka(true);
-  };
-
-  const tutupForm = () => {
-    if (loadingForm) return;
-    setFormTerbuka(false);
-    setKelasDiedit(null);
-    setErrorForm(null);
-  };
-
-  const handleSubmitForm = async (nilai: NilaiFormKelas) => {
-    setLoadingForm(true);
-    setErrorForm(null);
-
-    const hasil = kelasDiedit
-      ? await ubahKelasAslab(kelasDiedit.idKelas, {
-          namaPraktikum: nilai.namaPraktikum,
-          mataKuliah: nilai.mataKuliah,
-          kodeKelas: nilai.kodeKelas,
-          tahun: nilai.tahun,
-          hari: nilai.hari,
-          jamMulai: nilai.jamMulai,
-          jamSelesai: nilai.jamSelesai,
-          asistenUid: nilai.asistenUid,
-          asistenUids: nilai.asistenUids,
-          labId: nilai.labId,
-          gracePeriodMenit: nilai.gracePeriodMenit,
-        })
-      : await tambahKelasAslab({
-          namaPraktikum: nilai.namaPraktikum,
-          mataKuliah: nilai.mataKuliah,
-          kodeKelas: nilai.kodeKelas,
-          tahun: nilai.tahun,
-          hari: nilai.hari,
-          jamMulai: nilai.jamMulai,
-          jamSelesai: nilai.jamSelesai,
-          asistenUid: nilai.asistenUid,
-          asistenUids: nilai.asistenUids,
-          labId: nilai.labId,
-          gracePeriodMenit: nilai.gracePeriodMenit,
-        });
-
-    setLoadingForm(false);
-
-    if (!hasil.ok) {
-      setErrorForm(hasil.pesan);
-      return;
-    }
-
-    setFormTerbuka(false);
-    setKelasDiedit(null);
-  };
-
-  const handleKonfirmasiHapus = async () => {
-    if (!kelasDihapus || loadingHapus) return;
-
-    setLoadingHapus(true);
-    const hasil = await hapusKelasAslab(kelasDihapus.idKelas);
-    setLoadingHapus(false);
-
-    if (!hasil.ok) {
-      setKelasDihapus(null);
-      Alert.alert('Tidak dapat menghapus kelas', hasil.pesan);
-      return;
-    }
-
-    setKelasDihapus(null);
-  };
-
-  const handleKonfirmasiPulihkan = async () => {
-    if (!kelasDipulihkan || loadingPulihkan) return;
-
-    setLoadingPulihkan(true);
-    const hasil = await pulihkanKelasAslab(kelasDipulihkan.idKelas);
-    setLoadingPulihkan(false);
-
-    if (!hasil.ok) {
-      Alert.alert('Gagal memulihkan kelas', hasil.pesan);
-      return;
-    }
-
-    setKelasDipulihkan(null);
-  };
+  }, [semuaGrup, kataKunci]);
 
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <LoadingState pesan="Memuat daftar kelas..." />
+        <LoadingState pesan="Memuat daftar praktikum..." />
       </SafeAreaView>
     );
   }
@@ -218,10 +68,11 @@ export default function KelasAslabScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <View style={styles.searchBox}>
+          <IconSearch size={16} color={Colors.light.textSecondary} />
           <TextInput
             value={kataKunci}
             onChangeText={setKataKunci}
-            placeholder="Cari praktikum, jadwal, asisten, lab…"
+            placeholder="Cari mata kuliah atau tahun…"
             placeholderTextColor={Colors.light.textSecondary}
             returnKeyType="search"
             style={styles.searchInput}
@@ -237,108 +88,74 @@ export default function KelasAslabScreen() {
             </Pressable>
           ) : null}
         </View>
-
-        <PressableScale
-          onPress={bukaFormTambah}
-          scaleTo={0.94}
-          accessibilityRole="button"
-          accessibilityLabel="Tambah Praktikum"
-          style={styles.tombolTambah}
-        >
-          <IconPlus size={16} color="#FFFFFF" strokeWidth={2.4} />
-          <Text style={styles.tombolTambahTeks}>Tambah</Text>
-        </PressableScale>
       </View>
 
       {kelas.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
-            judul="Belum ada kelas"
-            pesan="Buat kelas praktikum pertama untuk mengatur lab, asisten, dan kebijakan denda."
+            judul="Belum ada praktikum"
+            pesan="Belum ada kelas praktikum yang terdaftar saat ini."
           />
         </View>
-      ) : kelasTampil.length === 0 ? (
+      ) : grupTampil.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
-            judul="Kelas tidak ditemukan"
-            pesan={`Tidak ada kelas yang cocok dengan kata kunci "${kataKunci.trim()}".`}
+            judul="Praktikum tidak ditemukan"
+            pesan={`Tidak ada praktikum yang cocok dengan kata kunci "${kataKunci.trim()}".`}
           />
         </View>
       ) : (
         <FlatList
-          data={kelasTampil}
-          keyExtractor={(item) => item.idKelas}
+          data={grupTampil}
+          keyExtractor={(grup) => grup.key}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item, index }) => (
-            <EnterView delay={getStaggerDelay(index)}>
-              <KelasCard
-                kelas={item}
-                labelLab={item.labId ? labelLabPerId[item.labId] : undefined}
-                namaAsisten={formatNamaSemuaAsisten(item)}
-                jumlahPeserta={jumlahPesertaPerKelas[item.idKelas]}
-                onPress={() =>
-                  router.push({
-                    pathname: '/kelas/[id]',
-                    params: { id: item.idKelas },
-                  })
-                }
-                onEdit={() => bukaFormEdit(item)}
-                onHapus={() => setKelasDihapus(item)}
-                onRestore={() => setKelasDipulihkan(item)}
-              />
-            </EnterView>
-          )}
+          renderItem={({ item: grup, index }) => {
+            const totalPraktikan = grup.daftarKelas.reduce(
+              (acc, k) => acc + (jumlahPesertaPerKelas[k.idKelas] ?? 0),
+              0,
+            );
+
+            return (
+              <EnterView delay={getStaggerDelay(index)}>
+                <PressableScale
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(aslab)/praktikum/[grupKey]',
+                      params: { grupKey: encodeURIComponent(grup.key) },
+                    })
+                  }
+                  scaleTo={0.98}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Buka daftar kelas ${grup.judulGrup}`}
+                  style={styles.grupCard}
+                >
+                  <View style={styles.grupInfo}>
+                    <Text style={styles.grupJudul} numberOfLines={2}>
+                      {grup.judulGrup}
+                    </Text>
+                    <Text style={styles.grupSubjudul}>
+                      Total: {totalPraktikan} praktikan
+                    </Text>
+                  </View>
+
+                  <View style={styles.grupKanan}>
+                    <View style={styles.grupBadge}>
+                      <Text style={styles.grupBadgeTeks}>
+                        {grup.daftarKelas.length} Kelas
+                      </Text>
+                    </View>
+                    <IconChevronRight
+                      size={18}
+                      color={Colors.light.textSecondary}
+                    />
+                  </View>
+                </PressableScale>
+              </EnterView>
+            );
+          }}
         />
       )}
-
-      <KelasFormSheet
-        visible={formTerbuka}
-        mode={kelasDiedit ? 'ubah' : 'tambah'}
-        kelasAwal={kelasDiedit}
-        daftarKelas={kelas}
-        daftarLab={laboratoriumAktif}
-        daftarAsisten={daftarAsisten}
-        loading={loadingForm}
-        errorPesan={errorForm}
-        onSubmit={handleSubmitForm}
-        onTutup={tutupForm}
-      />
-
-      <ConfirmSheet
-        visible={kelasDihapus !== null}
-        judul="Hapus kelas permanen?"
-        pesan={
-          kelasDihapus
-            ? `Kelas "${kelasDihapus.namaPraktikum}" hanya dapat dihapus permanen jika jumlahSesi = 0 dan praktikanAktif = 0 serta tidak memiliki riwayat presensi/izin. Jika tidak memenuhi syarat, gunakan Arsip.`
-            : ''
-        }
-        labelKonfirmasi="Hapus"
-        labelLoading="Menghapus…"
-        loading={loadingHapus}
-        destructive
-        onKonfirmasi={handleKonfirmasiHapus}
-        onBatal={() => {
-          if (!loadingHapus) setKelasDihapus(null);
-        }}
-      />
-
-      <ConfirmSheet
-        visible={kelasDipulihkan !== null}
-        judul="Pulihkan kelas?"
-        pesan={
-          kelasDipulihkan
-            ? `Kelas "${kelasDipulihkan.namaPraktikum}" akan kembali aktif dan dapat digunakan untuk sesi serta anggota baru.`
-            : ''
-        }
-        labelKonfirmasi="Pulihkan"
-        labelLoading="Memulihkan…"
-        loading={loadingPulihkan}
-        onKonfirmasi={handleKonfirmasiPulihkan}
-        onBatal={() => {
-          if (!loadingPulihkan) setKelasDipulihkan(null);
-        }}
-      />
     </SafeAreaView>
   );
 }
@@ -349,20 +166,16 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.background,
   },
   topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
     paddingHorizontal: 20,
     paddingTop: 14,
     paddingBottom: 12,
   },
   searchBox: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     minHeight: 42,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderRadius: Radii.md,
     backgroundColor: Colors.light.card,
     borderWidth: 1,
@@ -376,21 +189,6 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
     paddingVertical: 6,
   },
-  tombolTambah: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 42,
-    paddingHorizontal: 14,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.light.primary,
-    ...Shadows.primaryGlow,
-  },
-  tombolTambahTeks: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13.5,
-    color: '#FFFFFF',
-  },
   emptyWrap: {
     padding: 20,
     flex: 1,
@@ -400,6 +198,49 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: 28,
-    gap: 14,
+    gap: 12,
+  },
+  grupCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    borderRadius: Radii.lg,
+    backgroundColor: Colors.light.card,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    ...Shadows.subtle,
+  },
+  grupInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  grupJudul: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 15,
+    color: Colors.light.text,
+  },
+  grupSubjudul: {
+    fontFamily: Fonts.sans,
+    fontSize: 12.5,
+    color: Colors.light.textSecondary,
+  },
+  grupKanan: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  grupBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.light.primarySoft ?? '#EEF2FF',
+  },
+  grupBadgeTeks: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12,
+    color: Colors.light.primary,
   },
 });

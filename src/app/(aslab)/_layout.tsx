@@ -36,6 +36,10 @@ export default function AslabLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="keuangan" options={{ title: 'Keuangan' }} />
       <Stack.Screen name="bulk-insert" options={{ title: 'Import / Tambah' }} />
+      <Stack.Screen
+        name="praktikum/[grupKey]"
+        options={{ title: 'Daftar Kelas' }}
+      />
     </Stack>
   );
 }
