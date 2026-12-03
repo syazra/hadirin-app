@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import {
   Alert,
   Pressable,
@@ -31,6 +32,25 @@ const OPSI_FILTER: { key: FilterPeran; label: string }[] = [
 ];
 
 export default function PindahPesertaScreen() {
+  const { peran: peranParam } = useLocalSearchParams<{ peran?: string }>();
+  const peranTerkunci: PeranKeanggotaan | null =
+    peranParam === 'PRAKTIKAN' || peranParam === 'ASISTEN'
+      ? peranParam
+      : null;
+
+  return (
+    <PindahPesertaContent
+      key={peranTerkunci ?? 'SEMUA'}
+      peranTerkunci={peranTerkunci}
+    />
+  );
+}
+
+function PindahPesertaContent({
+  peranTerkunci,
+}: {
+  peranTerkunci: PeranKeanggotaan | null;
+}) {
   const {
     kelas: daftarKelas,
     loading: loadingKelas,
@@ -39,7 +59,9 @@ export default function PindahPesertaScreen() {
 
   const [kelasIdAsal, setKelasIdAsal] = useState('');
   const [pickerAsalTerbuka, setPickerAsalTerbuka] = useState(false);
-  const [filterPeran, setFilterPeran] = useState<FilterPeran>('SEMUA');
+  const [filterPeran, setFilterPeran] = useState<FilterPeran>(
+    peranTerkunci ?? 'SEMUA',
+  );
   const [anggotaDipilih, setAnggotaDipilih] = useState<Keanggotaan | null>(null);
 
   const kelasAktifList = useMemo(
@@ -111,6 +133,13 @@ export default function PindahPesertaScreen() {
 
   return (
     <>
+      <Stack.Screen
+        options={{
+          title: peranTerkunci
+            ? `Pindah ${peranTerkunci === 'PRAKTIKAN' ? 'Praktikan' : 'Asisten'}`
+            : 'Pindah Kelas',
+        }}
+      />
       <SafeAreaView style={styles.container} edges={['bottom']}>
         <View style={styles.headerSection}>
           <Text style={styles.label}>Kelas Praktikum Asal</Text>
@@ -140,27 +169,29 @@ export default function PindahPesertaScreen() {
             <Text style={styles.selectorActionText}>Ganti</Text>
           </Pressable>
 
-          <View style={styles.filterRow}>
-            {OPSI_FILTER.map((opsi) => {
-              const aktif = filterPeran === opsi.key;
-              return (
-                <Pressable
-                  key={opsi.key}
-                  onPress={() => setFilterPeran(opsi.key)}
-                  style={[styles.filterChip, aktif && styles.filterChipActive]}
-                >
-                  <Text
-                    style={[
-                      styles.filterText,
-                      aktif && styles.filterTextActive,
-                    ]}
+          {!peranTerkunci ? (
+            <View style={styles.filterRow}>
+              {OPSI_FILTER.map((opsi) => {
+                const aktif = filterPeran === opsi.key;
+                return (
+                  <Pressable
+                    key={opsi.key}
+                    onPress={() => setFilterPeran(opsi.key)}
+                    style={[styles.filterChip, aktif && styles.filterChipActive]}
                   >
-                    {opsi.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    <Text
+                      style={[
+                        styles.filterText,
+                        aktif && styles.filterTextActive,
+                      ]}
+                    >
+                      {opsi.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
 
         {loadingKelas || loadingAnggota ? (

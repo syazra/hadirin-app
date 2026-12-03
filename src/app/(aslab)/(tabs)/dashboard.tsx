@@ -26,6 +26,7 @@ import {
   IconFlask,
   IconMapPin,
   IconPlus,
+  IconUser,
   IconUsers,
   IconWallet,
 } from '@/components/ui/icons';
@@ -374,7 +375,7 @@ export default function DashboardAslabScreen() {
   const shortcutItems: BerandaMenuItem[] = [
     {
       key: 'import',
-      label: 'Import',
+      label: 'Import CSV',
       bgTint: Colors.light.primarySoft,
       icon: (
         <IconPlus
@@ -404,7 +405,7 @@ export default function DashboardAslabScreen() {
     },
     {
       key: 'kelas',
-      label: 'Kelas',
+      label: 'Kelola Kelas',
       bgTint: Colors.light.brandMidSoft,
       icon: (
         <IconUsers
@@ -417,7 +418,7 @@ export default function DashboardAslabScreen() {
     },
     {
       key: 'lab',
-      label: 'Lab',
+      label: 'Kelola Lab',
       bgTint: Colors.light.tealSoft,
       icon: (
         <IconFlask
@@ -427,6 +428,28 @@ export default function DashboardAslabScreen() {
         />
       ),
       onPress: () => router.navigate('/(aslab)/(tabs)/laboratorium'),
+    },
+    {
+      key: 'kelola-praktikan',
+      label: 'Kelola Praktikan',
+      bgTint: Colors.light.primarySoft,
+      icon: <IconUser size={23} color={Colors.light.primary} strokeWidth={2} />,
+      onPress: () =>
+        router.push({
+          pathname: '/(aslab)/kelola-anggota',
+          params: { peran: 'PRAKTIKAN' },
+        }),
+    },
+    {
+      key: 'kelola-asisten',
+      label: 'Kelola Asisten',
+      bgTint: Colors.light.brandMidSoft,
+      icon: <IconUsers size={23} color={Colors.light.brandMid} strokeWidth={2} />,
+      onPress: () =>
+        router.push({
+          pathname: '/(aslab)/kelola-anggota',
+          params: { peran: 'ASISTEN' },
+        }),
     },
   ];
 
@@ -539,7 +562,7 @@ export default function DashboardAslabScreen() {
         <BerandaMenuGrid
           title="Pintasan"
           items={shortcutItems}
-          columns={4}
+          columns={3}
         />
       </EnterView>
 

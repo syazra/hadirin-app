@@ -1,10 +1,11 @@
 import { Tabs, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
-import { IconHome, IconMapPin, IconUsers } from '@/components/ui/icons';
-import { Colors, Fonts } from '@/constants/theme';
+import { IconArrowLeft, IconHome } from '@/components/ui/icons';
+import { PressableScale } from '@/components/ui/motion';
+import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
 import { keluar } from '@/services/auth-service';
 
 export default function AslabTabsLayout() {
@@ -35,6 +36,19 @@ export default function AslabTabsLayout() {
 
     router.replace('/(auth)/login');
   };
+
+  const tombolKembaliKeDashboard = () => (
+    <PressableScale
+      onPress={() => router.navigate('/(aslab)/(tabs)/dashboard')}
+      hitSlop={8}
+      scaleTo={0.9}
+      accessibilityRole="button"
+      accessibilityLabel="Kembali ke dashboard"
+      style={styles.backButton}
+    >
+      <IconArrowLeft size={19} color={Colors.light.text} strokeWidth={2.1} />
+    </PressableScale>
+  );
 
   return (
     <>
@@ -93,27 +107,16 @@ export default function AslabTabsLayout() {
           name="kelas"
           options={{
             title: 'Kelas',
-            tabBarIcon: ({ color, size }) => (
-              <IconUsers size={size} color={color} />
-            ),
+            tabBarItemStyle: { display: 'none' },
+            headerLeft: tombolKembaliKeDashboard,
           }}
         />
         <Tabs.Screen
           name="laboratorium"
           options={{
             title: 'Laboratorium',
-            tabBarIcon: ({ color, size }) => (
-              <IconMapPin size={size} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="pindah-peserta"
-          options={{
-            title: 'Pindah Kelas',
-            tabBarIcon: ({ color, size }) => (
-              <IconUsers size={size} color={color} />
-            ),
+            tabBarItemStyle: { display: 'none' },
+            headerLeft: tombolKembaliKeDashboard,
           }}
         />
       </Tabs>
@@ -139,3 +142,19 @@ export default function AslabTabsLayout() {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  backButton: {
+    width: 38,
+    height: 38,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.light.card,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: Spacing.three,
+    marginRight: Spacing.two + 4,
+    ...Shadows.subtle,
+  },
+});
