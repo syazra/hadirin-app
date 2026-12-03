@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
-import { IconArrowLeft, IconHome } from '@/components/ui/icons';
-import { PressableScale } from '@/components/ui/motion';
+import { IconArrowLeft, IconHome, IconUser } from '@/components/ui/icons';
+import { AnimatedTabPill, PressableScale } from '@/components/ui/motion';
 import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
 import { keluar } from '@/services/auth-service';
 
@@ -98,8 +98,31 @@ export default function AslabTabsLayout() {
           name="dashboard"
           options={{
             title: 'Dashboard',
-            tabBarIcon: ({ color, size }) => (
-              <IconHome size={size} color={color} />
+            tabBarIcon: ({ color, focused }) => (
+              <AnimatedTabPill focused={focused}>
+                <IconHome
+                  size={20}
+                  color={color}
+                  strokeWidth={focused ? 2.1 : 1.8}
+                />
+              </AnimatedTabPill>
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="profil"
+          options={{
+            title: 'Profil',
+            headerTitleAlign: 'center',
+            headerRight: () => null,
+            tabBarIcon: ({ color, focused }) => (
+              <AnimatedTabPill focused={focused}>
+                <IconUser
+                  size={20}
+                  color={color}
+                  strokeWidth={focused ? 2.1 : 1.8}
+                />
+              </AnimatedTabPill>
             ),
           }}
         />
