@@ -797,4 +797,8 @@ describe('prosesRecordAttendance (transaction & concurrent duplicate)', () => {
     assert.equal(hasil.ok, true);
     assert.deepEqual(queriedFields, [{ field: 'nama', value: 'Lab RPL' }]);
   });
+
+  it('menargetkan region asia-southeast2 pada endpoint callable recordAttendance', () => {
+    assert.deepEqual(recordAttendance.__endpoint?.region, ['asia-southeast2']);
+  });
 });

@@ -61,6 +61,10 @@ export async function closeExpiredSessions(
 }
 
 export const autoCloseExpiredSessions = onSchedule(
-  { schedule: 'every 1 minutes', timeZone: 'Asia/Jakarta' },
+  {
+    region: 'asia-southeast2',
+    schedule: 'every 1 minutes',
+    timeZone: 'Asia/Jakarta',
+  },
   () => closeExpiredSessions(db),
 );
