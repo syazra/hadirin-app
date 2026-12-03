@@ -11,10 +11,10 @@ import { SesiWaktuPicker } from '@/components/asisten/sesi-waktu-picker';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { IconCheck, IconClock } from '@/components/ui/icons';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
-import { validasiRentangOperasional } from '@/utils/validasi-sesi';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
 import type { Kelas, Sesi } from '@/types';
 import { hitungJamSelesaiOtomatis } from '@/utils/validasi-form';
+import { validasiRentangOperasional } from '@/utils/validasi-sesi';
 
 export type NilaiFormSesi =
   | {
@@ -196,7 +196,6 @@ function SesiFormSheetIsi({
       ? cariHariKelasTerdekat(hariIni, targetHariKelas)
       : hariIni;
 
-    // Jika tanggal kandidat sudah terpakai sesi aktif, geser minggu demi minggu sampai ketemu tanggal kosong
     let langkah = 0;
     while (
       tanggalSudahTerpakai.has(formatTanggalInputIso(kandidat)) &&
@@ -437,8 +436,8 @@ function SesiFormSheetIsi({
 
     const errorWaktu = validasiRentangOperasional(waktuMulai, waktuSelesai);
     if (errorWaktu) {
-        setErrorLokal(errorWaktu);
-        return;
+      setErrorLokal(errorWaktu);
+      return;
     }
 
     setErrorLokal(null);
@@ -745,9 +744,11 @@ function SesiFormSheetIsi({
               }}
             />
 
-        <Text style={styles.labOptionText}>
-          Durasi maksimal 2 jam. Sesi harus selesai paling lambat pukul 20.00 WIB.
-        </Text>
+            <Text style={styles.labOptionText}>
+              Durasi maksimal 2 jam. Sesi harus selesai paling lambat pukul 20.00 WIB.
+            </Text>
+          </>
+        )}
 
         {pesanError ? (
           <View style={styles.errorBox}>
