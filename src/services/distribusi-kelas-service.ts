@@ -153,7 +153,7 @@ async function cekBentrokSesiAsistenPindah(
   const jamSelesaiTujuan =
     typeof dataTujuan.jamSelesai === 'string' ? dataTujuan.jamSelesai : undefined;
 
-  const sesiTujuanAktif: Array<{ mulai: Date; selesai: Date }> = [];
+  const sesiTujuanAktif: { mulai: Date; selesai: Date }[] = [];
   for (const dok of sesiTujuanSnap.docs) {
     const d = dok.data();
     if (d.diarsipkan === true) continue;
@@ -622,12 +622,10 @@ export async function pindahkanAnggotaKelas(
     const dataTujuanAwal = snapKelasTujuanAwal.data() ?? {};
     const matkulTujuan = ekstrakNamaDasarMatkul(dataTujuanAwal);
     const tahunTujuan = ekstrakTahunKelas(dataTujuanAwal);
-    const kelasAktifPraktikan: Array<
-      Pick<
+    const kelasAktifPraktikan: Pick<
         Kelas,
         'idKelas' | 'namaPraktikum' | 'hari' | 'jamMulai' | 'jamSelesai' | 'diarsipkan'
-      >
-    > = [];
+      >[] = [];
 
     for (const dokAnggota of snapKeanggotaanAktifUser.docs) {
       const kelasTerdaftarId = String(dokAnggota.data()?.kelasId ?? '').trim();

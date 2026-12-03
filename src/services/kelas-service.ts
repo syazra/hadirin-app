@@ -292,13 +292,13 @@ async function validasiBentrokSesiMendatangKelas(
   const petaKelas = new Map(kelasAktifList.map((k) => [k.idKelas, k]));
   const dataKelasIni = kelasIniSnap.data() ?? {};
 
-  const sesiMendatangIni: Array<{
+  const sesiMendatangIni: {
     idSesi: string;
     judul: string;
     labId: string | null;
     mulai: Date;
     selesai: Date;
-  }> = [];
+  }[] = [];
 
   for (const dok of sesiKelasSnap.docs) {
     const d = dok.data();

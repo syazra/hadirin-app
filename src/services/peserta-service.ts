@@ -70,8 +70,7 @@ async function cekBentrokJadwalRutinPraktikan(
             where('status', '==', 'AKTIF'),
         ),
     );
-    const kelasDiikuti: Array<
-        Pick<
+    const kelasDiikuti: Pick<
             Kelas,
             | 'idKelas'
             | 'namaPraktikum'
@@ -79,8 +78,7 @@ async function cekBentrokJadwalRutinPraktikan(
             | 'jamMulai'
             | 'jamSelesai'
             | 'diarsipkan'
-        >
-    > = [];
+        >[] = [];
 
     for (const anggota of anggotaSnap.docs) {
         const dataAnggota = anggota.data();

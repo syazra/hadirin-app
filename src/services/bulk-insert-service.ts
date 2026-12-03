@@ -520,14 +520,14 @@ async function cekBentrokJadwalRutinPraktikan(
     ),
   );
 
-  const kelasAktifDiikuti: Array<{
+  const kelasAktifDiikuti: {
     idKelas: string;
     namaPraktikum: string;
     hari?: string;
     jamMulai?: string;
     jamSelesai?: string;
     diarsipkan: boolean;
-  }> = [];
+  }[] = [];
 
   for (const dokAnggota of keanggotaanSnap.docs) {
     const dataAnggota = dokAnggota.data();

@@ -544,12 +544,12 @@ export async function cekBentrokKandidatSesi(
     };
 
     // Normalisasi rentang waktu (pastikan waktuSelesai selalu terisi)
-    const kandidatTernormalisasi: Array<{
+    const kandidatTernormalisasi: {
         kandidat: KandidatValidasiSesi;
         mulai: Date;
         selesai: Date;
         infoKelas: InfoKelasRingkas;
-    }> = [];
+    }[] = [];
 
     let minMulaiMs = Infinity;
     let maxSelesaiMs = -Infinity;
@@ -636,14 +636,14 @@ export async function cekBentrokKandidatSesi(
         ),
     );
 
-    const daftarPembanding: Array<{
+    const daftarPembanding: {
         idSesi: string;
         kelasId: string;
         judul: string;
         labId: string | null;
         mulai: Date;
         selesai: Date;
-    }> = [];
+    }[] = [];
 
     for (const docSnap of sesiPembandingSnap.docs) {
         if (excludeSesiId && docSnap.id === excludeSesiId) {
@@ -798,12 +798,12 @@ export async function cekBentrokPraktikanDiKelasTujuan(
         ),
     );
 
-    const sesiTujuanAktif: Array<{
+    const sesiTujuanAktif: {
         idSesi: string;
         judul: string;
         mulai: Date;
         selesai: Date;
-    }> = [];
+    }[] = [];
 
     const kelasTujuanSnap = await getDoc(doc(db, 'kelas', kelasTujuanBersih));
     const kelasTujuanData = kelasTujuanSnap.data() ?? {};
