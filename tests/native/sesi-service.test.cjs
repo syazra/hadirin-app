@@ -16,6 +16,10 @@ function transpile(relativePath) {
 }
 
 const serviceSource = transpile('services/sesi-service.ts');
+const validasiSesiExports = {};
+vm.runInNewContext(transpile('utils/validasi-sesi.ts'), {
+  exports: validasiSesiExports,
+});
 
 function siapkanLayanan(
   respond,
@@ -25,6 +29,7 @@ function siapkanLayanan(
 ) {
   const exports = {};
   const imports = {
+    '@/utils/validasi-sesi': validasiSesiExports,
     '@react-native-firebase/auth': {
       getIdToken: async () => 'id-token-asisten',
     },
@@ -247,6 +252,7 @@ function buatLayananDenganFirestoreMock({
   };
 
   const imports = {
+    '@/utils/validasi-sesi': validasiSesiExports,
     '@react-native-firebase/auth': {
       getIdToken: async () => 'id-token',
     },

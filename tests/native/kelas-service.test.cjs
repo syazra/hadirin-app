@@ -178,8 +178,8 @@ describe('Sprint 4: Manajemen Kelas (Jadwal Rutin, Maks 2 Asisten & Anti-Bentrok
     const hasil = await tambahKelasAslab({
       namaPraktikum: 'Basis Data B1 - 2026',
       hari: 'Senin',
-      jamMulai: '10:00',
-      jamSelesai: '12:00',
+      jamMulai: '10:10',
+      jamSelesai: '12:10',
       asistenUids: ['uid-asp-1', 'uid-asp-2'],
       labId: 'lab-c',
       gracePeriodMenit: 15,
@@ -189,8 +189,8 @@ describe('Sprint 4: Manajemen Kelas (Jadwal Rutin, Maks 2 Asisten & Anti-Bentrok
     const kelasBaru = state.collections.kelas.get('kelas-baru-1');
     assert.ok(kelasBaru);
     assert.equal(kelasBaru.hari, 'Senin');
-    assert.equal(kelasBaru.jamMulai, '10:00');
-    assert.equal(kelasBaru.jamSelesai, '12:00');
+    assert.equal(kelasBaru.jamMulai, '10:10');
+    assert.equal(kelasBaru.jamSelesai, '12:10');
     assert.equal(kelasBaru.asistenUid, 'uid-asp-1');
     assert.deepEqual(kelasBaru.asistenUids, ['uid-asp-1', 'uid-asp-2']);
   });
