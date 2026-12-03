@@ -589,6 +589,8 @@ describe('POST /api/import-pengguna', () => {
     assert.equal(json.data.berhasil, 0);
     assert.equal(json.data.gagal, 1);
     assert.match(json.data.detailGagal[0].pesan, /jadwal praktikan bentrok/i);
+    assert.match(json.data.detailGagal[0].pesan, /Praktikan Uji/i);
+    assert.match(json.data.detailGagal[0].pesan, /24060124130088/);
     assert.equal(state.collections.get('keanggotaan')!.has('target_uid-praktikan'), false);
   });
 
@@ -684,6 +686,8 @@ describe('POST /api/import-pengguna', () => {
     assert.equal(json.data.berhasil, 0);
     assert.equal(json.data.gagal, 1);
     assert.match(json.data.detailGagal[0].pesan, /bentrok sesi praktikan/i);
+    assert.match(json.data.detailGagal[0].pesan, /Praktikan Uji \(24060124130088\)/);
+    assert.match(json.data.detailGagal[0].pesan, /Pertemuan Pembanding/);
     assert.equal(state.collections.get('keanggotaan')!.has('target_uid-praktikan'), false);
   });
 
@@ -775,6 +779,8 @@ describe('POST /api/import-pengguna', () => {
     assert.equal(json.data.berhasil, 0);
     assert.equal(json.data.gagal, 1);
     assert.match(json.data.detailGagal[0].pesan, /bentrok sesi asisten/i);
+    assert.match(json.data.detailGagal[0].pesan, /Asisten Uji \(24060123140011\)/);
+    assert.match(json.data.detailGagal[0].pesan, /Pertemuan Pembanding/);
     assert.deepEqual(state.collections.get('kelas')!.get('target')!.asistenUids, []);
   });
 });

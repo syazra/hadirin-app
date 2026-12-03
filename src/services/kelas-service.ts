@@ -176,11 +176,54 @@ function validasiBentrokUntukDaftarAsisten(
     if (bentrok) {
       return gagal(
         'JADWAL_BENTROK',
-        `Jadwal asisten bentrok dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
+        `Jadwal asisten bentrok untuk Asisten ${uidAsisten} dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
       );
     }
   }
   return null;
+}
+
+async function validasiBentrokUntukDaftarAsistenDenganIdentitas(
+  db: ReturnType<typeof getFirebaseServices>['db'],
+  asistenUids: string[],
+  kelasTarget: Pick<Kelas, 'idKelas' | 'hari' | 'jamMulai' | 'jamSelesai'>,
+  semuaKelasAktif: Kelas[],
+): Promise<Hasil | null> {
+  const hasilBentrok = validasiBentrokUntukDaftarAsisten(
+    asistenUids,
+    kelasTarget,
+    semuaKelasAktif,
+  );
+  if (!hasilBentrok || hasilBentrok.ok) return hasilBentrok;
+
+  for (const uidAsisten of asistenUids) {
+    const kelasBentrok = semuaKelasAktif
+      .filter((kelas) => ambilDaftarAsistenKelas(kelas).includes(uidAsisten))
+      .find((kelas) => cekBentrokJadwalKelas(kelasTarget, [kelas]));
+    if (!kelasBentrok) continue;
+
+    const profilSnap = await getDoc(doc(db, 'pengguna', uidAsisten));
+    const profil = profilSnap.data();
+    const namaAsisten =
+      typeof profil?.nama === 'string' && profil.nama.trim()
+        ? profil.nama.trim()
+        : uidAsisten;
+    const idAsisten =
+      typeof profil?.nim === 'string' && profil.nim.trim()
+        ? profil.nim.trim()
+        : uidAsisten;
+    const identitasAsisten =
+      namaAsisten === uidAsisten
+        ? uidAsisten
+        : `${namaAsisten} (${idAsisten})`;
+
+    return gagal(
+      'JADWAL_BENTROK',
+      `Jadwal asisten bentrok untuk Asisten ${identitasAsisten} dengan kelas ${kelasBentrok.namaPraktikum} (${kelasBentrok.hari} ${kelasBentrok.jamMulai} - ${kelasBentrok.jamSelesai}).`,
+    );
+  }
+
+  return hasilBentrok;
 }
 
 function validasiBentrokRuangLab(
@@ -221,7 +264,7 @@ function validasiBentrokRuangLab(
     ) {
       return gagal(
         'JADWAL_BENTROK',
-        `Ruang lab bentrok atau jeda kurang dari ${JEDA_MINIMAL_LAB_MENIT} menit dengan kelas ${kelasLain.namaPraktikum} (${kelasLain.hari} ${kelasLain.jamMulai} - ${kelasLain.jamSelesai}).`,
+        `Ruang lab ${labTarget} bentrok atau jeda kurang dari ${JEDA_MINIMAL_LAB_MENIT} menit dengan kelas ${kelasLain.namaPraktikum} (${kelasLain.hari} ${kelasLain.jamMulai} - ${kelasLain.jamSelesai}).`,
       );
     }
   }
@@ -280,12 +323,13 @@ async function validasiBentrokSesiMendatangKelas(
       judul: typeof d.judul === 'string' ? d.judul : '',
       labId:
         labIdBaruJikaDiubah !== undefined
-          ? labIdBaruJikaDiubah
-          : typeof d.labId === 'string'
-            ? d.labId
-            : typeof dataKelasIni.labId === 'string'
-              ? dataKelasIni.labId
-              : null,
+          ? normalisasiLabId(labIdBaruJikaDiubah)
+          : normalisasiLabId(d.labId) ??
+            normalisasiLabId(
+              typeof dataKelasIni.labId === 'string'
+                ? dataKelasIni.labId
+                : null,
+            ),
       mulai,
       selesai,
     });
@@ -329,7 +373,9 @@ async function validasiBentrokSesiMendatangKelas(
         continue;
       }
 
-      const labLainId = typeof dLain.labId === 'string' ? dLain.labId : null;
+      const labLainId =
+        normalisasiLabId(dLain.labId) ??
+        normalisasiLabId(infoKelasLain?.labId);
       if (
         sesiIni.labId &&
         labLainId &&
@@ -561,11 +607,13 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
 
   try {
     const semuaKelasAktif = await ambilSemuaKelasAktif(db);
-    const gagalBentrokAsisten = validasiBentrokUntukDaftarAsisten(
-      asistenUids,
-      { idKelas: '', hari, jamMulai, jamSelesai },
-      semuaKelasAktif,
-    );
+    const gagalBentrokAsisten =
+      await validasiBentrokUntukDaftarAsistenDenganIdentitas(
+        db,
+        asistenUids,
+        { idKelas: '', hari, jamMulai, jamSelesai },
+        semuaKelasAktif,
+      );
     if (gagalBentrokAsisten) return gagalBentrokAsisten;
 
     const gagalBentrokLab = validasiBentrokRuangLab(
@@ -800,16 +848,18 @@ export async function ubahKelasAslab(
       const semuaKelasAktif = await ambilSemuaKelasAktif(db);
 
       if (asistenUidsFinal.length > 0) {
-        const gagalBentrokAsisten = validasiBentrokUntukDaftarAsisten(
-          asistenUidsFinal,
-          {
-            idKelas: id,
-            hari: hariFinal,
-            jamMulai: jamMulaiFinal,
-            jamSelesai: jamSelesaiFinal,
-          },
-          semuaKelasAktif,
-        );
+        const gagalBentrokAsisten =
+          await validasiBentrokUntukDaftarAsistenDenganIdentitas(
+            db,
+            asistenUidsFinal,
+            {
+              idKelas: id,
+              hari: hariFinal,
+              jamMulai: jamMulaiFinal,
+              jamSelesai: jamSelesaiFinal,
+            },
+            semuaKelasAktif,
+          );
         if (gagalBentrokAsisten) return gagalBentrokAsisten;
       }
 
@@ -903,18 +953,20 @@ export async function pulihkanKelasAslab(idKelas: string): Promise<Hasil> {
     const semuaKelasAktif = await ambilSemuaKelasAktif(db);
 
     if (asistenUids.length > 0) {
-      const gagalBentrokAsisten = validasiBentrokUntukDaftarAsisten(
-        asistenUids,
-        {
-          idKelas: id,
-          hari: typeof data.hari === 'string' ? data.hari : undefined,
-          jamMulai:
-            typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
-          jamSelesai:
-            typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
-        },
-        semuaKelasAktif,
-      );
+      const gagalBentrokAsisten =
+        await validasiBentrokUntukDaftarAsistenDenganIdentitas(
+          db,
+          asistenUids,
+          {
+            idKelas: id,
+            hari: typeof data.hari === 'string' ? data.hari : undefined,
+            jamMulai:
+              typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
+            jamSelesai:
+              typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
+          },
+          semuaKelasAktif,
+        );
       if (gagalBentrokAsisten) return gagalBentrokAsisten;
     }
 
@@ -1000,17 +1052,19 @@ export async function pulihkanKelasAsisten(idKelas: string): Promise<Hasil> {
     }
 
     const semuaKelasAktif = await ambilSemuaKelasAktif(db);
-    const gagalBentrokAsisten = validasiBentrokUntukDaftarAsisten(
-      asistenUids,
-      {
-        idKelas: id,
-        hari: typeof data.hari === 'string' ? data.hari : undefined,
-        jamMulai: typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
-        jamSelesai:
-          typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
-      },
-      semuaKelasAktif,
-    );
+    const gagalBentrokAsisten =
+      await validasiBentrokUntukDaftarAsistenDenganIdentitas(
+        db,
+        asistenUids,
+        {
+          idKelas: id,
+          hari: typeof data.hari === 'string' ? data.hari : undefined,
+          jamMulai: typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
+          jamSelesai:
+            typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
+        },
+        semuaKelasAktif,
+      );
     if (gagalBentrokAsisten) return gagalBentrokAsisten;
 
     const gagalBentrokLab = validasiBentrokRuangLab(

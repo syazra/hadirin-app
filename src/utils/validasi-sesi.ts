@@ -117,9 +117,12 @@ export function formatPesanBentrokSesi(detail: DetailBentrokSesi): string {
         ? `Pertemuan ${detail.nomorPertemuanKandidat}: `
         : '';
 
-    const infoSesi = detail.judulSesiPembanding
-        ? `${detail.namaKelasPembanding} (${detail.judulSesiPembanding})`
-        : detail.namaKelasPembanding;
+    const judulSesi =
+        typeof detail.judulSesiPembanding === 'string' &&
+        detail.judulSesiPembanding.trim()
+            ? detail.judulSesiPembanding.trim()
+            : 'Sesi tanpa judul';
+    const infoSesi = `${detail.namaKelasPembanding} (${judulSesi})`;
 
     return `${prefixPertemuan}Bentrok ${labelSumberDaya} dengan ${infoSesi} pada ${tanggalStr} pukul ${rentangJam} (minimal jeda ${JEDA_ANTAR_SESI_MENIT} menit).`;
 }

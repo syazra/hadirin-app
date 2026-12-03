@@ -13,7 +13,7 @@ const SESI_ID = 'sesi-ppk-01';
 const KELAS_ID = 'kelas-ppk-a';
 const ASISTEN_UID = 'asisten-01';
 const CO_ASISTEN_UID = 'asisten-02';
-const WAKTU_SERVER = 1_763_560_000_000;
+const WAKTU_SERVER = 1_796_266_800_000;
 
 interface MockWhereFilter {
   field: string;
@@ -192,8 +192,6 @@ function buatSeedRoster(
         judul: 'Pertemuan 1',
         labId: 'lab-b',
         lokasi: 'Lab B',
-        waktuMulai: new Date(WAKTU_SERVER - 10 * 60_000),
-        waktuSelesai: new Date(Date.now() + 60 * 60_000),
         statusSesi: 'BELUM_DIBUKA',
         waktuMulai: Timestamp.fromMillis(WAKTU_SERVER - 15 * 60_000),
         waktuSelesai: Timestamp.fromMillis(WAKTU_SERVER + 90 * 60_000),

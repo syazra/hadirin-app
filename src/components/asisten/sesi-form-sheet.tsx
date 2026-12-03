@@ -176,7 +176,11 @@ function SesiFormSheetIsi({
     kelas?.jamSelesai?.trim() ||
     (jamMulaiKelas ? hitungJamSelesaiOtomatis(jamMulaiKelas) : '');
 
-  const sesiAktifEksisting = sesiEksisting.filter((s) => !s.diarsipkan);
+  const sesiAktifEksisting = sesiEksisting.filter(
+    (s) =>
+      !s.diarsipkan &&
+      (s.statusSesi === 'BELUM_DIBUKA' || s.statusSesi === 'DIBUKA'),
+  );
   const tanggalSudahTerpakai = new Set(
     sesiAktifEksisting.map((s) => formatTanggalInputIso(s.waktuMulai)),
   );

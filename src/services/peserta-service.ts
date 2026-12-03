@@ -123,9 +123,24 @@ async function cekBentrokJadwalRutinPraktikan(
     );
     if (!bentrok) return null;
 
+    const profilSnap = await getDoc(doc(db, 'pengguna', uidPraktikan));
+    const profil = profilSnap.data();
+    const namaPraktikan =
+        typeof profil?.nama === 'string' && profil.nama.trim()
+            ? profil.nama.trim()
+            : uidPraktikan;
+    const idPraktikan =
+        typeof profil?.nim === 'string' && profil.nim.trim()
+            ? profil.nim.trim()
+            : uidPraktikan;
+    const identitasPraktikan =
+        namaPraktikan === uidPraktikan
+            ? uidPraktikan
+            : `${namaPraktikan} (${idPraktikan})`;
+
     return gagal(
         'JADWAL_BENTROK',
-        `Jadwal praktikan bentrok dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
+        `Jadwal praktikan bentrok untuk Praktikan ${identitasPraktikan} dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
     );
 }
 

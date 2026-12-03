@@ -490,10 +490,27 @@ export async function pindahkanAnggotaKelas(
       );
 
       if (bentrok) {
+        const profilAsistenSnap = await getDoc(
+          doc(db, 'pengguna', input.uidPengguna),
+        );
+        const profilAsisten = profilAsistenSnap.data();
+        const namaAsisten =
+          typeof profilAsisten?.nama === 'string' && profilAsisten.nama.trim()
+            ? profilAsisten.nama.trim()
+            : input.uidPengguna;
+        const nimAsisten =
+          typeof profilAsisten?.nim === 'string' && profilAsisten.nim.trim()
+            ? profilAsisten.nim.trim()
+            : '';
+        const identitasAsisten =
+          namaAsisten === input.uidPengguna
+            ? input.uidPengguna
+            : `${namaAsisten} (${nimAsisten || input.uidPengguna})`;
+
         return {
           ok: false,
           alasan: 'JADWAL_BENTROK',
-          pesan: `Jadwal asisten bentrok dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
+          pesan: `Jadwal asisten ${identitasAsisten} bentrok dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
         };
       }
 
@@ -676,10 +693,24 @@ export async function pindahkanAnggotaKelas(
     );
 
     if (bentrokRutinPraktikan) {
+      const profilSnap = await getDoc(doc(db, 'pengguna', input.uidPengguna));
+      const profil = profilSnap.data();
+      const namaPraktikan =
+        typeof profil?.nama === 'string' && profil.nama.trim()
+          ? profil.nama.trim()
+          : input.uidPengguna;
+      const idPraktikan =
+        typeof profil?.nim === 'string' && profil.nim.trim()
+          ? profil.nim.trim()
+          : input.uidPengguna;
+      const identitasPraktikan =
+        namaPraktikan === input.uidPengguna
+          ? input.uidPengguna
+          : `${namaPraktikan} (${idPraktikan})`;
       return {
         ok: false,
         alasan: 'JADWAL_BENTROK',
-        pesan: `Jadwal praktikan bentrok dengan kelas ${bentrokRutinPraktikan.namaPraktikum} (${bentrokRutinPraktikan.hari} ${bentrokRutinPraktikan.jamMulai} - ${bentrokRutinPraktikan.jamSelesai}).`,
+        pesan: `Jadwal praktikan bentrok untuk Praktikan ${identitasPraktikan} dengan kelas ${bentrokRutinPraktikan.namaPraktikum} (${bentrokRutinPraktikan.hari} ${bentrokRutinPraktikan.jamMulai} - ${bentrokRutinPraktikan.jamSelesai}).`,
       };
     }
 

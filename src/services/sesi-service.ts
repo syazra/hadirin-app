@@ -372,7 +372,7 @@ function bacaStatusSesi(nilai: unknown): StatusSesi {
     ) {
         return nilai as StatusSesi;
     }
-    return 'BELUM_DIBUKA';
+    return 'DITUTUP';
 }
 
 // ============================================================================
@@ -392,6 +392,7 @@ interface InfoKelasRingkas {
     idKelas: string;
     namaPraktikum: string;
     asistenUids: string[];
+    labId: string | null;
     jamMulai?: string;
     jamSelesai?: string;
 }
@@ -454,6 +455,10 @@ export async function cekBentrokKandidatSesi(
                     ? data.namaPraktikum.trim()
                     : kelasId,
             asistenUids: ekstrakDaftarAsistenUids(data),
+            labId:
+                typeof data.labId === 'string' && data.labId.trim()
+                    ? data.labId.trim()
+                    : null,
             jamMulai: typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
             jamSelesai: typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
         };
@@ -487,9 +492,10 @@ export async function cekBentrokKandidatSesi(
                 : uid;
         const nim =
             data && typeof data.nim === 'string' && data.nim.trim()
-                ? ` (${data.nim.trim()})`
+                ? data.nim.trim()
                 : '';
-        const label = `${nama}${nim}`;
+        const idTambahan = nim || (nama !== uid ? uid : '');
+        const label = idTambahan ? `${nama} (${idTambahan})` : nama;
         cacheNamaPengguna.set(uid, label);
         return label;
     };
@@ -571,8 +577,16 @@ export async function cekBentrokKandidatSesi(
                 continue;
             }
 
-            if (a.kandidat.labId && a.kandidat.labId === b.kandidat.labId) {
-                const namaLab = await ambilNamaLab(a.kandidat.labId);
+            const labIdA =
+                typeof a.kandidat.labId === 'string' && a.kandidat.labId.trim()
+                    ? a.kandidat.labId.trim()
+                    : a.infoKelas.labId;
+            const labIdB =
+                typeof b.kandidat.labId === 'string' && b.kandidat.labId.trim()
+                    ? b.kandidat.labId.trim()
+                    : b.infoKelas.labId;
+            if (labIdA && labIdA === labIdB) {
+                const namaLab = await ambilNamaLab(labIdA);
                 return gagal(
                     'JADWAL_BENTROK',
                     formatPesanBentrokSesi({
@@ -657,7 +671,10 @@ export async function cekBentrokKandidatSesi(
             idSesi: docSnap.id,
             kelasId,
             judul: typeof data.judul === 'string' ? data.judul : '',
-            labId: typeof data.labId === 'string' ? data.labId : null,
+            labId:
+                typeof data.labId === 'string' && data.labId.trim()
+                    ? data.labId.trim()
+                    : infoKelasLain.labId,
             mulai,
             selesai,
         });
@@ -675,8 +692,16 @@ export async function cekBentrokKandidatSesi(
             const infoKelasLain = await ambilInfoKelas(sesiLain.kelasId);
 
             // Cek 1: Bentrok Laboratorium
-            if (kandidat.labId && sesiLain.labId && kandidat.labId === sesiLain.labId) {
-                const namaLab = await ambilNamaLab(kandidat.labId);
+            const labIdKandidat =
+                typeof kandidat.labId === 'string' && kandidat.labId.trim()
+                    ? kandidat.labId.trim()
+                    : infoKelas.labId;
+            if (
+                labIdKandidat &&
+                sesiLain.labId &&
+                labIdKandidat === sesiLain.labId
+            ) {
+                const namaLab = await ambilNamaLab(labIdKandidat);
                 return gagal(
                     'JADWAL_BENTROK',
                     formatPesanBentrokSesi({
@@ -1247,7 +1272,12 @@ export async function buatSesiMingguan(
 
         for (const docSnap of sesiEksistingSnap.docs) {
             const data = docSnap.data();
-            if (data.diarsipkan === true) continue;
+            if (
+                data.diarsipkan === true ||
+                data.statusSesi === 'DITUTUP'
+            ) {
+                continue;
+            }
             const mulaiLama = konversiKeDate(data.waktuMulai);
             if (mulaiLama) {
                 tanggalSudahAda.add(formatKunciTanggalLokal(mulaiLama));

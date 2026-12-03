@@ -222,6 +222,23 @@ function formatWaktuSesi(sesi: RentangSesiImport): string {
   return `${tanggal} pukul ${formatJam(sesi.mulai)}–${formatJam(sesi.selesai)} WIB`;
 }
 
+async function ambilIdentitasPengguna(
+  db: ReturnType<typeof getFirestore>,
+  uid: string,
+): Promise<string> {
+  const profilSnap = await db.collection('pengguna').doc(uid).get();
+  const profil = profilSnap.data() ?? {};
+  const nama =
+    typeof profil.nama === 'string' && profil.nama.trim()
+      ? profil.nama.trim()
+      : uid;
+  const nim =
+    typeof profil.nim === 'string' && profil.nim.trim()
+      ? profil.nim.trim()
+      : '';
+  return nim ? `${nama} (${nim})` : nama === uid ? uid : `${nama} (${uid})`;
+}
+
 async function ambilSesiMendatangKelas(
   db: ReturnType<typeof getFirestore>,
   kelas: InfoKelasTarget,
@@ -288,7 +305,9 @@ async function cekBentrokSesiAsistenImport(
     for (const kandidat of sesiTujuan) {
       for (const pembanding of sesiLain) {
         if (!apakahRentangSesiBentrok(kandidat, pembanding)) continue;
-        return `Bentrok sesi Asisten dengan kelas ${formatLabelKelas(kelasLain)} (${formatWaktuSesi(pembanding)}; jeda minimal ${JEDA_ANTAR_SESI_MENIT} menit).`;
+      const identitasAsisten = await ambilIdentitasPengguna(db, uidAsisten);
+      const judulSesi = pembanding.judul.trim() || 'tanpa judul';
+      return `Bentrok sesi Asisten ${identitasAsisten} dengan sesi "${judulSesi}" pada kelas ${formatLabelKelas(kelasLain)} (${formatWaktuSesi(pembanding)}; jeda minimal ${JEDA_ANTAR_SESI_MENIT} menit).`;
       }
     }
   }
@@ -303,6 +322,7 @@ async function cekBentrokPraktikanImport(
   semuaKelas: Map<string, InfoKelasTarget>,
   cacheSesi: Map<string, Promise<RentangSesiImport[]>>,
 ): Promise<string | null> {
+  const identitasPraktikan = await ambilIdentitasPengguna(db, uidPraktikan);
   const anggotaSnap = await db
     .collection('keanggotaan')
     .where('uid', '==', uidPraktikan)
@@ -328,7 +348,7 @@ async function cekBentrokPraktikanImport(
     kelasDiikuti.push(kelasLain);
 
     if (apakahJadwalBentrok(kelasTujuan, kelasLain)) {
-      return `Jadwal praktikan bentrok dengan kelas ${formatLabelKelas(kelasLain)} (${kelasLain.hari} ${kelasLain.jamMulai} - ${kelasLain.jamSelesai}; jeda minimal ${JEDA_ANTAR_SESI_MENIT} menit).`;
+      return `Jadwal praktikan bentrok untuk Praktikan ${identitasPraktikan} dengan kelas ${formatLabelKelas(kelasLain)} (${kelasLain.hari} ${kelasLain.jamMulai} - ${kelasLain.jamSelesai}; jeda minimal ${JEDA_ANTAR_SESI_MENIT} menit).`;
     }
   }
 
@@ -342,7 +362,8 @@ async function cekBentrokPraktikanImport(
     for (const kandidat of sesiTujuan) {
       for (const pembanding of sesiLain) {
         if (!apakahRentangSesiBentrok(kandidat, pembanding)) continue;
-        return `Bentrok sesi Praktikan dengan kelas ${formatLabelKelas(kelasLain)} (${formatWaktuSesi(pembanding)}; jeda minimal ${JEDA_ANTAR_SESI_MENIT} menit).`;
+        const judulSesi = pembanding.judul.trim() || 'tanpa judul';
+        return `Bentrok sesi Praktikan ${identitasPraktikan} dengan sesi "${judulSesi}" pada kelas ${formatLabelKelas(kelasLain)} (${formatWaktuSesi(pembanding)}; jeda minimal ${JEDA_ANTAR_SESI_MENIT} menit).`;
       }
     }
   }

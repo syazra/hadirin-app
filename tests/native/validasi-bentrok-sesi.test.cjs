@@ -952,4 +952,346 @@ describe('Validasi Anti-Bentrok Lintas Dimensi (Ruang Lab, Sesi, Asisten & Prakt
     if (!hasil.ok) assert.equal(hasil.alasan, 'JADWAL_BENTROK');
     assert.equal(state.collections.kelas.get('kelas-pulih').diarsipkan, true);
   });
+
+  it('fallback labId kelas mendeteksi sesi pembanding lama tanpa labId pada buatSesi dan ubahKelasAslab', async () => {
+    state.collections.sesi.set('sesi-legacy-lab', {
+      kelasId: 'kelas-a',
+      judul: 'Sesi Lama Tanpa Lab',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+
+    const hasilBuat = await buatSesi({
+      kelasId: 'kelas-c',
+      judul: 'Sesi Pengganti',
+      labId: 'lab-b',
+      waktuMulai: new Date('2026-12-07T08:00:00+07:00'),
+      waktuSelesai: new Date('2026-12-07T10:00:00+07:00'),
+    });
+
+    assert.equal(hasilBuat.ok, false);
+    if (!hasilBuat.ok) assert.match(hasilBuat.pesan, /Lab Informatika B/i);
+
+    resetState();
+    state.collections.kelas.set('kelas-ubah-lab', {
+      namaPraktikum: 'Praktikum Ubah Lab D1 - 2026',
+      hari: 'Selasa',
+      jamMulai: '13:00',
+      jamSelesai: '15:00',
+      asistenUid: 'uid-asp-3',
+      asistenUids: ['uid-asp-3'],
+      labId: 'lab-c',
+      diarsipkan: false,
+    });
+    state.collections.sesi.set('sesi-target-lab', {
+      kelasId: 'kelas-ubah-lab',
+      judul: 'Sesi Target',
+      labId: 'lab-c',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+    state.collections.sesi.set('sesi-legacy-lab', {
+      kelasId: 'kelas-a',
+      judul: 'Sesi Lama Tanpa Lab',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+
+    const hasilUbah = await ubahKelasAslab('kelas-ubah-lab', {
+      labId: 'lab-b',
+    });
+
+    assert.equal(hasilUbah.ok, false);
+    if (!hasilUbah.ok) {
+      assert.equal(hasilUbah.alasan, 'JADWAL_BENTROK');
+      assert.match(hasilUbah.pesan, /Lab Informatika B/i);
+    }
+  });
+
+  it('buatSesiMingguan mengizinkan tanggal yang hanya memiliki sesi DITUTUP', async () => {
+    state.collections.sesi.set('sesi-ditutup-tanggal', {
+      kelasId: 'kelas-a',
+      judul: 'Pertemuan Sebelumnya',
+      labId: 'lab-b',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'DITUTUP',
+      diarsipkan: false,
+    });
+
+    const hasil = await buatSesiMingguan({
+      kelasId: 'kelas-a',
+      judulAwalan: 'Sesi Pengganti',
+      labId: 'lab-b',
+      tanggalMulai: new Date(2026, 11, 7, 0, 0, 0, 0),
+      jumlahPertemuan: 1,
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+    });
+
+    assert.equal(hasil.ok, true, JSON.stringify(hasil));
+    if (hasil.ok) assert.equal(hasil.data.jumlahDibuat, 1);
+    assert.equal(state.batchCommitCount, 1);
+  });
+
+  it('pesan bentrok sesi menyertakan identitas asisten dan judul sesi pembanding', async () => {
+    state.collections.kelas.get('kelas-c').asistenUid = 'uid-asp-1';
+    state.collections.kelas.get('kelas-c').asistenUids = ['uid-asp-1'];
+    state.collections.sesi.set('sesi-asisten-pembanding', {
+      kelasId: 'kelas-c',
+      judul: 'Sesi Pembanding Asisten',
+      labId: 'lab-c',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+
+    const hasil = await buatSesi({
+      kelasId: 'kelas-a',
+      judul: 'Sesi Target Asisten',
+      labId: 'lab-b',
+      waktuMulai: new Date('2026-12-07T08:00:00+07:00'),
+      waktuSelesai: new Date('2026-12-07T10:00:00+07:00'),
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'JADWAL_BENTROK');
+      assert.match(hasil.pesan, /M Farhan Abdul Azis \(24060122140101\)/);
+      assert.match(hasil.pesan, /Sesi Pembanding Asisten/);
+    }
+  });
+
+  it('pesan bentrok sesi menyertakan identitas praktikan dan judul sesi pembanding', async () => {
+    state.collections.keanggotaan.set('kelas-a_uid-prak-1', {
+      kelasId: 'kelas-a',
+      uid: 'uid-prak-1',
+      peran: 'PRAKTIKAN',
+      status: 'AKTIF',
+      nama: 'Syafira Azka Ramadhani',
+      nim: '24060124130088',
+    });
+    state.collections.keanggotaan.set('kelas-c_uid-prak-1', {
+      kelasId: 'kelas-c',
+      uid: 'uid-prak-1',
+      peran: 'PRAKTIKAN',
+      status: 'AKTIF',
+      nama: 'Syafira Azka Ramadhani',
+      nim: '24060124130088',
+    });
+    state.collections.sesi.set('sesi-praktikan-pembanding', {
+      kelasId: 'kelas-c',
+      judul: 'Sesi Pembanding Praktikan',
+      labId: 'lab-c',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+
+    const hasil = await buatSesi({
+      kelasId: 'kelas-a',
+      judul: 'Sesi Target Praktikan',
+      labId: 'lab-b',
+      waktuMulai: new Date('2026-12-07T08:00:00+07:00'),
+      waktuSelesai: new Date('2026-12-07T10:00:00+07:00'),
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'JADWAL_BENTROK');
+      assert.match(hasil.pesan, /Syafira Azka Ramadhani \(24060124130088\)/);
+      assert.match(hasil.pesan, /Sesi Pembanding Praktikan/);
+    }
+  });
+
+  it('pesan bentrok jadwal rutin menyertakan identitas asisten dan praktikan', async () => {
+    const hasilTambahKelas = await tambahKelasAslab({
+      namaPraktikum: 'Algoritma D1 - 2026',
+      hari: 'Senin',
+      jamMulai: '09:00',
+      jamSelesai: '11:00',
+      asistenUids: ['uid-asp-1'],
+      labId: 'lab-c',
+      gracePeriodMenit: 15,
+    });
+
+    assert.equal(hasilTambahKelas.ok, false);
+    if (!hasilTambahKelas.ok) {
+      assert.equal(hasilTambahKelas.alasan, 'JADWAL_BENTROK');
+      assert.match(hasilTambahKelas.pesan, /M Farhan Abdul Azis/);
+      assert.match(hasilTambahKelas.pesan, /24060122140101/);
+    }
+
+    const siapkanKonflikJadwalPraktikan = () => {
+      state.collections.kelas.set('kelas-d', {
+        namaPraktikum: 'Pemrograman Web D1 - 2026',
+        hari: 'Senin',
+        jamMulai: '09:00',
+        jamSelesai: '11:00',
+        asistenUid: 'uid-asp-2',
+        asistenUids: ['uid-asp-2'],
+        labId: 'lab-c',
+        diarsipkan: false,
+      });
+      state.collections.keanggotaan.set('kelas-a_uid-prak-1', {
+        kelasId: 'kelas-a',
+        uid: 'uid-prak-1',
+        peran: 'PRAKTIKAN',
+        status: 'AKTIF',
+      });
+    };
+
+    resetState();
+    siapkanKonflikJadwalPraktikan();
+    const hasilTambahPeserta = await tambahPesertaByNim(
+      'kelas-d',
+      '24060124130088',
+    );
+    assert.equal(hasilTambahPeserta.ok, false);
+    if (!hasilTambahPeserta.ok) {
+      assert.equal(hasilTambahPeserta.alasan, 'JADWAL_BENTROK');
+      assert.match(hasilTambahPeserta.pesan, /Syafira Azka Ramadhani/);
+      assert.match(hasilTambahPeserta.pesan, /24060124130088/);
+    }
+
+    resetState();
+    siapkanKonflikJadwalPraktikan();
+    const baris = parseBulkPraktikan(
+      'nim,nama,email\n24060124130088,Syafira Azka Ramadhani,praktikan01@hadirin.test',
+    );
+    const hasilBulk = await simpanBulkPraktikan('kelas-d', baris);
+    assert.equal(hasilBulk.ok, true, JSON.stringify(hasilBulk));
+    if (hasilBulk.ok) {
+      assert.equal(hasilBulk.data.gagal, 1);
+      assert.match(hasilBulk.data.detailGagal[0].pesan, /Syafira Azka Ramadhani/);
+      assert.match(hasilBulk.data.detailGagal[0].pesan, /24060124130088/);
+    }
+    assert.equal(state.fetchCalls.length, 0);
+
+    resetState();
+    siapkanKonflikJadwalPraktikan();
+    state.collections.keanggotaan.set('kelas-c_uid-prak-1', {
+      kelasId: 'kelas-c',
+      uid: 'uid-prak-1',
+      peran: 'PRAKTIKAN',
+      status: 'AKTIF',
+    });
+    const hasilPindah = await pindahkanAnggotaKelas({
+      idKeanggotaan: 'kelas-c_uid-prak-1',
+      uidPengguna: 'uid-prak-1',
+      peran: 'PRAKTIKAN',
+      kelasIdAsal: 'kelas-c',
+      kelasIdTujuan: 'kelas-d',
+    });
+    assert.equal(hasilPindah.ok, false);
+    if (!hasilPindah.ok) {
+      assert.equal(hasilPindah.alasan, 'JADWAL_BENTROK');
+      assert.match(hasilPindah.pesan, /Syafira Azka Ramadhani/);
+      assert.match(hasilPindah.pesan, /24060124130088/);
+    }
+  });
+
+  it('pesan bentrok ruang lab menyebutkan ID lab', async () => {
+    const hasil = await tambahKelasAslab({
+      namaPraktikum: 'Algoritma D1 - 2026',
+      hari: 'Senin',
+      jamMulai: '10:09',
+      jamSelesai: '12:09',
+      asistenUids: ['uid-asp-3'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'JADWAL_BENTROK');
+      assert.match(hasil.pesan, /lab-b/i);
+      assert.match(hasil.pesan, /Struktur Data A1 - 2026/);
+    }
+  });
+
+  it('pesan bentrok jadwal saat pindah asisten menyertakan identitas asisten', async () => {
+    state.collections.kelas.set('kelas-d', {
+      namaPraktikum: 'Pemrograman Web D1 - 2026',
+      hari: 'Senin',
+      jamMulai: '09:00',
+      jamSelesai: '11:00',
+      asistenUid: 'uid-asp-2',
+      asistenUids: ['uid-asp-2'],
+      labId: 'lab-c',
+      diarsipkan: false,
+    });
+
+    const hasil = await pindahkanAnggotaKelas({
+      idKeanggotaan: 'kelas-c_uid-asp-1',
+      uidPengguna: 'uid-asp-1',
+      peran: 'ASISTEN',
+      kelasIdAsal: 'kelas-c',
+      kelasIdTujuan: 'kelas-d',
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'JADWAL_BENTROK');
+      assert.match(hasil.pesan, /M Farhan Abdul Azis/);
+      assert.match(hasil.pesan, /24060122140101/);
+    }
+  });
+
+  it('sesi dengan status tidak dikenal tidak memblokir penambahan praktikan', async () => {
+    state.collections.kelas.set('kelas-d', {
+      namaPraktikum: 'Pemrograman Web D1 - 2026',
+      hari: 'Selasa',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      asistenUid: 'uid-asp-2',
+      asistenUids: ['uid-asp-2'],
+      labId: 'lab-c',
+      diarsipkan: false,
+    });
+    state.collections.keanggotaan.set('kelas-a_uid-prak-1', {
+      kelasId: 'kelas-a',
+      uid: 'uid-prak-1',
+      peran: 'PRAKTIKAN',
+      status: 'AKTIF',
+    });
+    state.collections.sesi.set('sesi-kelas-a-invalid', {
+      kelasId: 'kelas-a',
+      judul: 'Status sesi tidak dikenal',
+      labId: 'lab-b',
+      waktuMulai: MockTimestamp.fromDate(
+        new Date('2026-12-07T08:00:00+07:00'),
+      ),
+      waktuSelesai: MockTimestamp.fromDate(
+        new Date('2026-12-07T10:00:00+07:00'),
+      ),
+      statusSesi: 'STATUS_TIDAK_VALID',
+      diarsipkan: false,
+    });
+    state.collections.sesi.set('sesi-kelas-d-aktif', {
+      kelasId: 'kelas-d',
+      judul: 'Sesi tujuan aktif',
+      labId: 'lab-c',
+      waktuMulai: MockTimestamp.fromDate(
+        new Date('2026-12-07T08:00:00+07:00'),
+      ),
+      waktuSelesai: MockTimestamp.fromDate(
+        new Date('2026-12-07T10:00:00+07:00'),
+      ),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+
+    const hasil = await tambahPesertaByNim('kelas-d', '24060124130088');
+
+    assert.equal(hasil.ok, true, JSON.stringify(hasil));
+  });
 });

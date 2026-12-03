@@ -493,7 +493,21 @@ async function cekBentrokJadwalRutinPraktikan(
   );
 
   if (bentrokRutin) {
-    return `Jadwal praktikan bentrok dengan kelas ${bentrokRutin.namaPraktikum} (${bentrokRutin.hari} ${bentrokRutin.jamMulai} - ${bentrokRutin.jamSelesai}).`;
+    const profilSnap = await getDoc(doc(db, 'pengguna', uidPraktikan));
+    const profil = profilSnap.data();
+    const namaPraktikan =
+      typeof profil?.nama === 'string' && profil.nama.trim()
+        ? profil.nama.trim()
+        : uidPraktikan;
+    const idPraktikan =
+      typeof profil?.nim === 'string' && profil.nim.trim()
+        ? profil.nim.trim()
+        : uidPraktikan;
+    const identitasPraktikan =
+      namaPraktikan === uidPraktikan
+        ? uidPraktikan
+        : `${namaPraktikan} (${idPraktikan})`;
+    return `Jadwal praktikan bentrok untuk Praktikan ${identitasPraktikan} dengan kelas ${bentrokRutin.namaPraktikum} (${bentrokRutin.hari} ${bentrokRutin.jamMulai} - ${bentrokRutin.jamSelesai}).`;
   }
 
   return null;
