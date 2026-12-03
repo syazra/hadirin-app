@@ -37,7 +37,9 @@ Register the app in Firebase App Check. On a development device, register its
 native-generated debug secret privately in Firebase Console. Do not commit it,
 embed it in EXPO_PUBLIC variables, or share device logs containing it.
 Release builds require Play Integrity configured for the signing certificate and
-distribution path. Never enable the debug provider in a release build.
+distribution path. Never enable the debug provider in a release build. For
+internal sideloaded `preview` APKs distributed outside Google Play, see
+`docs/preview-app-check.md`.
 
 After native changes, rebuild rather than sending an OTA update to an old client:
 
