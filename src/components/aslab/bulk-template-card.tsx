@@ -19,7 +19,7 @@ const KEY_FOLDER_TEMPLATE_URI = 'hadirin_aslab_template_dir_uri_v1';
 
 const DESKRIPSI_TEMPLATE: Record<JenisBulkInsert, string> = {
   KELAS_LAB:
-    `Kolom wajib: mataKuliah, kodeKelas, tahun, kodeLab (B/C/D/AP), gracePeriodMenit. Denda tetap Rp${NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis. Kolom fisik lab opsional jika kodeLab sudah terdaftar.`,
+    `Kolom wajib: mataKuliah, kodeKelas, tahun, hari, jamMulai, jamSelesai, kodeLab (B/C/D/AP), gracePeriodMenit. Denda tetap Rp${NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis. Kolom fisik lab opsional jika kodeLab sudah terdaftar.`,
   PRAKTIKAN:
     'Kolom wajib: nim, nama, email (praktikan{no}@hadirin.test). Akun dan keanggotaan praktikan dibuat otomatis.',
   ASISTEN:
@@ -50,6 +50,9 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
           'mataKuliah',
           'kodeKelas',
           'tahun',
+          'hari',
+          'jamMulai',
+          'jamSelesai',
           'kodeLab',
           'gracePeriodMenit',
           'namaLab',
@@ -196,7 +199,7 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
               key={namaKolom}
               style={[
                 styles.columnChip,
-                jenis === 'KELAS_LAB' && index >= 5 && styles.optionalChip,
+                jenis === 'KELAS_LAB' && index >= 8 && styles.optionalChip,
               ]}
             >
               <Text style={styles.columnChipText}>{namaKolom}</Text>
