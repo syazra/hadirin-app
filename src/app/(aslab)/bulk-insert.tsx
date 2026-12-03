@@ -2,6 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useMemo, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
@@ -85,10 +86,17 @@ function hitungJamSelesaiDuaJam(jamMulai: string): string {
 }
 
 export default function BulkInsertScreen() {
+  const { jenis: jenisParam } = useLocalSearchParams<{ jenis?: string }>();
+  const jenisTerkunci: JenisBulkInsert | null =
+    jenisParam === 'PRAKTIKAN' || jenisParam === 'ASISTEN'
+      ? jenisParam
+      : null;
   const { kelas: daftarKelas, cobaLagi: muatUlangKelas } = useKelasAslab();
   const { daftarLaboratorium } = useLaboratorium();
 
-  const [jenisAktif, setJenisAktif] = useState<JenisBulkInsert>('KELAS_LAB');
+  const [jenisAktif, setJenisAktif] = useState<JenisBulkInsert>(
+    jenisTerkunci ?? 'KELAS_LAB',
+  );
   const [modeInput, setModeInput] = useState<ModeInput>('BULK');
   const [kelasIdTerpilih, setKelasIdTerpilih] = useState('');
   const [pickerKelasTerbuka, setPickerKelasTerbuka] = useState(false);
@@ -158,7 +166,7 @@ export default function BulkInsertScreen() {
   );
 
   const gantiTab = (jenisBaru: JenisBulkInsert) => {
-    if (menyimpan) return;
+    if (menyimpan || jenisTerkunci) return;
     setJenisAktif(jenisBaru);
     setTeksCsv('');
     setNamaFileCsv(null);
@@ -545,6 +553,13 @@ export default function BulkInsertScreen() {
 
   return (
     <>
+      <Stack.Screen
+        options={{
+          title: jenisTerkunci
+            ? `Import ${jenisTerkunci === 'PRAKTIKAN' ? 'Praktikan' : 'Asisten'}`
+            : 'Import / Tambah',
+        }}
+      />
       <SafeAreaView style={styles.container} edges={['bottom']}>
         <ScrollView
           style={styles.scroll}
@@ -553,27 +568,29 @@ export default function BulkInsertScreen() {
           showsVerticalScrollIndicator={false}
         >
           {/* Tab Entitas Terpisah: Kelas/Lab, Praktikan, Asisten */}
-          <View style={styles.segmentRow}>
-            {TAB_JENIS.map((tab) => {
-              const aktif = jenisAktif === tab.key;
-              return (
-                <Pressable
-                  key={tab.key}
-                  onPress={() => gantiTab(tab.key)}
-                  style={[styles.segmentBtn, aktif && styles.segmentBtnActive]}
-                >
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      aktif && styles.segmentTextActive,
-                    ]}
+          {!jenisTerkunci ? (
+            <View style={styles.segmentRow}>
+              {TAB_JENIS.map((tab) => {
+                const aktif = jenisAktif === tab.key;
+                return (
+                  <Pressable
+                    key={tab.key}
+                    onPress={() => gantiTab(tab.key)}
+                    style={[styles.segmentBtn, aktif && styles.segmentBtnActive]}
                   >
-                    {tab.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        aktif && styles.segmentTextActive,
+                      ]}
+                    >
+                      {tab.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
 
           {/* Pemilih Kelas Tujuan (khusus Praktikan; Asisten dipetakan per baris dari mataKuliah, kodeKelas, tahun) */}
           {jenisAktif === 'PRAKTIKAN' ? (

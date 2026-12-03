@@ -50,7 +50,7 @@ export default function KelasAslabScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.container} edges={['bottom']}>
         <LoadingState pesan="Memuat daftar praktikum..." />
       </SafeAreaView>
     );
@@ -58,14 +58,14 @@ export default function KelasAslabScreen() {
 
   if (error) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.container} edges={['bottom']}>
         <ErrorState pesan={error} onCobaLagi={cobaLagi} />
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       <View style={styles.topBar}>
         <View style={styles.searchBox}>
           <IconSearch size={16} color={Colors.light.textSecondary} />
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   },
   topBar: {
     paddingHorizontal: 20,
-    paddingTop: 14,
+    paddingTop: 4,
     paddingBottom: 12,
   },
   searchBox: {
