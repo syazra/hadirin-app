@@ -1,41 +1,12 @@
 import { Tabs, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
 
-import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { IconArrowLeft, IconHome, IconUser } from '@/components/ui/icons';
 import { AnimatedTabPill, PressableScale } from '@/components/ui/motion';
 import { Colors, Fonts, Radii, Shadows, Spacing } from '@/constants/theme';
-import { keluar } from '@/services/auth-service';
 
 export default function AslabTabsLayout() {
   const router = useRouter();
-  const [konfirmasiKeluarTerbuka, setKonfirmasiKeluarTerbuka] = useState(false);
-  const [keluarMemuat, setKeluarMemuat] = useState(false);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const handleKeluar = async () => {
-    if (keluarMemuat) return;
-    setKeluarMemuat(true);
-    const hasil = await keluar();
-    if (!mountedRef.current) return;
-    setKeluarMemuat(false);
-    setKonfirmasiKeluarTerbuka(false);
-
-    if (!hasil.ok) {
-      Alert.alert('Gagal keluar', hasil.pesan);
-      return;
-    }
-
-    router.replace('/(auth)/login');
-  };
 
   const tombolKembaliKeDashboard = () => (
     <PressableScale
@@ -64,28 +35,6 @@ export default function AslabTabsLayout() {
             backgroundColor: Colors.light.background,
           },
           headerShadowVisible: false,
-          headerRight: () => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Keluar"
-              disabled={keluarMemuat}
-              onPress={() => {
-                setKonfirmasiKeluarTerbuka(true);
-              }}
-              hitSlop={8}
-              style={{ paddingHorizontal: 16, paddingVertical: 6 }}
-            >
-              <Text
-                style={{
-                  fontFamily: Fonts.sansSemiBold,
-                  fontSize: 13,
-                  color: Colors.light.danger,
-                }}
-              >
-                Keluar
-              </Text>
-            </Pressable>
-          ),
           tabBarActiveTintColor: Colors.light.primary,
           tabBarInactiveTintColor: Colors.light.textSecondary,
           tabBarLabelStyle: {
@@ -114,7 +63,6 @@ export default function AslabTabsLayout() {
           options={{
             title: 'Profil',
             headerTitleAlign: 'center',
-            headerRight: () => null,
             tabBarIcon: ({ color, focused }) => (
               <AnimatedTabPill focused={focused}>
                 <IconUser
@@ -144,24 +92,6 @@ export default function AslabTabsLayout() {
         />
       </Tabs>
 
-      <ConfirmSheet
-        visible={konfirmasiKeluarTerbuka}
-        judul="Keluar dari akun?"
-        pesan="Apakah Anda yakin ingin keluar?"
-        labelKonfirmasi="Keluar"
-        labelBatal="Batal"
-        labelLoading="Keluar..."
-        loading={keluarMemuat}
-        destructive
-        onKonfirmasi={() => {
-          void handleKeluar();
-        }}
-        onBatal={() => {
-          if (!keluarMemuat) {
-            setKonfirmasiKeluarTerbuka(false);
-          }
-        }}
-      />
     </>
   );
 }
