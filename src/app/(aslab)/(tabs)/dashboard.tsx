@@ -21,12 +21,12 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import {
   IconCalendar,
+  IconBookOpen,
   IconChevronRight,
   IconClock,
   IconFlask,
   IconMonitor,
   IconMapPin,
-  IconUser,
   IconUsers,
   IconWallet,
 } from '@/components/ui/icons';
@@ -395,7 +395,7 @@ export default function DashboardAslabScreen() {
       label: 'Kelola Kelas',
       bgTint: Colors.light.brandMidSoft,
       icon: (
-        <IconUsers
+        <IconBookOpen
           size={23}
           color={Colors.light.brandMid}
           strokeWidth={2}
@@ -420,7 +420,7 @@ export default function DashboardAslabScreen() {
       key: 'kelola-praktikan',
       label: 'Kelola Praktikan',
       bgTint: Colors.light.primarySoft,
-      icon: <IconUser size={23} color={Colors.light.primary} strokeWidth={2} />,
+      icon: <IconUsers size={23} color={Colors.light.primary} strokeWidth={2} />,
       onPress: () =>
         router.push({
           pathname: '/(aslab)/kelola-anggota',
