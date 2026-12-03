@@ -18,6 +18,7 @@ import {
   hitungJamSelesaiOtomatis,
   validasiJadwalKelas,
 } from '@/utils/validasi-form';
+import { JEDA_ANTAR_SESI_MENIT } from '@/utils/validasi-sesi';
 
 const POLA_EMAIL_PRAKTIKAN = /^praktikan[a-z0-9._-]+@hadirin\.test$/;
 const POLA_EMAIL_ASISTEN = /^asisten[a-z0-9._-]+@hadirin\.test$/;
@@ -117,7 +118,10 @@ export function cariBentrokJadwal(
     const selesaiB = keMenit(existing.jamSelesai);
     if (mulaiB === null || selesaiB === null) continue;
 
-    if (mulaiA < selesaiB && selesaiA > mulaiB) {
+    if (
+      mulaiA < selesaiB + JEDA_ANTAR_SESI_MENIT &&
+      selesaiA + JEDA_ANTAR_SESI_MENIT > mulaiB
+    ) {
       return existing;
     }
   }
@@ -317,7 +321,7 @@ export function validasiBarisKelasLab(
     if (bentrok) {
       const infoTahun = bentrok.tahun ? ` (${bentrok.tahun})` : '';
       pesanError.push(
-        `Bentrok jadwal dengan "${bentrok.namaPraktikum}"${infoTahun} di Lab ${bentrok.kodeLab} (${bentrok.hari}, ${bentrok.jamMulai}–${bentrok.jamSelesai}).`,
+        `Bentrok jadwal atau jeda kurang dari ${JEDA_ANTAR_SESI_MENIT} menit dengan "${bentrok.namaPraktikum}"${infoTahun} di Lab ${bentrok.kodeLab} (${bentrok.hari}, ${bentrok.jamMulai}–${bentrok.jamSelesai}).`,
       );
     } else if (pesanError.length === 0) {
       slotJadwalTerpakai.push(kandidatSlot);

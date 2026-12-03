@@ -398,13 +398,16 @@ service cloud.firestore {
     }
 
     function anggotaStatusUpdateValid(anggotaId) {
+      let peranPengguna = get(pathPengguna(resource.data.uid)).data.peran;
       return isAslab()
         && resource.data.kelasId is string
         && resource.data.uid is string
         && anggotaId == resource.data.kelasId + '_' + resource.data.uid
         && exists(pathKelas(resource.data.kelasId))
         && kelasAktif(resource.data.kelasId)
-        && get(pathPengguna(resource.data.uid)).data.peran == 'PRAKTIKAN'
+        && exists(pathPengguna(resource.data.uid))
+        && peranPengguna in ['PRAKTIKAN', 'ASISTEN']
+        && (!('peran' in resource.data) || resource.data.peran == peranPengguna)
         && request.resource.data.kelasId == resource.data.kelasId
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.nama == resource.data.nama

@@ -395,6 +395,53 @@ test('B02-06: Asisten tidak dapat mengubah status keanggotaan; hanya Aslab yang 
   );
 });
 
+test('B02-06a: hanya Aslab yang dapat menonaktifkan dan mereaktivasi keanggotaan ASISTEN', async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'keanggotaan', `${ID_KELAS}_asisten-02`), {
+      kelasId: ID_KELAS,
+      uid: 'asisten-02',
+      nama: 'Asisten Dua',
+      nim: '240601000002',
+      peran: 'ASISTEN',
+      status: 'NONAKTIF',
+    });
+  });
+
+  const dbAslab = dbSebagai('aslab-01');
+  const dbAsisten = dbSebagai('asisten-01');
+  const dbPraktikan = dbSebagai('praktikan-01');
+  const refAnggotaAsisten = `${ID_KELAS}_asisten-02`;
+
+  await assertFails(
+    updateDoc(doc(dbAsisten, 'keanggotaan', refAnggotaAsisten), {
+      status: 'AKTIF',
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(dbPraktikan, 'keanggotaan', refAnggotaAsisten), {
+      status: 'AKTIF',
+    }),
+  );
+
+  await assertFails(
+    updateDoc(doc(dbAslab, 'keanggotaan', refAnggotaAsisten), {
+      status: 'AKTIF',
+      peran: 'PRAKTIKAN',
+    }),
+  );
+
+  await assertSucceeds(
+    updateDoc(doc(dbAslab, 'keanggotaan', refAnggotaAsisten), {
+      status: 'AKTIF',
+    }),
+  );
+  await assertSucceeds(
+    updateDoc(doc(dbAslab, 'keanggotaan', refAnggotaAsisten), {
+      status: 'NONAKTIF',
+    }),
+  );
+});
+
 test('B02-09: tambah dan aktivasi praktikan oleh Asisten ditolak saat sesi kelas aktif; menonaktifkan tidak menghapus lock', async () => {
   await siapkanSesiDenganQr({ statusSesi: 'DIBUKA' });
   await tandaiSesiAktifDenganGuard();
@@ -625,7 +672,7 @@ test('B03-01: hanya aslab yang dapat membuat sesi dan rahasia/qr secara atomik; 
       judul: 'Pertemuan 2: Auth',
       lokasi: 'Lab B',
       waktuMulai: new Date('2026-11-19T08:00:00Z'),
-      waktuSelesai: null,
+      waktuSelesai: new Date('2026-11-19T10:00:00Z'),
       statusSesi: 'BELUM_DIBUKA',
       diarsipkan: false,
     });
@@ -649,7 +696,7 @@ test('B03-02: membuat sesi tanpa dokumen rahasia/qr atau format QR tidak valid d
       judul: 'Pertemuan Tanpa QR',
       lokasi: 'Lab B',
       waktuMulai: new Date('2026-11-19T08:00:00Z'),
-      waktuSelesai: null,
+      waktuSelesai: new Date('2026-11-19T10:00:00Z'),
       statusSesi: 'BELUM_DIBUKA',
       diarsipkan: false,
     }),
@@ -661,7 +708,7 @@ test('B03-02: membuat sesi tanpa dokumen rahasia/qr atau format QR tidak valid d
     judul: 'Pertemuan QR Lemah',
     lokasi: 'Lab B',
     waktuMulai: new Date('2026-11-19T08:00:00Z'),
-    waktuSelesai: null,
+    waktuSelesai: new Date('2026-11-19T10:00:00Z'),
     statusSesi: 'BELUM_DIBUKA',
     diarsipkan: false,
   });
@@ -851,7 +898,7 @@ test('B03-07: kelas yang diarsipkan memblokir pembuatan sesi baru oleh aslab dan
     judul: 'Sesi Baru',
     lokasi: 'Lab A',
     waktuMulai: new Date('2026-11-21T08:00:00Z'),
-    waktuSelesai: null,
+    waktuSelesai: new Date('2026-11-21T10:00:00Z'),
     statusSesi: 'BELUM_DIBUKA',
     diarsipkan: false,
   });
@@ -1227,7 +1274,7 @@ test('#40-04: asisten pemilik dapat me-list seluruh sesi kelas (termasuk yang di
       judul: 'Pertemuan 1: Aktif',
       lokasi: 'Lab A',
       waktuMulai: new Date('2026-11-18T08:00:00Z'),
-      waktuSelesai: null,
+      waktuSelesai: new Date('2026-11-18T10:00:00Z'),
       statusSesi: 'DITUTUP',
       diarsipkan: false,
     });
@@ -1238,7 +1285,7 @@ test('#40-04: asisten pemilik dapat me-list seluruh sesi kelas (termasuk yang di
       judul: 'Pertemuan 2: Arsip',
       lokasi: 'Lab A',
       waktuMulai: new Date('2026-11-19T08:00:00Z'),
-      waktuSelesai: null,
+      waktuSelesai: new Date('2026-11-19T10:00:00Z'),
       statusSesi: 'DITUTUP',
       diarsipkan: true,
     });

@@ -12,6 +12,11 @@ import {
   validasiMaksAsisten,
 } from '@/utils/validasi-form';
 import {
+  apakahWaktuSesiBentrok,
+  formatPesanBentrokSesi,
+  hitungWaktuSelesaiDefault,
+} from '@/utils/validasi-sesi';
+import {
   Timestamp,
   addDoc,
   collection,
@@ -29,6 +34,7 @@ import {
 
 const PANJANG_MAKS_NAMA = 100;
 const GRACE_PERIOD_MAKS_MENIT = 120;
+const JEDA_MINIMAL_LAB_MENIT = 10;
 
 export interface InputKelasAslab {
   namaPraktikum: string;
@@ -61,6 +67,12 @@ function keDate(nilai: unknown): Date | null {
     return (nilai as { toDate: () => Date }).toDate();
   }
   return null;
+}
+
+function jamKeMenit(jam: string): number | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(jam.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
 }
 
 function ekstrakKomponenNamaPraktikum(
@@ -164,10 +176,270 @@ function validasiBentrokUntukDaftarAsisten(
     if (bentrok) {
       return gagal(
         'JADWAL_BENTROK',
-        `Jadwal asisten bentrok dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
+        `Jadwal asisten bentrok untuk Asisten ${uidAsisten} dengan kelas ${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai} - ${bentrok.jamSelesai}).`,
       );
     }
   }
+  return null;
+}
+
+async function validasiBentrokUntukDaftarAsistenDenganIdentitas(
+  db: ReturnType<typeof getFirebaseServices>['db'],
+  asistenUids: string[],
+  kelasTarget: Pick<Kelas, 'idKelas' | 'hari' | 'jamMulai' | 'jamSelesai'>,
+  semuaKelasAktif: Kelas[],
+): Promise<Hasil | null> {
+  const hasilBentrok = validasiBentrokUntukDaftarAsisten(
+    asistenUids,
+    kelasTarget,
+    semuaKelasAktif,
+  );
+  if (!hasilBentrok || hasilBentrok.ok) return hasilBentrok;
+
+  for (const uidAsisten of asistenUids) {
+    const kelasBentrok = semuaKelasAktif
+      .filter((kelas) => ambilDaftarAsistenKelas(kelas).includes(uidAsisten))
+      .find((kelas) => cekBentrokJadwalKelas(kelasTarget, [kelas]));
+    if (!kelasBentrok) continue;
+
+    const profilSnap = await getDoc(doc(db, 'pengguna', uidAsisten));
+    const profil = profilSnap.data();
+    const namaAsisten =
+      typeof profil?.nama === 'string' && profil.nama.trim()
+        ? profil.nama.trim()
+        : uidAsisten;
+    const idAsisten =
+      typeof profil?.nim === 'string' && profil.nim.trim()
+        ? profil.nim.trim()
+        : uidAsisten;
+    const identitasAsisten =
+      namaAsisten === uidAsisten
+        ? uidAsisten
+        : `${namaAsisten} (${idAsisten})`;
+
+    return gagal(
+      'JADWAL_BENTROK',
+      `Jadwal asisten bentrok untuk Asisten ${identitasAsisten} dengan kelas ${kelasBentrok.namaPraktikum} (${kelasBentrok.hari} ${kelasBentrok.jamMulai} - ${kelasBentrok.jamSelesai}).`,
+    );
+  }
+
+  return hasilBentrok;
+}
+
+function validasiBentrokRuangLab(
+  kelasTarget: Pick<
+    Kelas,
+    'idKelas' | 'labId' | 'hari' | 'jamMulai' | 'jamSelesai'
+  >,
+  semuaKelasAktif: Kelas[],
+): Hasil | null {
+  const labTarget = normalisasiLabId(kelasTarget.labId);
+  const hariTarget = (kelasTarget.hari ?? '').trim().toLowerCase();
+  const mulaiBaru = kelasTarget.jamMulai
+    ? jamKeMenit(kelasTarget.jamMulai)
+    : null;
+  const selesaiBaru = kelasTarget.jamSelesai
+    ? jamKeMenit(kelasTarget.jamSelesai)
+    : null;
+
+  if (!labTarget || !hariTarget || mulaiBaru === null || selesaiBaru === null) {
+    return null;
+  }
+
+  for (const kelasLain of semuaKelasAktif) {
+    if (kelasTarget.idKelas && kelasLain.idKelas === kelasTarget.idKelas) {
+      continue;
+    }
+    if (normalisasiLabId(kelasLain.labId) !== labTarget) continue;
+    if ((kelasLain.hari ?? '').trim().toLowerCase() !== hariTarget) continue;
+    if (!kelasLain.jamMulai || !kelasLain.jamSelesai) continue;
+
+    const mulaiLama = jamKeMenit(kelasLain.jamMulai);
+    const selesaiLama = jamKeMenit(kelasLain.jamSelesai);
+    if (mulaiLama === null || selesaiLama === null) continue;
+
+    if (
+      mulaiBaru < selesaiLama + JEDA_MINIMAL_LAB_MENIT &&
+      selesaiBaru + JEDA_MINIMAL_LAB_MENIT > mulaiLama
+    ) {
+      return gagal(
+        'JADWAL_BENTROK',
+        `Ruang lab ${labTarget} bentrok atau jeda kurang dari ${JEDA_MINIMAL_LAB_MENIT} menit dengan kelas ${kelasLain.namaPraktikum} (${kelasLain.hari} ${kelasLain.jamMulai} - ${kelasLain.jamSelesai}).`,
+      );
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Mengecek bentrok pada sesi-sesi mendatang ('BELUM_DIBUKA' | 'DIBUKA') milik kelas `idKelas`
+ * ketika asisten atau lab pada master kelas diubah.
+ */
+async function validasiBentrokSesiMendatangKelas(
+  db: ReturnType<typeof getFirebaseServices>['db'],
+  idKelas: string,
+  asistenUidsFinal: string[],
+  labIdBaruJikaDiubah?: string | null,
+  semuaKelasAktif?: Kelas[],
+): Promise<Hasil | null> {
+  const [sesiKelasSnap, kelasIniSnap] = await Promise.all([
+    getDocs(query(collection(db, 'sesi'), where('kelasId', '==', idKelas))),
+    getDoc(doc(db, 'kelas', idKelas)),
+  ]);
+
+  const kelasAktifList = semuaKelasAktif ?? (await ambilSemuaKelasAktif(db));
+  const petaKelas = new Map(kelasAktifList.map((k) => [k.idKelas, k]));
+  const dataKelasIni = kelasIniSnap.data() ?? {};
+
+  const sesiMendatangIni: {
+    idSesi: string;
+    judul: string;
+    labId: string | null;
+    mulai: Date;
+    selesai: Date;
+  }[] = [];
+
+  for (const dok of sesiKelasSnap.docs) {
+    const d = dok.data();
+    if (d.diarsipkan === true) continue;
+    if (d.statusSesi !== 'BELUM_DIBUKA' && d.statusSesi !== 'DIBUKA') continue;
+    const mulai = keDate(d.waktuMulai);
+    if (!mulai) continue;
+    const selesai =
+      keDate(d.waktuSelesai) ??
+      hitungWaktuSelesaiDefault(
+        mulai,
+        typeof dataKelasIni.jamMulai === 'string'
+          ? dataKelasIni.jamMulai
+          : undefined,
+        typeof dataKelasIni.jamSelesai === 'string'
+          ? dataKelasIni.jamSelesai
+          : undefined,
+      );
+
+    sesiMendatangIni.push({
+      idSesi: dok.id,
+      judul: typeof d.judul === 'string' ? d.judul : '',
+      labId:
+        labIdBaruJikaDiubah !== undefined
+          ? normalisasiLabId(labIdBaruJikaDiubah)
+          : normalisasiLabId(d.labId) ??
+            normalisasiLabId(
+              typeof dataKelasIni.labId === 'string'
+                ? dataKelasIni.labId
+                : null,
+            ),
+      mulai,
+      selesai,
+    });
+  }
+
+  if (sesiMendatangIni.length === 0) {
+    return null;
+  }
+
+  const semuaSesiSnap = await getDocs(collection(db, 'sesi'));
+
+  for (const dokLain of semuaSesiSnap.docs) {
+    const dLain = dokLain.data();
+    if (dLain.diarsipkan === true) continue;
+    if (dLain.statusSesi !== 'BELUM_DIBUKA' && dLain.statusSesi !== 'DIBUKA') {
+      continue;
+    }
+    const kelasLainId = typeof dLain.kelasId === 'string' ? dLain.kelasId : '';
+    if (!kelasLainId || kelasLainId === idKelas) continue;
+
+    const mulaiLain = keDate(dLain.waktuMulai);
+    if (!mulaiLain) continue;
+    const infoKelasLain = petaKelas.get(kelasLainId);
+    const selesaiLain =
+      keDate(dLain.waktuSelesai) ??
+      hitungWaktuSelesaiDefault(
+        mulaiLain,
+        infoKelasLain?.jamMulai,
+        infoKelasLain?.jamSelesai,
+      );
+
+    for (const sesiIni of sesiMendatangIni) {
+      if (
+        !apakahWaktuSesiBentrok(
+          sesiIni.mulai,
+          sesiIni.selesai,
+          mulaiLain,
+          selesaiLain,
+        )
+      ) {
+        continue;
+      }
+
+      const labLainId =
+        normalisasiLabId(dLain.labId) ??
+        normalisasiLabId(infoKelasLain?.labId);
+      if (
+        sesiIni.labId &&
+        labLainId &&
+        sesiIni.labId === labLainId
+      ) {
+        const labSnap = await getDoc(doc(db, 'laboratorium', sesiIni.labId));
+        const namaLab =
+          labSnap.exists() && typeof labSnap.data()?.nama === 'string'
+            ? labSnap.data()!.nama
+            : sesiIni.labId;
+
+        return gagal(
+          'JADWAL_BENTROK',
+          formatPesanBentrokSesi({
+            jenis: 'LABORATORIUM',
+            namaSumberDaya: namaLab,
+            namaKelasPembanding: infoKelasLain?.namaPraktikum ?? kelasLainId,
+            judulSesiPembanding:
+              typeof dLain.judul === 'string' ? dLain.judul : '',
+            waktuMulaiPembanding: mulaiLain,
+            waktuSelesaiPembanding: selesaiLain,
+          }),
+        );
+      }
+
+      const asistenKelasLain = infoKelasLain
+        ? ambilDaftarAsistenKelas(infoKelasLain)
+        : [];
+      const asistenBentrok = asistenUidsFinal.find((uid) =>
+        asistenKelasLain.includes(uid),
+      );
+
+      if (asistenBentrok) {
+        const profilSnap = await getDoc(doc(db, 'pengguna', asistenBentrok));
+        const profilData = profilSnap.data();
+        const namaAsprak =
+          profilData &&
+          typeof profilData.nama === 'string' &&
+          profilData.nama.trim()
+            ? profilData.nama.trim()
+            : asistenBentrok;
+        const nimAsprak =
+          profilData &&
+          typeof profilData.nim === 'string' &&
+          profilData.nim.trim()
+            ? ` (${profilData.nim.trim()})`
+            : '';
+
+        return gagal(
+          'JADWAL_BENTROK',
+          formatPesanBentrokSesi({
+            jenis: 'ASPRAK',
+            namaSumberDaya: `${namaAsprak}${nimAsprak}`,
+            namaKelasPembanding: infoKelasLain?.namaPraktikum ?? kelasLainId,
+            judulSesiPembanding:
+              typeof dLain.judul === 'string' ? dLain.judul : '',
+            waktuMulaiPembanding: mulaiLain,
+            waktuSelesaiPembanding: selesaiLain,
+          }),
+        );
+      }
+    }
+  }
+
   return null;
 }
 
@@ -335,12 +607,20 @@ export async function tambahKelasAslab(input: InputKelasAslab): Promise<Hasil> {
 
   try {
     const semuaKelasAktif = await ambilSemuaKelasAktif(db);
-    const gagalBentrok = validasiBentrokUntukDaftarAsisten(
-      asistenUids,
-      { idKelas: '', hari, jamMulai, jamSelesai },
+    const gagalBentrokAsisten =
+      await validasiBentrokUntukDaftarAsistenDenganIdentitas(
+        db,
+        asistenUids,
+        { idKelas: '', hari, jamMulai, jamSelesai },
+        semuaKelasAktif,
+      );
+    if (gagalBentrokAsisten) return gagalBentrokAsisten;
+
+    const gagalBentrokLab = validasiBentrokRuangLab(
+      { idKelas: '', labId, hari, jamMulai, jamSelesai },
       semuaKelasAktif,
     );
-    if (gagalBentrok) return gagalBentrok;
+    if (gagalBentrokLab) return gagalBentrokLab;
 
     await addDoc(collection(db, 'kelas'), {
       namaPraktikum: nama,
@@ -524,6 +804,13 @@ export async function ubahKelasAslab(
     const jamSelesaiFinal =
       String(payload.jamSelesai ?? kelasSaatIni.jamSelesai ?? '').trim() ||
       hitungJamSelesaiOtomatis(jamMulaiFinal);
+    const labIdFinal = normalisasiLabId(
+      payload.labId !== undefined
+        ? (payload.labId as string | null)
+        : typeof kelasSaatIni.labId === 'string'
+          ? kelasSaatIni.labId
+          : null,
+    );
 
     if (
       payload.hari !== undefined ||
@@ -557,19 +844,58 @@ export async function ubahKelasAslab(
       );
     }
 
-    if (asistenUidsFinal.length > 0 && payload.diarsipkan !== true) {
+    if (payload.diarsipkan !== true) {
       const semuaKelasAktif = await ambilSemuaKelasAktif(db);
-      const gagalBentrok = validasiBentrokUntukDaftarAsisten(
-        asistenUidsFinal,
+
+      if (asistenUidsFinal.length > 0) {
+        const gagalBentrokAsisten =
+          await validasiBentrokUntukDaftarAsistenDenganIdentitas(
+            db,
+            asistenUidsFinal,
+            {
+              idKelas: id,
+              hari: hariFinal,
+              jamMulai: jamMulaiFinal,
+              jamSelesai: jamSelesaiFinal,
+            },
+            semuaKelasAktif,
+          );
+        if (gagalBentrokAsisten) return gagalBentrokAsisten;
+      }
+
+      const gagalBentrokLab = validasiBentrokRuangLab(
         {
           idKelas: id,
+          labId: labIdFinal,
           hari: hariFinal,
           jamMulai: jamMulaiFinal,
           jamSelesai: jamSelesaiFinal,
         },
         semuaKelasAktif,
       );
-      if (gagalBentrok) return gagalBentrok;
+      if (gagalBentrokLab) return gagalBentrokLab;
+
+      // Validasi sesi mendatang jika jadwal atau sumber daya kelas berubah
+      const jadwalKelasDiubah =
+        payload.hari !== undefined ||
+        payload.jamMulai !== undefined ||
+        payload.jamSelesai !== undefined;
+      if (
+        payload.asistenUids !== undefined ||
+        payload.labId !== undefined ||
+        jadwalKelasDiubah
+      ) {
+        const gagalBentrokSesi = await validasiBentrokSesiMendatangKelas(
+          db,
+          id,
+          asistenUidsFinal,
+          payload.labId !== undefined
+            ? labIdFinal
+            : undefined,
+          semuaKelasAktif,
+        );
+        if (gagalBentrokSesi) return gagalBentrokSesi;
+      }
     }
 
     await updateDoc(kelasRef, payload);
@@ -619,24 +945,53 @@ export async function pulihkanKelasAslab(idKelas: string): Promise<Hasil> {
 
     const asistenUids = ambilDaftarAsistenKelas({
       asistenUid: String(data.asistenUid ?? ''),
-      asistenUids: Array.isArray(data.asistenUids) ? data.asistenUids : undefined,
+      asistenUids: Array.isArray(data.asistenUids)
+        ? data.asistenUids
+        : undefined,
     });
 
+    const semuaKelasAktif = await ambilSemuaKelasAktif(db);
+
     if (asistenUids.length > 0) {
-      const semuaKelasAktif = await ambilSemuaKelasAktif(db);
-      const gagalBentrok = validasiBentrokUntukDaftarAsisten(
-        asistenUids,
-        {
-          idKelas: id,
-          hari: typeof data.hari === 'string' ? data.hari : undefined,
-          jamMulai: typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
-          jamSelesai:
-            typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
-        },
-        semuaKelasAktif,
-      );
-      if (gagalBentrok) return gagalBentrok;
+      const gagalBentrokAsisten =
+        await validasiBentrokUntukDaftarAsistenDenganIdentitas(
+          db,
+          asistenUids,
+          {
+            idKelas: id,
+            hari: typeof data.hari === 'string' ? data.hari : undefined,
+            jamMulai:
+              typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
+            jamSelesai:
+              typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
+          },
+          semuaKelasAktif,
+        );
+      if (gagalBentrokAsisten) return gagalBentrokAsisten;
     }
+
+    const gagalBentrokLab = validasiBentrokRuangLab(
+      {
+        idKelas: id,
+        labId: typeof data.labId === 'string' ? data.labId : null,
+        hari: typeof data.hari === 'string' ? data.hari : undefined,
+        jamMulai:
+          typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
+        jamSelesai:
+          typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
+      },
+      semuaKelasAktif,
+    );
+    if (gagalBentrokLab) return gagalBentrokLab;
+
+    const gagalBentrokSesi = await validasiBentrokSesiMendatangKelas(
+      db,
+      id,
+      asistenUids,
+      undefined,
+      semuaKelasAktif,
+    );
+    if (gagalBentrokSesi) return gagalBentrokSesi;
 
     await updateDoc(kelasRef, {
       diarsipkan: false,
@@ -684,7 +1039,9 @@ export async function pulihkanKelasAsisten(idKelas: string): Promise<Hasil> {
 
     const asistenUids = ambilDaftarAsistenKelas({
       asistenUid: String(data.asistenUid ?? ''),
-      asistenUids: Array.isArray(data.asistenUids) ? data.asistenUids : undefined,
+      asistenUids: Array.isArray(data.asistenUids)
+        ? data.asistenUids
+        : undefined,
     });
 
     if (!asistenUids.includes(user.uid)) {
@@ -695,18 +1052,43 @@ export async function pulihkanKelasAsisten(idKelas: string): Promise<Hasil> {
     }
 
     const semuaKelasAktif = await ambilSemuaKelasAktif(db);
-    const gagalBentrok = validasiBentrokUntukDaftarAsisten(
-      asistenUids,
+    const gagalBentrokAsisten =
+      await validasiBentrokUntukDaftarAsistenDenganIdentitas(
+        db,
+        asistenUids,
+        {
+          idKelas: id,
+          hari: typeof data.hari === 'string' ? data.hari : undefined,
+          jamMulai: typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
+          jamSelesai:
+            typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
+        },
+        semuaKelasAktif,
+      );
+    if (gagalBentrokAsisten) return gagalBentrokAsisten;
+
+    const gagalBentrokLab = validasiBentrokRuangLab(
       {
         idKelas: id,
+        labId: typeof data.labId === 'string' ? data.labId : null,
         hari: typeof data.hari === 'string' ? data.hari : undefined,
-        jamMulai: typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
+        jamMulai:
+          typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
         jamSelesai:
           typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
       },
       semuaKelasAktif,
     );
-    if (gagalBentrok) return gagalBentrok;
+    if (gagalBentrokLab) return gagalBentrokLab;
+
+    const gagalBentrokSesi = await validasiBentrokSesiMendatangKelas(
+      db,
+      id,
+      asistenUids,
+      undefined,
+      semuaKelasAktif,
+    );
+    if (gagalBentrokSesi) return gagalBentrokSesi;
 
     await updateDoc(kelasRef, {
       diarsipkan: false,
@@ -751,7 +1133,9 @@ export async function hapusKelasAslab(idKelas: string): Promise<Hasil> {
     }
 
     const [sesiSnap, anggotaSnap, presensiSnap, izinSnap] = await Promise.all([
-      getDocs(query(collection(db, 'sesi'), where('kelasId', '==', id), limit(1))),
+      getDocs(
+        query(collection(db, 'sesi'), where('kelasId', '==', id), limit(1)),
+      ),
       getDocs(
         query(
           collection(db, 'keanggotaan'),
@@ -759,8 +1143,12 @@ export async function hapusKelasAslab(idKelas: string): Promise<Hasil> {
           where('status', '==', 'AKTIF'),
         ),
       ),
-      getDocs(query(collection(db, 'presensi'), where('kelasId', '==', id), limit(1))),
-      getDocs(query(collection(db, 'izin'), where('kelasId', '==', id), limit(1))),
+      getDocs(
+        query(collection(db, 'presensi'), where('kelasId', '==', id), limit(1)),
+      ),
+      getDocs(
+        query(collection(db, 'izin'), where('kelasId', '==', id), limit(1)),
+      ),
     ]);
 
     if (!sesiSnap.empty) {
@@ -957,7 +1345,10 @@ export function listenKelasAsisten(
     (snapshot) => {
       hasilArray.clear();
       for (const docSnap of snapshot.docs) {
-        hasilArray.set(docSnap.id, petakanDokumenKelas(docSnap.id, docSnap.data()));
+        hasilArray.set(
+          docSnap.id,
+          petakanDokumenKelas(docSnap.id, docSnap.data()),
+        );
       }
       gabungDanKirim();
     },
@@ -969,7 +1360,10 @@ export function listenKelasAsisten(
     (snapshot) => {
       hasilTunggal.clear();
       for (const docSnap of snapshot.docs) {
-        hasilTunggal.set(docSnap.id, petakanDokumenKelas(docSnap.id, docSnap.data()));
+        hasilTunggal.set(
+          docSnap.id,
+          petakanDokumenKelas(docSnap.id, docSnap.data()),
+        );
       }
       gabungDanKirim();
     },

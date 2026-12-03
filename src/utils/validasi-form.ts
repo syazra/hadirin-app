@@ -4,6 +4,7 @@ import {
     MAKS_ASISTEN_PER_KELAS,
 } from '../constants/kelas';
 import type { Kelas } from '../types';
+import { JEDA_ANTAR_SESI_MENIT } from './validasi-sesi';
 
 export type InputIdentitas = {
   nama: string;
@@ -194,7 +195,10 @@ export function cekBentrokJadwalKelas(
       continue;
     }
 
-    if (mulaiBaru < selesaiLama && mulaiLama < selesaiBaru) {
+    if (
+      mulaiBaru < selesaiLama + JEDA_ANTAR_SESI_MENIT &&
+      selesaiBaru + JEDA_ANTAR_SESI_MENIT > mulaiLama
+    ) {
       return kelasLama;
     }
   }

@@ -1,7 +1,9 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   where,
@@ -31,12 +33,17 @@ import {
   validasiBarisPraktikan,
   type SlotJadwalKelas,
 } from '@/utils/bulk-parser';
-import { hitungJamSelesaiOtomatis } from '@/utils/validasi-form';
+import {
+  cekBentrokJadwalKelas,
+  hitungJamSelesaiOtomatis,
+} from '@/utils/validasi-form';
+import { cekBentrokPraktikanDiKelasTujuan } from './sesi-service';
 
 const KOLEKSI_KELAS = 'kelas';
 const KOLEKSI_LABORATORIUM = 'laboratorium';
 const MAKS_OPERASI_BATCH = 450;
 const TAHUN_SEKARANG = new Date().getFullYear();
+const TIMEOUT_IMPORT_PENGGUNA_MS = 20_000;
 
 export type OpsiSimpanBulk = {
   onProgress?: (diproses: number, total: number) => void;
@@ -66,11 +73,40 @@ type InfoLabAktif = {
 type SetString = Set<string>;
 type FirestoreInstance = ReturnType<typeof getFirebaseServices>['db'];
 
+class ErrorApiImportPengguna extends Error {
+  readonly alasan: AlasanGagal;
+
+  constructor(alasan: AlasanGagal, pesan: string) {
+    super(pesan);
+    this.name = 'ErrorApiImportPengguna';
+    this.alasan = alasan;
+  }
+}
+
 function gagalBulk(
   alasan: AlasanGagal,
   pesan: string,
 ): Hasil<HasilSimpanBulk> {
   return { ok: false, alasan, pesan };
+}
+
+function petakanErrorImportPengguna(
+  error: unknown,
+  pesanFallback: string,
+): Hasil<HasilSimpanBulk> {
+  if (error instanceof ErrorApiImportPengguna) {
+    return gagalBulk(error.alasan, error.message);
+  }
+  if (error instanceof Error && error.name === 'AbortError') {
+    return gagalBulk(
+      'TIMEOUT',
+      'Permintaan ke server import pengguna melebihi batas waktu. Periksa koneksi lalu coba lagi.',
+    );
+  }
+  return gagalBulk(
+    'JARINGAN',
+    error instanceof Error ? error.message : pesanFallback,
+  );
 }
 
 function cekTahunMinimalSekarang(tahunRaw: unknown): string | null {
@@ -92,7 +128,8 @@ function ambilUrlEndpointImportPengguna(): string {
 
   const proxyBase = process.env.EXPO_PUBLIC_GEMINI_PROXY_URL?.trim();
   if (!proxyBase) {
-    throw new Error(
+    throw new ErrorApiImportPengguna(
+      'TIDAK_DIKENAL',
       'EXPO_PUBLIC_GEMINI_PROXY_URL belum diatur untuk memanggil API import pengguna.',
     );
   }
@@ -372,34 +409,81 @@ async function panggilApiImportPengguna(
   payload: PayloadImportPengguna,
 ): Promise<ResponsImportPengguna> {
   if (!isFirebaseAvailable) {
-    throw new Error('Firebase Hadir.in saat ini hanya tersedia di Android.');
+    throw new ErrorApiImportPengguna(
+      'TIDAK_DIKENAL',
+      'Firebase Hadir.in saat ini hanya tersedia di Android.',
+    );
   }
 
   const { auth } = getFirebaseServices();
   const userAktif = auth.currentUser;
   if (!userAktif) {
-    throw new Error('Sesi login tidak ditemukan. Silakan masuk ulang.');
+    throw new ErrorApiImportPengguna(
+      'TIDAK_DIKENAL',
+      'Sesi login tidak ditemukan. Silakan masuk ulang.',
+    );
   }
 
   const idToken = await userAktif.getIdToken();
   const url = ambilUrlEndpointImportPengguna();
 
-  const respons = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify(payload),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, TIMEOUT_IMPORT_PENGGUNA_MS);
 
-  const data = (await respons
-    .json()
-    .catch(() => null)) as ResponsImportPengguna | null;
+  let respons: Response;
+  try {
+    respons = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new ErrorApiImportPengguna(
+        'TIMEOUT',
+        'Permintaan ke server import pengguna melebihi batas waktu. Periksa koneksi lalu coba lagi.',
+      );
+    }
+    throw new ErrorApiImportPengguna(
+      'JARINGAN',
+      error instanceof Error
+        ? error.message
+        : 'Gagal terhubung ke server import pengguna.',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 
-  if (!respons.ok || !data?.ok) {
-    throw new Error(
-      data?.pesan ?? `Gagal memproses import pengguna (HTTP ${respons.status}).`,
+  let data: ResponsImportPengguna | null = null;
+  try {
+    const teksMentah = await respons.text();
+    data = teksMentah.trim()
+      ? (JSON.parse(teksMentah) as ResponsImportPengguna)
+      : null;
+  } catch {
+    throw new ErrorApiImportPengguna(
+      'RESPONS_TIDAK_VALID',
+      `Server import pengguna mengembalikan respons tidak valid (HTTP ${respons.status}).`,
+    );
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new ErrorApiImportPengguna(
+      'RESPONS_TIDAK_VALID',
+      `Respons server import pengguna kosong atau tidak valid (HTTP ${respons.status}).`,
+    );
+  }
+
+  if (!respons.ok || !data.ok) {
+    throw new ErrorApiImportPengguna(
+      'TIDAK_DIKENAL',
+      data.pesan ?? `Gagal memproses import pengguna (HTTP ${respons.status}).`,
     );
   }
 
@@ -412,6 +496,100 @@ type ItemPayloadPraktikan = {
   nama: string;
   email: string;
 };
+
+async function cekBentrokJadwalRutinPraktikan(
+  db: FirestoreInstance,
+  uidPraktikan: string,
+  kelasIdTujuan: string,
+): Promise<string | null> {
+  const kelasTujuanSnap = await getDoc(doc(db, KOLEKSI_KELAS, kelasIdTujuan));
+  if (!kelasTujuanSnap.exists()) return null;
+
+  const dataTujuan = kelasTujuanSnap.data() ?? {};
+  const hariTujuan = String(dataTujuan.hari ?? '').trim();
+  const jamMulaiTujuan = String(dataTujuan.jamMulai ?? '').trim();
+  const jamSelesaiTujuan = String(dataTujuan.jamSelesai ?? '').trim();
+
+  if (!hariTujuan || !jamMulaiTujuan || !jamSelesaiTujuan) return null;
+
+  const keanggotaanSnap = await getDocs(
+    query(
+      collection(db, 'keanggotaan'),
+      where('uid', '==', uidPraktikan),
+      where('status', '==', 'AKTIF'),
+    ),
+  );
+
+  const kelasAktifDiikuti: {
+    idKelas: string;
+    namaPraktikum: string;
+    hari?: string;
+    jamMulai?: string;
+    jamSelesai?: string;
+    diarsipkan: boolean;
+  }[] = [];
+
+  for (const dokAnggota of keanggotaanSnap.docs) {
+    const dataAnggota = dokAnggota.data();
+    const peran = String(dataAnggota.peran ?? 'PRAKTIKAN').toUpperCase();
+    if (peran !== 'PRAKTIKAN') continue;
+
+    const kelasIdLain = String(dataAnggota.kelasId ?? '').trim();
+    if (!kelasIdLain || kelasIdLain === kelasIdTujuan) continue;
+
+    const kelasLainSnap = await getDoc(doc(db, KOLEKSI_KELAS, kelasIdLain));
+    if (!kelasLainSnap.exists()) continue;
+
+    const dataKelasLain = kelasLainSnap.data() ?? {};
+    if (dataKelasLain.diarsipkan === true) continue;
+
+    kelasAktifDiikuti.push({
+      idKelas: kelasIdLain,
+      namaPraktikum: String(dataKelasLain.namaPraktikum ?? kelasIdLain),
+      hari:
+        typeof dataKelasLain.hari === 'string' ? dataKelasLain.hari : undefined,
+      jamMulai:
+        typeof dataKelasLain.jamMulai === 'string'
+          ? dataKelasLain.jamMulai
+          : undefined,
+      jamSelesai:
+        typeof dataKelasLain.jamSelesai === 'string'
+          ? dataKelasLain.jamSelesai
+          : undefined,
+      diarsipkan: false,
+    });
+  }
+
+  const bentrokRutin = cekBentrokJadwalKelas(
+    {
+      idKelas: kelasIdTujuan,
+      hari: hariTujuan,
+      jamMulai: jamMulaiTujuan,
+      jamSelesai: jamSelesaiTujuan,
+    },
+    kelasAktifDiikuti,
+  );
+
+  if (bentrokRutin) {
+    const profilSnap = await getDoc(doc(db, 'pengguna', uidPraktikan));
+    const profil = profilSnap.data();
+    const namaPraktikan =
+      typeof profil?.nama === 'string' && profil.nama.trim()
+        ? profil.nama.trim()
+        : uidPraktikan;
+    const idPraktikan =
+      typeof profil?.nim === 'string' && profil.nim.trim()
+        ? profil.nim.trim()
+        : uidPraktikan;
+    const identitasPraktikan =
+      namaPraktikan === uidPraktikan
+        ? uidPraktikan
+        : `${namaPraktikan} (${idPraktikan})`;
+    return `Jadwal praktikan bentrok untuk Praktikan ${identitasPraktikan} dengan kelas ${bentrokRutin.namaPraktikum} (${bentrokRutin.hari} ${bentrokRutin.jamMulai} - ${bentrokRutin.jamSelesai}).`;
+  }
+
+  return null;
+}
 
 export async function simpanBulkPraktikan(
   kelasId: string,
@@ -430,8 +608,9 @@ export async function simpanBulkPraktikan(
     return { ok: true, data: hasil };
   }
 
+  const kelasIdBersih = kelasId.trim();
   const nimTerpakai: SetString = new Set();
-  const payloadValid: ItemPayloadPraktikan[] = [];
+  const payloadKandidat: ItemPayloadPraktikan[] = [];
 
   for (const baris of daftarBaris) {
     const raw = baris.data ?? {};
@@ -446,12 +625,80 @@ export async function simpanBulkPraktikan(
       continue;
     }
 
-    payloadValid.push({
+    payloadKandidat.push({
       nomorBaris: baris.nomorBaris,
       nim: String(raw.nim).trim(),
       nama: String(raw.nama).trim(),
       email: String(raw.email).trim().toLowerCase(),
     });
+  }
+
+  if (payloadKandidat.length === 0) {
+    opsi?.onProgress?.(daftarBaris.length, daftarBaris.length);
+    return { ok: true, data: hasil };
+  }
+
+  // Cek bentrok jadwal rutin kelas maupun sesi mendatang (±10 menit) bagi praktikan eksisting
+  const payloadValid: ItemPayloadPraktikan[] = [];
+  if (isFirebaseAvailable && kelasIdBersih) {
+    const { db } = getFirebaseServices();
+    for (const item of payloadKandidat) {
+      try {
+        const penggunaSnap = await getDocs(
+          query(
+            collection(db, 'pengguna'),
+            where('peran', '==', 'PRAKTIKAN'),
+            where('nim', '==', item.nim),
+            limit(1),
+          ),
+        );
+
+        if (!penggunaSnap.empty) {
+          const uidPraktikan = penggunaSnap.docs[0].id;
+          const pesanBentrokRutin = await cekBentrokJadwalRutinPraktikan(
+            db,
+            uidPraktikan,
+            kelasIdBersih,
+          );
+          if (pesanBentrokRutin) {
+            hasil.gagal += 1;
+            hasil.detailGagal.push({
+              nomorBaris: item.nomorBaris,
+              pesan: pesanBentrokRutin,
+            });
+            continue;
+          }
+
+          const cekBentrokSesi = await cekBentrokPraktikanDiKelasTujuan(
+            db,
+            uidPraktikan,
+            kelasIdBersih,
+          );
+          if (!cekBentrokSesi.ok) {
+            hasil.gagal += 1;
+            hasil.detailGagal.push({
+              nomorBaris: item.nomorBaris,
+              pesan: cekBentrokSesi.pesan,
+            });
+            continue;
+          }
+        }
+      } catch (error) {
+        hasil.gagal += 1;
+        hasil.detailGagal.push({
+          nomorBaris: item.nomorBaris,
+          pesan:
+            error instanceof Error
+              ? `Validasi bentrok gagal: ${error.message}`
+              : 'Validasi bentrok gagal. Baris tidak dikirim ke server.',
+        });
+        continue;
+      }
+
+      payloadValid.push(item);
+    }
+  } else {
+    payloadValid.push(...payloadKandidat);
   }
 
   if (payloadValid.length === 0) {
@@ -462,7 +709,7 @@ export async function simpanBulkPraktikan(
   try {
     const respons = await panggilApiImportPengguna({
       peranTarget: 'PRAKTIKAN',
-      kelasId: kelasId.trim(),
+      kelasId: kelasIdBersih,
       daftarPengguna: payloadValid,
     });
 
@@ -479,11 +726,9 @@ export async function simpanBulkPraktikan(
     opsi?.onProgress?.(daftarBaris.length, daftarBaris.length);
     return { ok: true, data: hasil };
   } catch (error) {
-    return gagalBulk(
-      'JARINGAN',
-      error instanceof Error
-        ? error.message
-        : 'Gagal menyimpan bulk praktikan.',
+    return petakanErrorImportPengguna(
+      error,
+      'Gagal menyimpan bulk praktikan.',
     );
   }
 }
@@ -577,11 +822,9 @@ export async function simpanBulkAsisten(
     opsi?.onProgress?.(daftarBaris.length, daftarBaris.length);
     return { ok: true, data: hasil };
   } catch (error) {
-    return gagalBulk(
-      'JARINGAN',
-      error instanceof Error
-        ? error.message
-        : 'Gagal menyimpan bulk asisten.',
+    return petakanErrorImportPengguna(
+      error,
+      'Gagal menyimpan bulk asisten.',
     );
   }
 }

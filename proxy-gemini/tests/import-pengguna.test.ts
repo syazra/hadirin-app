@@ -14,6 +14,7 @@ function buatMockFirebase(initial?: {
   pengguna?: Record<string, Record<string, unknown>>;
   kelas?: Record<string, Record<string, unknown>>;
   keanggotaan?: Record<string, Record<string, unknown>>;
+  sesi?: Record<string, Record<string, unknown>>;
 }) {
   const state: MockState = {
     authUsers: new Map(),
@@ -21,6 +22,7 @@ function buatMockFirebase(initial?: {
       ['pengguna', new Map()],
       ['kelas', new Map()],
       ['keanggotaan', new Map()],
+      ['sesi', new Map()],
     ]),
   };
 
@@ -40,6 +42,9 @@ function buatMockFirebase(initial?: {
   }
   for (const [id, data] of Object.entries(initial?.keanggotaan ?? {})) {
     state.collections.get('keanggotaan')!.set(id, { ...data });
+  }
+  for (const [id, data] of Object.entries(initial?.sesi ?? {})) {
+    state.collections.get('sesi')!.set(id, { ...data });
   }
 
   let autoUidCounter = 1;
@@ -509,5 +514,273 @@ describe('POST /api/import-pengguna', () => {
     // Pastikan akun asisten02 dan asisten03 di-rollback bersih saat gagal penugasan kelas
     assert.equal(state.authUsers.has('asisten02@hadirin.test'), false);
     assert.equal(state.authUsers.has('asisten03@hadirin.test'), false);
+  });
+
+  it('menolak PRAKTIKAN pada server saat jadwal rutin kelas berjarak kurang dari 10 menit', async () => {
+    const { handler, state } = buatMockFirebase({
+      authUsers: [
+        {
+          uid: 'uid-praktikan',
+          email: 'praktikan01@hadirin.test',
+          displayName: 'Praktikan Uji',
+        },
+      ],
+      pengguna: {
+        'aslab-01': { peran: 'ASLAB', nama: 'Admin Lab' },
+        'uid-praktikan': {
+          peran: 'PRAKTIKAN',
+          nim: '24060124130088',
+          nama: 'Praktikan Uji',
+          email: 'praktikan01@hadirin.test',
+        },
+      },
+      kelas: {
+        target: {
+          namaPraktikum: 'Algoritma C1 - 2026',
+          mataKuliah: 'Algoritma',
+          kodeKelas: 'C1',
+          tahun: 2026,
+          hari: 'Senin',
+          jamMulai: '10:09',
+          jamSelesai: '12:09',
+          asistenUids: [],
+          diarsipkan: false,
+        },
+        existing: {
+          namaPraktikum: 'Struktur Data A1 - 2026',
+          mataKuliah: 'Struktur Data',
+          kodeKelas: 'A1',
+          tahun: 2026,
+          hari: 'Senin',
+          jamMulai: '08:00',
+          jamSelesai: '10:00',
+          asistenUids: [],
+          diarsipkan: false,
+        },
+      },
+      keanggotaan: {
+        existing: {
+          kelasId: 'existing',
+          uid: 'uid-praktikan',
+          peran: 'PRAKTIKAN',
+          status: 'AKTIF',
+        },
+      },
+    });
+
+    const response = await handler(
+      buatRequestJson({
+        peranTarget: 'PRAKTIKAN',
+        kelasId: 'target',
+        daftarPengguna: [
+          {
+            nomorBaris: 2,
+            nim: '24060124130088',
+            nama: 'Praktikan Uji',
+            email: 'praktikan01@hadirin.test',
+          },
+        ],
+      }),
+    );
+    const json = (await response.json()) as {
+      data: { berhasil: number; gagal: number; detailGagal: Array<{ pesan: string }> };
+    };
+
+    assert.equal(json.data.berhasil, 0);
+    assert.equal(json.data.gagal, 1);
+    assert.match(json.data.detailGagal[0].pesan, /jadwal praktikan bentrok/i);
+    assert.match(json.data.detailGagal[0].pesan, /Praktikan Uji/i);
+    assert.match(json.data.detailGagal[0].pesan, /24060124130088/);
+    assert.equal(state.collections.get('keanggotaan')!.has('target_uid-praktikan'), false);
+  });
+
+  it('menolak PRAKTIKAN pada server saat sesi mendatang kelas berbeda berbenturan', async () => {
+    const mulai = new Date('2026-12-07T08:00:00+07:00');
+    const selesai = new Date('2026-12-07T10:00:00+07:00');
+    const { handler, state } = buatMockFirebase({
+      authUsers: [
+        {
+          uid: 'uid-praktikan',
+          email: 'praktikan01@hadirin.test',
+          displayName: 'Praktikan Uji',
+        },
+      ],
+      pengguna: {
+        'aslab-01': { peran: 'ASLAB', nama: 'Admin Lab' },
+        'uid-praktikan': {
+          peran: 'PRAKTIKAN',
+          nim: '24060124130088',
+          nama: 'Praktikan Uji',
+          email: 'praktikan01@hadirin.test',
+        },
+      },
+      kelas: {
+        target: {
+          namaPraktikum: 'Algoritma C1 - 2026',
+          mataKuliah: 'Algoritma',
+          kodeKelas: 'C1',
+          tahun: 2026,
+          hari: 'Selasa',
+          jamMulai: '08:00',
+          jamSelesai: '10:00',
+          asistenUids: [],
+          diarsipkan: false,
+        },
+        existing: {
+          namaPraktikum: 'Struktur Data A1 - 2026',
+          mataKuliah: 'Struktur Data',
+          kodeKelas: 'A1',
+          tahun: 2026,
+          hari: 'Rabu',
+          jamMulai: '08:00',
+          jamSelesai: '10:00',
+          asistenUids: [],
+          diarsipkan: false,
+        },
+      },
+      keanggotaan: {
+        existing: {
+          kelasId: 'existing',
+          uid: 'uid-praktikan',
+          peran: 'PRAKTIKAN',
+          status: 'AKTIF',
+        },
+      },
+      sesi: {
+        'target-sesi': {
+          kelasId: 'target',
+          judul: 'Pertemuan Target',
+          waktuMulai: mulai,
+          waktuSelesai: selesai,
+          statusSesi: 'BELUM_DIBUKA',
+        },
+        'existing-sesi': {
+          kelasId: 'existing',
+          judul: 'Pertemuan Pembanding',
+          waktuMulai: mulai,
+          waktuSelesai: selesai,
+          statusSesi: 'DIBUKA',
+          diarsipkan: false,
+        },
+      },
+    });
+
+    const response = await handler(
+      buatRequestJson({
+        peranTarget: 'PRAKTIKAN',
+        kelasId: 'target',
+        daftarPengguna: [
+          {
+            nomorBaris: 2,
+            nim: '24060124130088',
+            nama: 'Praktikan Uji',
+            email: 'praktikan01@hadirin.test',
+          },
+        ],
+      }),
+    );
+    const json = (await response.json()) as {
+      data: { berhasil: number; gagal: number; detailGagal: Array<{ pesan: string }> };
+    };
+
+    assert.equal(json.data.berhasil, 0);
+    assert.equal(json.data.gagal, 1);
+    assert.match(json.data.detailGagal[0].pesan, /bentrok sesi praktikan/i);
+    assert.match(json.data.detailGagal[0].pesan, /Praktikan Uji \(24060124130088\)/);
+    assert.match(json.data.detailGagal[0].pesan, /Pertemuan Pembanding/);
+    assert.equal(state.collections.get('keanggotaan')!.has('target_uid-praktikan'), false);
+  });
+
+  it('menolak ASISTEN pada server saat sesi aktual kelas tujuan bertabrakan', async () => {
+    const mulai = new Date('2026-12-07T08:00:00+07:00');
+    const selesai = new Date('2026-12-07T10:00:00+07:00');
+    const { handler, state } = buatMockFirebase({
+      authUsers: [
+        {
+          uid: 'uid-asisten',
+          email: 'asisten01@hadirin.test',
+          displayName: 'Asisten Uji',
+        },
+      ],
+      pengguna: {
+        'aslab-01': { peran: 'ASLAB', nama: 'Admin Lab' },
+        'uid-asisten': {
+          peran: 'ASISTEN',
+          nim: '24060123140011',
+          nama: 'Asisten Uji',
+          email: 'asisten01@hadirin.test',
+        },
+      },
+      kelas: {
+        target: {
+          namaPraktikum: 'Algoritma C1 - 2026',
+          mataKuliah: 'Algoritma',
+          kodeKelas: 'C1',
+          tahun: 2026,
+          hari: 'Selasa',
+          jamMulai: '08:00',
+          jamSelesai: '10:00',
+          asistenUid: '',
+          asistenUids: [],
+          diarsipkan: false,
+        },
+        existing: {
+          namaPraktikum: 'Struktur Data A1 - 2026',
+          mataKuliah: 'Struktur Data',
+          kodeKelas: 'A1',
+          tahun: 2026,
+          hari: 'Rabu',
+          jamMulai: '08:00',
+          jamSelesai: '10:00',
+          asistenUid: 'uid-asisten',
+          asistenUids: ['uid-asisten'],
+          diarsipkan: false,
+        },
+      },
+      sesi: {
+        'target-sesi': {
+          kelasId: 'target',
+          judul: 'Pertemuan Target',
+          waktuMulai: mulai,
+          waktuSelesai: selesai,
+          statusSesi: 'BELUM_DIBUKA',
+          diarsipkan: false,
+        },
+        'existing-sesi': {
+          kelasId: 'existing',
+          judul: 'Pertemuan Pembanding',
+          waktuMulai: mulai,
+          waktuSelesai: selesai,
+          statusSesi: 'DIBUKA',
+        },
+      },
+    });
+
+    const response = await handler(
+      buatRequestJson({
+        peranTarget: 'ASISTEN',
+        daftarPengguna: [
+          {
+            nomorBaris: 2,
+            nim: '24060123140011',
+            nama: 'Asisten Uji',
+            email: 'asisten01@hadirin.test',
+            mataKuliah: 'Algoritma',
+            kodeKelas: 'C1',
+            tahun: 2026,
+          },
+        ],
+      }),
+    );
+    const json = (await response.json()) as {
+      data: { berhasil: number; gagal: number; detailGagal: Array<{ pesan: string }> };
+    };
+
+    assert.equal(json.data.berhasil, 0);
+    assert.equal(json.data.gagal, 1);
+    assert.match(json.data.detailGagal[0].pesan, /bentrok sesi asisten/i);
+    assert.match(json.data.detailGagal[0].pesan, /Asisten Uji \(24060123140011\)/);
+    assert.match(json.data.detailGagal[0].pesan, /Pertemuan Pembanding/);
+    assert.deepEqual(state.collections.get('kelas')!.get('target')!.asistenUids, []);
   });
 });

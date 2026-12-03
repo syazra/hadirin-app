@@ -176,7 +176,11 @@ function SesiFormSheetIsi({
     kelas?.jamSelesai?.trim() ||
     (jamMulaiKelas ? hitungJamSelesaiOtomatis(jamMulaiKelas) : '');
 
-  const sesiAktifEksisting = sesiEksisting.filter((s) => !s.diarsipkan);
+  const sesiAktifEksisting = sesiEksisting.filter(
+    (s) =>
+      !s.diarsipkan &&
+      (s.statusSesi === 'BELUM_DIBUKA' || s.statusSesi === 'DIBUKA'),
+  );
   const tanggalSudahTerpakai = new Set(
     sesiAktifEksisting.map((s) => formatTanggalInputIso(s.waktuMulai)),
   );
@@ -231,16 +235,31 @@ function SesiFormSheetIsi({
     return new Date(waktuMulai.getTime() + 2 * 60 * 60 * 1000);
   });
   const [errorLokal, setErrorLokal] = useState<string | null>(null);
-  const { daftarLaboratorium, loading: loadingLab, error: errorLab } =
-    useLaboratorium();
+  const [sembunyikanErrorServer, setSembunyikanErrorServer] = useState(false);
+  const [prevErrorPesan, setPrevErrorPesan] = useState(errorPesan);
+
+  if (errorPesan !== prevErrorPesan) {
+    setPrevErrorPesan(errorPesan);
+    setSembunyikanErrorServer(false);
+  }
+
+  const resetSemuaError = () => {
+    setErrorLokal(null);
+    setSembunyikanErrorServer(true);
+  };
+
+  const {
+    daftarLaboratorium,
+    loading: loadingLab,
+    error: errorLab,
+  } = useLaboratorium();
   const labAktif = daftarLaboratorium.filter((lab) => lab.aktif);
   const labKelas = daftarLaboratorium.find((lab) => lab.idLab === kelas?.labId);
 
   const tanggalTerparsing = parseTanggalIso(tanggalMulaiTeks);
   const tanggalEfektif = tanggalTerparsing ?? tanggalMulaiPertemuan;
   const hariTerpilih = HARI_INDONESIA[tanggalEfektif.getDay()];
-  const formatTanggalInvalid =
-    mode === 'tambah' && tanggalTerparsing === null;
+  const formatTanggalInvalid = mode === 'tambah' && tanggalTerparsing === null;
   const hariTidakSesuaiKelas =
     mode === 'tambah' &&
     !formatTanggalInvalid &&
@@ -254,11 +273,7 @@ function SesiFormSheetIsi({
     jumlahPertemuanAngka <= 24;
 
   const daftarTanggalBentrok: string[] = (() => {
-    if (
-      mode !== 'tambah' ||
-      !tanggalTerparsing ||
-      !jumlahPertemuanValid
-    ) {
+    if (mode !== 'tambah' || !tanggalTerparsing || !jumlahPertemuanValid) {
       return [];
     }
     const bentrok: string[] = [];
@@ -304,6 +319,7 @@ function SesiFormSheetIsi({
 
   const terapkanTanggalBaru = (tanggalBaru: Date) => {
     const bersih = awalHariLokal(tanggalBaru);
+    setSembunyikanErrorServer(true);
     setTanggalMulaiPertemuan(bersih);
     setTanggalMulaiTeks(formatTanggalInputIso(bersih));
     validasiTanggalBaru(bersih);
@@ -311,6 +327,7 @@ function SesiFormSheetIsi({
 
   const handleUbahTeksTanggal = (teks: string) => {
     setTanggalMulaiTeks(teks);
+    setSembunyikanErrorServer(true);
     const parsed = parseTanggalIso(teks);
     if (!parsed) {
       setErrorLokal('Format tanggal harus YYYY-MM-DD (contoh: 2026-12-07).');
@@ -400,6 +417,7 @@ function SesiFormSheetIsi({
       }
 
       setErrorLokal(null);
+      setSembunyikanErrorServer(false);
       onSubmit({
         modeBuat: 'mingguan',
         judulAwalan: awalanRapi,
@@ -441,6 +459,7 @@ function SesiFormSheetIsi({
     }
 
     setErrorLokal(null);
+    setSembunyikanErrorServer(false);
     onSubmit({
       modeBuat: 'ubah',
       judul: judulRapi,
@@ -455,7 +474,8 @@ function SesiFormSheetIsi({
     ? nomorPertemuanBerikutnya + jumlahPertemuanAngka - 1
     : nomorPertemuanBerikutnya;
 
-  const pesanError = errorLokal ?? errorPesan;
+  const pesanError =
+    errorLokal ?? (!sembunyikanErrorServer ? errorPesan : null);
   const tombolSimpanNonaktif =
     loading ||
     loadingLab ||
@@ -479,7 +499,7 @@ function SesiFormSheetIsi({
             value={judul}
             onChangeText={(teks) => {
               setJudul(teks);
-              setErrorLokal(null);
+              resetSemuaError();
             }}
             accessibilityLabel="Judul sesi"
             placeholder={
@@ -502,7 +522,7 @@ function SesiFormSheetIsi({
                 value={jumlahPertemuanTeks}
                 onChangeText={(teks) => {
                   setJumlahPertemuanTeks(teks.replace(/[^\d]/g, ''));
-                  setErrorLokal(null);
+                  resetSemuaError();
                 }}
                 keyboardType="number-pad"
                 accessibilityLabel="Jumlah pertemuan"
@@ -674,7 +694,9 @@ function SesiFormSheetIsi({
               ) : errorLab ? (
                 <Text style={styles.errorText}>{errorLab}</Text>
               ) : labAktif.length === 0 ? (
-                <Text style={styles.errorText}>Belum ada laboratorium aktif.</Text>
+                <Text style={styles.errorText}>
+                  Belum ada laboratorium aktif.
+                </Text>
               ) : (
                 labAktif.map((lab) => {
                   const selected = labId === lab.idLab;
@@ -684,7 +706,7 @@ function SesiFormSheetIsi({
                       disabled={loading}
                       onPress={() => {
                         setLabId(lab.idLab);
-                        setErrorLokal(null);
+                        resetSemuaError();
                       }}
                       style={[
                         styles.labOption,
@@ -725,7 +747,7 @@ function SesiFormSheetIsi({
               nonaktif={loading}
               onUbah={(waktu) => {
                 setWaktuMulai(waktu);
-                setErrorLokal(null);
+                resetSemuaError();
               }}
             />
 
@@ -740,18 +762,23 @@ function SesiFormSheetIsi({
               nonaktif={loading}
               onUbah={(waktu) => {
                 setWaktuSelesai(waktu);
-                setErrorLokal(null);
+                resetSemuaError();
               }}
             />
 
             <Text style={styles.labOptionText}>
-              Durasi maksimal 2 jam. Sesi harus selesai paling lambat pukul 20.00 WIB.
+              Durasi maksimal 2 jam. Sesi harus selesai paling lambat pukul 20.00
+              WIB.
             </Text>
           </>
         )}
 
         {pesanError ? (
-          <View style={styles.errorBox}>
+          <View
+            style={styles.errorBox}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+          >
             <Text style={styles.errorText}>{pesanError}</Text>
           </View>
         ) : null}
@@ -1012,6 +1039,7 @@ const styles = StyleSheet.create({
   errorText: {
     fontFamily: Fonts.sansMedium,
     fontSize: 12.5,
+    lineHeight: 18,
     color: Colors.light.danger,
   },
   actions: {
