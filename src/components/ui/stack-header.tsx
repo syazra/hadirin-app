@@ -1,11 +1,4 @@
-import type { ReactNode } from 'react';
-import type { NativeStackHeaderItemProps } from 'expo-router';
-import {
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconArrowLeft } from '@/components/ui/icons';
@@ -18,7 +11,6 @@ export interface StackHeaderProps {
   };
   options: {
     title?: string;
-    headerRight?: (props: NativeStackHeaderItemProps) => ReactNode;
   };
   back?: unknown;
 }
@@ -53,7 +45,6 @@ export function StackHeader({ navigation, options, back }: StackHeaderProps) {
       <Text style={styles.headerTitleLeft} numberOfLines={1}>
         {options.title ?? ''}
       </Text>
-      {options.headerRight?.({})}
     </View>
   );
 }
