@@ -231,10 +231,8 @@ service cloud.firestore {
         && teksValid(data.judul, 100)
         && teksValid(data.lokasi, 100)
         && data.waktuMulai is timestamp
-        && (
-          data.waktuSelesai == null
-          || (data.waktuSelesai is timestamp && data.waktuSelesai > data.waktuMulai)
-        )
+        && data.waktuSelesai is timestamp
+        && data.waktuSelesai > data.waktuMulai
         && data.statusSesi in ['BELUM_DIBUKA', 'DIBUKA', 'DITUTUP']
         && (!('openedAt' in data) || data.openedAt == null || data.openedAt is timestamp)
         && (!('closedAt' in data) || data.closedAt == null || data.closedAt is timestamp)

@@ -1,4 +1,5 @@
 import { getIdToken } from '@react-native-firebase/auth';
+import { validasiRentangOperasional } from '@/utils/validasi-sesi';
 import * as Crypto from 'expo-crypto';
 
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
@@ -228,18 +229,13 @@ function validasiRentangWaktu(
     if (!isDateValid(waktuMulai)) {
         return gagal('INPUT_TIDAK_VALID', 'Waktu mulai sesi tidak valid.');
     }
-
     if (!isDateValid(waktuSelesai)) {
         return gagal('INPUT_TIDAK_VALID', 'Waktu selesai sesi wajib diisi dan harus valid.');
     }
-
-    if (waktuSelesai.getTime() <= waktuMulai.getTime()) {
-        return gagal(
-            'INPUT_TIDAK_VALID',
-            'Waktu selesai harus lebih besar dari waktu mulai.',
-        );
+    const errorOperasional = validasiRentangOperasional(waktuMulai, waktuSelesai);
+    if (errorOperasional) {
+        return gagal('INPUT_TIDAK_VALID', errorOperasional);
     }
-
     return null;
 }
 

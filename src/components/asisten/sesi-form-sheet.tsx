@@ -11,6 +11,7 @@ import { SesiWaktuPicker } from '@/components/asisten/sesi-waktu-picker';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { IconCheck, IconClock } from '@/components/ui/icons';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
+import { validasiRentangOperasional } from '@/utils/validasi-sesi';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
 import type { Kelas, Sesi } from '@/types';
 import { hitungJamSelesaiOtomatis } from '@/utils/validasi-form';
@@ -434,9 +435,10 @@ function SesiFormSheetIsi({
       return;
     }
 
-    if (!waktuSelesai || waktuSelesai.getTime() <= waktuMulai.getTime()) {
-      setErrorLokal('Waktu selesai harus lebih besar dari waktu mulai.');
-      return;
+    const errorWaktu = validasiRentangOperasional(waktuMulai, waktuSelesai);
+    if (errorWaktu) {
+        setErrorLokal(errorWaktu);
+        return;
     }
 
     setErrorLokal(null);
@@ -728,6 +730,10 @@ function SesiFormSheetIsi({
               }}
             />
 
+            <Text style={styles.labOptionText}>
+              Jam mulai hanya pukul 08.00–18.00 WIB.
+            </Text>
+
             <SesiWaktuPicker
               label="Waktu Selesai (Wajib)"
               nilai={waktuSelesai}
@@ -738,8 +744,10 @@ function SesiFormSheetIsi({
                 setErrorLokal(null);
               }}
             />
-          </>
-        )}
+
+        <Text style={styles.labOptionText}>
+          Durasi maksimal 2 jam. Sesi harus selesai paling lambat pukul 20.00 WIB.
+        </Text>
 
         {pesanError ? (
           <View style={styles.errorBox}>
