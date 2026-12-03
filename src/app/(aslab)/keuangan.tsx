@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   statusDropdown: {
-    width: 210,
+    width: 136,
   },
   centered: {
     flex: 1,
@@ -236,10 +236,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   sectionTitle: {
+    flex: 1,
     fontFamily: Fonts.sansBold,
-    fontSize: 16,
+    fontSize: 15,
     color: Colors.light.text,
   },
   countText: {
