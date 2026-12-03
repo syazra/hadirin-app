@@ -32,6 +32,8 @@ const state = {
   writesCount: 0,
   fetchCalls: [],
   failNextGetDocs: false,
+  fetchError: null,
+  fetchRawText: null,
   fetchResponse: {
     ok: true,
     status: 200,
@@ -61,6 +63,8 @@ function resetState() {
   state.writesCount = 0;
   state.fetchCalls = [];
   state.failNextGetDocs = false;
+  state.fetchError = null;
+  state.fetchRawText = null;
   state.fetchResponse = {
     ok: true,
     status: 200,
@@ -286,12 +290,24 @@ global.fetch = async (url, options) => {
     url: String(url),
     method: options?.method ?? 'GET',
     headers: options?.headers ?? {},
+    hasSignal: Boolean(options?.signal),
     body: options?.body ? JSON.parse(String(options.body)) : null,
   });
+
+  if (state.fetchError) {
+    throw state.fetchError;
+  }
+
+  const rawText =
+    state.fetchRawText !== null
+      ? state.fetchRawText
+      : JSON.stringify(state.fetchResponse.body);
+
   return {
     ok: state.fetchResponse.ok,
     status: state.fetchResponse.status,
-    json: async () => state.fetchResponse.body,
+    text: async () => rawText,
+    json: async () => JSON.parse(rawText),
   };
 };
 
@@ -377,8 +393,8 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
   it('menyimpan baris KELAS_LAB baru beserta hari, jamMulai, jamSelesai dan menolak duplikat di Firestore', async () => {
     const csv = [
       'mataKuliah,kodeKelas,tahun,hari,jamMulai,jamSelesai,kodeLab,gracePeriodMenit',
-      'Jaringan Komputer,C1,2026,Senin,08:00,10:00,B,15', // sudah ada di seed kelas -> gagal saat simpan
-      'Jaringan Komputer,C2,2026,Selasa,13:00,15:00,B,15', // baru -> berhasil
+      'Jaringan Komputer,C1,2026,Senin,08:00,10:00,B,15',
+      'Jaringan Komputer,C2,2026,Selasa,13:00,15:00,B,15',
     ].join('\n');
 
     const baris = parseBulkKelasLab(csv);
@@ -403,7 +419,7 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     assert.equal(kelasBaru.nominalDenda, 5000);
   });
 
-  it('mengirim baris PRAKTIKAN valid ke /api/import-pengguna tanpa mengubah jadwal/sesi', async () => {
+  it('mengirim baris PRAKTIKAN valid ke /api/import-pengguna beserta AbortSignal tanpa mengubah jadwal/sesi', async () => {
     const csv = [
       'nim,nama,email',
       '24060124130088,Syafira Azka Ramadhani,praktikan01@hadirin.test',
@@ -420,6 +436,7 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     }
 
     assert.equal(state.fetchCalls.length, 1);
+    assert.equal(state.fetchCalls[0].hasSignal, true);
     assert.equal(
       state.fetchCalls[0].url,
       'https://proxy.hadirin.test/api/import-pengguna',
@@ -431,6 +448,41 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
       state.fetchCalls[0].body.daftarPengguna[0].nim,
       '24060124130088',
     );
+  });
+
+  it('memetakan AbortError ke TIMEOUT, kegagalan fetch ke JARINGAN, dan HTML 502 ke RESPONS_TIDAK_VALID', async () => {
+    const baris = parseBulkPraktikan(
+      'nim,nama,email\n24060124130088,Syafira Azka Ramadhani,praktikan01@hadirin.test',
+    );
+
+    // 1. Timeout (AbortError)
+    const abortErr = new Error('The operation was aborted.');
+    abortErr.name = 'AbortError';
+    state.fetchError = abortErr;
+    const hasilTimeout = await simpanBulkPraktikan('kelas-jarkom-c1', baris);
+    assert.equal(hasilTimeout.ok, false);
+    if (!hasilTimeout.ok) {
+      assert.equal(hasilTimeout.alasan, 'TIMEOUT');
+    }
+
+    // 2. Network error
+    state.fetchError = new TypeError('Network request failed');
+    const hasilJaringan = await simpanBulkPraktikan('kelas-jarkom-c1', baris);
+    assert.equal(hasilJaringan.ok, false);
+    if (!hasilJaringan.ok) {
+      assert.equal(hasilJaringan.alasan, 'JARINGAN');
+    }
+
+    // 3. Respons non-JSON (HTML 502 Bad Gateway)
+    state.fetchError = null;
+    state.fetchResponse.ok = false;
+    state.fetchResponse.status = 502;
+    state.fetchRawText = '<html><body>502 Bad Gateway</body></html>';
+    const hasilNonJson = await simpanBulkPraktikan('kelas-jarkom-c1', baris);
+    assert.equal(hasilNonJson.ok, false);
+    if (!hasilNonJson.ok) {
+      assert.equal(hasilNonJson.alasan, 'RESPONS_TIDAK_VALID');
+    }
   });
 
   it('tidak mengirim praktikan ke API jika validasi bentrok klien gagal', async () => {

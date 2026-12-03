@@ -43,6 +43,7 @@ const KOLEKSI_KELAS = 'kelas';
 const KOLEKSI_LABORATORIUM = 'laboratorium';
 const MAKS_OPERASI_BATCH = 450;
 const TAHUN_SEKARANG = new Date().getFullYear();
+const TIMEOUT_IMPORT_PENGGUNA_MS = 20_000;
 
 export type OpsiSimpanBulk = {
   onProgress?: (diproses: number, total: number) => void;
@@ -72,11 +73,40 @@ type InfoLabAktif = {
 type SetString = Set<string>;
 type FirestoreInstance = ReturnType<typeof getFirebaseServices>['db'];
 
+class ErrorApiImportPengguna extends Error {
+  readonly alasan: AlasanGagal;
+
+  constructor(alasan: AlasanGagal, pesan: string) {
+    super(pesan);
+    this.name = 'ErrorApiImportPengguna';
+    this.alasan = alasan;
+  }
+}
+
 function gagalBulk(
   alasan: AlasanGagal,
   pesan: string,
 ): Hasil<HasilSimpanBulk> {
   return { ok: false, alasan, pesan };
+}
+
+function petakanErrorImportPengguna(
+  error: unknown,
+  pesanFallback: string,
+): Hasil<HasilSimpanBulk> {
+  if (error instanceof ErrorApiImportPengguna) {
+    return gagalBulk(error.alasan, error.message);
+  }
+  if (error instanceof Error && error.name === 'AbortError') {
+    return gagalBulk(
+      'TIMEOUT',
+      'Permintaan ke server import pengguna melebihi batas waktu. Periksa koneksi lalu coba lagi.',
+    );
+  }
+  return gagalBulk(
+    'JARINGAN',
+    error instanceof Error ? error.message : pesanFallback,
+  );
 }
 
 function cekTahunMinimalSekarang(tahunRaw: unknown): string | null {
@@ -98,7 +128,8 @@ function ambilUrlEndpointImportPengguna(): string {
 
   const proxyBase = process.env.EXPO_PUBLIC_GEMINI_PROXY_URL?.trim();
   if (!proxyBase) {
-    throw new Error(
+    throw new ErrorApiImportPengguna(
+      'TIDAK_DIKENAL',
       'EXPO_PUBLIC_GEMINI_PROXY_URL belum diatur untuk memanggil API import pengguna.',
     );
   }
@@ -378,34 +409,81 @@ async function panggilApiImportPengguna(
   payload: PayloadImportPengguna,
 ): Promise<ResponsImportPengguna> {
   if (!isFirebaseAvailable) {
-    throw new Error('Firebase Hadir.in saat ini hanya tersedia di Android.');
+    throw new ErrorApiImportPengguna(
+      'TIDAK_DIKENAL',
+      'Firebase Hadir.in saat ini hanya tersedia di Android.',
+    );
   }
 
   const { auth } = getFirebaseServices();
   const userAktif = auth.currentUser;
   if (!userAktif) {
-    throw new Error('Sesi login tidak ditemukan. Silakan masuk ulang.');
+    throw new ErrorApiImportPengguna(
+      'TIDAK_DIKENAL',
+      'Sesi login tidak ditemukan. Silakan masuk ulang.',
+    );
   }
 
   const idToken = await userAktif.getIdToken();
   const url = ambilUrlEndpointImportPengguna();
 
-  const respons = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify(payload),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, TIMEOUT_IMPORT_PENGGUNA_MS);
 
-  const data = (await respons
-    .json()
-    .catch(() => null)) as ResponsImportPengguna | null;
+  let respons: Response;
+  try {
+    respons = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new ErrorApiImportPengguna(
+        'TIMEOUT',
+        'Permintaan ke server import pengguna melebihi batas waktu. Periksa koneksi lalu coba lagi.',
+      );
+    }
+    throw new ErrorApiImportPengguna(
+      'JARINGAN',
+      error instanceof Error
+        ? error.message
+        : 'Gagal terhubung ke server import pengguna.',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 
-  if (!respons.ok || !data?.ok) {
-    throw new Error(
-      data?.pesan ?? `Gagal memproses import pengguna (HTTP ${respons.status}).`,
+  let data: ResponsImportPengguna | null = null;
+  try {
+    const teksMentah = await respons.text();
+    data = teksMentah.trim()
+      ? (JSON.parse(teksMentah) as ResponsImportPengguna)
+      : null;
+  } catch {
+    throw new ErrorApiImportPengguna(
+      'RESPONS_TIDAK_VALID',
+      `Server import pengguna mengembalikan respons tidak valid (HTTP ${respons.status}).`,
+    );
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new ErrorApiImportPengguna(
+      'RESPONS_TIDAK_VALID',
+      `Respons server import pengguna kosong atau tidak valid (HTTP ${respons.status}).`,
+    );
+  }
+
+  if (!respons.ok || !data.ok) {
+    throw new ErrorApiImportPengguna(
+      'TIDAK_DIKENAL',
+      data.pesan ?? `Gagal memproses import pengguna (HTTP ${respons.status}).`,
     );
   }
 
@@ -481,7 +559,7 @@ async function cekBentrokJadwalRutinPraktikan(
       diarsipkan: false,
     });
   }
-  
+
   const bentrokRutin = cekBentrokJadwalKelas(
     {
       idKelas: kelasIdTujuan,
@@ -648,11 +726,9 @@ export async function simpanBulkPraktikan(
     opsi?.onProgress?.(daftarBaris.length, daftarBaris.length);
     return { ok: true, data: hasil };
   } catch (error) {
-    return gagalBulk(
-      'JARINGAN',
-      error instanceof Error
-        ? error.message
-        : 'Gagal menyimpan bulk praktikan.',
+    return petakanErrorImportPengguna(
+      error,
+      'Gagal menyimpan bulk praktikan.',
     );
   }
 }
@@ -746,11 +822,9 @@ export async function simpanBulkAsisten(
     opsi?.onProgress?.(daftarBaris.length, daftarBaris.length);
     return { ok: true, data: hasil };
   } catch (error) {
-    return gagalBulk(
-      'JARINGAN',
-      error instanceof Error
-        ? error.message
-        : 'Gagal menyimpan bulk asisten.',
+    return petakanErrorImportPengguna(
+      error,
+      'Gagal menyimpan bulk asisten.',
     );
   }
 }

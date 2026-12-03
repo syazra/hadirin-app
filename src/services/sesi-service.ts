@@ -1387,7 +1387,15 @@ export async function buatSesiMingguan(
             },
         };
     } catch (error) {
-        return petakanErrorFirestore(error, 'Gagal membuat sesi mingguan.');
+        console.error('[buatSesiMingguan] Error detail:', error);
+        const detailAsli =
+            error instanceof Error && error.message
+                ? ` (${error.message})`
+                : '';
+        return petakanErrorFirestore(
+            error,
+            `Gagal membuat sesi mingguan.${detailAsli}`,
+        );
     }
 }
 
