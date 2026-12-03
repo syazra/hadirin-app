@@ -10,7 +10,7 @@ import {
   recordAttendance,
 } from '../record-attendance';
 
-const WAKTU_SERVER = 1_763_560_000_000;
+const WAKTU_SERVER = 1_763_521_200_000;
 
 const SESI_AKTIF = {
   idSesi: 'seed-sesi-ppb-03',
