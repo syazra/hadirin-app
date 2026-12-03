@@ -69,6 +69,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/native/*.test.* tests/auth/*.test.*",
     "test:notifications": "node --test tests/native/notifications.test.cjs tests/native/notification-adapter.test.cjs"
   },
   "private": true

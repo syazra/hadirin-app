@@ -228,6 +228,18 @@ const firebaseLibMock = {
 
 const originalLoad = Module._load;
 Module._load = function patchedLoad(request, parent, isMain) {
+  if (
+    request === './sesi-service' &&
+    parent?.filename?.endsWith('distribusi-kelas-service.ts')
+  ) {
+    return {
+      cekBentrokPraktikanDiKelasTujuan: async () => ({
+        ok: true,
+        data: undefined,
+      }),
+    };
+  }
+
   if (request === '@react-native-firebase/firestore') {
     return firestoreMock;
   }
