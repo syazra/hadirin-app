@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { closeExpiredSessions } = require('../../lib/sessions/auto-close-sessions.js');
+const {
+  autoCloseExpiredSessions,
+  closeExpiredSessions,
+} = require('../../lib/sessions/auto-close-sessions.js');
 
 class TestTimestamp {
   constructor(ms) {
@@ -122,4 +125,8 @@ test('auto close records scheduled end and clears only that session locks', asyn
   assert.equal(firestore.documents.get('sessionMembershipGuards/class-1').activeSesiId, null);
   assert.equal(firestore.documents.get('sessionMembershipGuards/class-1').revision, 4);
   assert.equal(firestore.documents.get('sesi/future').statusSesi, 'DIBUKA');
+});
+
+test('autoCloseExpiredSessions targets asia-southeast2 region', () => {
+  assert.deepEqual(autoCloseExpiredSessions.__endpoint?.region, ['asia-southeast2']);
 });

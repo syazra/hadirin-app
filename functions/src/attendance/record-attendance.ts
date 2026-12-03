@@ -715,15 +715,18 @@ export async function prosesRecordAttendance(
   });
 }
 
-export const recordAttendance = onCall(async (request) => {
-  if (!request.auth?.uid) {
-    throw new HttpsError(
-      'unauthenticated',
-      'Anda harus login untuk melakukan presensi.',
-      { alasan: 'AUTENTIKASI_GAGAL' },
-    );
-  }
+export const recordAttendance = onCall(
+  { region: 'asia-southeast2' },
+  async (request) => {
+    if (!request.auth?.uid) {
+      throw new HttpsError(
+        'unauthenticated',
+        'Anda harus login untuk melakukan presensi.',
+        { alasan: 'AUTENTIKASI_GAGAL' },
+      );
+    }
 
-  const db = admin.firestore();
-  return prosesRecordAttendance(db, request.auth.uid, request.data);
-});
+    const db = admin.firestore();
+    return prosesRecordAttendance(db, request.auth.uid, request.data);
+  },
+);
