@@ -32,6 +32,7 @@ const state = {
   writesCount: 0,
   fetchCalls: [],
   failNextGetDocs: false,
+  fetchHandler: null,
   fetchError: null,
   fetchRawText: null,
   fetchResponse: {
@@ -63,6 +64,7 @@ function resetState() {
   state.writesCount = 0;
   state.fetchCalls = [];
   state.failNextGetDocs = false;
+  state.fetchHandler = null;
   state.fetchError = null;
   state.fetchRawText = null;
   state.fetchResponse = {
@@ -286,13 +288,18 @@ Module._load = function patchedLoad(request, parent, isMain) {
 };
 
 global.fetch = async (url, options) => {
+  const parsedBody = options?.body ? JSON.parse(String(options.body)) : null;
   state.fetchCalls.push({
     url: String(url),
     method: options?.method ?? 'GET',
     headers: options?.headers ?? {},
     hasSignal: Boolean(options?.signal),
-    body: options?.body ? JSON.parse(String(options.body)) : null,
+    body: parsedBody,
   });
+
+  if (typeof state.fetchHandler === 'function') {
+    return state.fetchHandler(String(url), options, parsedBody);
+  }
 
   if (state.fetchError) {
     throw state.fetchError;
@@ -570,5 +577,98 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
     );
     assert.equal(state.fetchCalls[0].body.daftarPengguna[0].kodeKelas, 'C1');
     assert.equal(state.fetchCalls[0].body.daftarPengguna[0].tahun, 2026);
+  });
+
+  it('tetap membatalkan permintaan (TIMEOUT) jika stream respons.text() menggantung setelah header diterima', async () => {
+    const baris = parseBulkPraktikan(
+      'nim,nama,email\n24060124130088,Syafira Azka Ramadhani,praktikan01@hadirin.test',
+    );
+
+    const originalSetTimeout = global.setTimeout;
+    global.setTimeout = (fn, _ms, ...args) => originalSetTimeout(fn, 15, ...args);
+
+    try {
+      state.fetchHandler = (_url, options) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            new Promise((_resolve, reject) => {
+              options.signal.addEventListener(
+                'abort',
+                () => {
+                  const err = new Error('The operation was aborted.');
+                  err.name = 'AbortError';
+                  reject(err);
+                },
+                { once: true },
+              );
+            }),
+        });
+
+      const hasil = await simpanBulkPraktikan('kelas-jarkom-c1', baris);
+      assert.equal(hasil.ok, false);
+      if (!hasil.ok) {
+        assert.equal(hasil.alasan, 'TIMEOUT');
+      }
+    } finally {
+      global.setTimeout = originalSetTimeout;
+    }
+  });
+
+  it('memecah batch besar (120 baris) menjadi chunk 50 baris per request dan menggabungkan hasilnya', async () => {
+    const barisCsv = ['nim,nama,email'];
+    for (let i = 1; i <= 120; i += 1) {
+      const urut = String(i).padStart(3, '0');
+      barisCsv.push(
+        `24060124130${urut},Praktikan ${urut},praktikan${urut}@hadirin.test`,
+      );
+    }
+
+    const baris = parseBulkPraktikan(barisCsv.join('\n'));
+    assert.equal(baris.length, 120);
+
+    state.fetchHandler = async (_url, _options, body) => {
+      const jumlah = body.daftarPengguna.length;
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            data: {
+              totalDiproses: jumlah,
+              berhasil: jumlah,
+              gagal: 0,
+              detailGagal: [],
+              akunDiproses: body.daftarPengguna.map((p) => ({
+                nim: p.nim,
+                nama: p.nama,
+                email: p.email,
+                status: 'DIBUAT',
+              })),
+            },
+          }),
+      };
+    };
+
+    const progressLog = [];
+    const hasil = await simpanBulkPraktikan('kelas-jarkom-c1', baris, {
+      onProgress: (diproses, total) => progressLog.push([diproses, total]),
+    });
+
+    assert.equal(hasil.ok, true, JSON.stringify(hasil));
+    assert.equal(state.fetchCalls.length, 3);
+    assert.equal(state.fetchCalls[0].body.daftarPengguna.length, 50);
+    assert.equal(state.fetchCalls[1].body.daftarPengguna.length, 50);
+    assert.equal(state.fetchCalls[2].body.daftarPengguna.length, 20);
+
+    if (hasil.ok) {
+      assert.equal(hasil.data.totalDiproses, 120);
+      assert.equal(hasil.data.berhasil, 120);
+      assert.equal(hasil.data.gagal, 0);
+      assert.equal(hasil.data.akunDiproses?.length, 120);
+    }
+    assert.deepEqual(progressLog[progressLog.length - 1], [120, 120]);
   });
 });

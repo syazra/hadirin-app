@@ -43,7 +43,8 @@ const KOLEKSI_KELAS = 'kelas';
 const KOLEKSI_LABORATORIUM = 'laboratorium';
 const MAKS_OPERASI_BATCH = 450;
 const TAHUN_SEKARANG = new Date().getFullYear();
-const TIMEOUT_IMPORT_PENGGUNA_MS = 20_000;
+export const TIMEOUT_IMPORT_PENGGUNA_MS = 30_000;
+export const UKURAN_CHUNK_IMPORT_PENGGUNA = 50;
 
 export type OpsiSimpanBulk = {
   onProgress?: (diproses: number, total: number) => void;
@@ -107,6 +108,14 @@ function petakanErrorImportPengguna(
     'JARINGAN',
     error instanceof Error ? error.message : pesanFallback,
   );
+}
+
+function pecahKeChunk<T>(daftar: T[], ukuranChunk: number): T[][] {
+  const hasil: T[][] = [];
+  for (let i = 0; i < daftar.length; i += ukuranChunk) {
+    hasil.push(daftar.slice(i, i + ukuranChunk));
+  }
+  return hasil;
 }
 
 function cekTahunMinimalSekarang(tahunRaw: unknown): string | null {
@@ -432,62 +441,67 @@ async function panggilApiImportPengguna(
     controller.abort();
   }, TIMEOUT_IMPORT_PENGGUNA_MS);
 
-  let respons: Response;
   try {
-    respons = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
+    let respons: Response;
+    let teksMentah: string;
+
+    try {
+      respons = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      teksMentah = await respons.text();
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new ErrorApiImportPengguna(
+          'TIMEOUT',
+          'Permintaan ke server import pengguna melebihi batas waktu. Periksa koneksi lalu coba lagi.',
+        );
+      }
       throw new ErrorApiImportPengguna(
-        'TIMEOUT',
-        'Permintaan ke server import pengguna melebihi batas waktu. Periksa koneksi lalu coba lagi.',
+        'JARINGAN',
+        error instanceof Error
+          ? error.message
+          : 'Gagal terhubung ke server import pengguna.',
       );
     }
-    throw new ErrorApiImportPengguna(
-      'JARINGAN',
-      error instanceof Error
-        ? error.message
-        : 'Gagal terhubung ke server import pengguna.',
-    );
+
+    let data: ResponsImportPengguna | null = null;
+    try {
+      data = teksMentah.trim()
+        ? (JSON.parse(teksMentah) as ResponsImportPengguna)
+        : null;
+    } catch {
+      throw new ErrorApiImportPengguna(
+        'RESPONS_TIDAK_VALID',
+        `Server import pengguna mengembalikan respons tidak valid (HTTP ${respons.status}).`,
+      );
+    }
+
+    if (!data || typeof data !== 'object') {
+      throw new ErrorApiImportPengguna(
+        'RESPONS_TIDAK_VALID',
+        `Respons server import pengguna kosong atau tidak valid (HTTP ${respons.status}).`,
+      );
+    }
+
+    if (!respons.ok || !data.ok) {
+      throw new ErrorApiImportPengguna(
+        'TIDAK_DIKENAL',
+        data.pesan ?? `Gagal memproses import pengguna (HTTP ${respons.status}).`,
+      );
+    }
+
+    return data;
   } finally {
     clearTimeout(timer);
   }
-
-  let data: ResponsImportPengguna | null = null;
-  try {
-    const teksMentah = await respons.text();
-    data = teksMentah.trim()
-      ? (JSON.parse(teksMentah) as ResponsImportPengguna)
-      : null;
-  } catch {
-    throw new ErrorApiImportPengguna(
-      'RESPONS_TIDAK_VALID',
-      `Server import pengguna mengembalikan respons tidak valid (HTTP ${respons.status}).`,
-    );
-  }
-
-  if (!data || typeof data !== 'object') {
-    throw new ErrorApiImportPengguna(
-      'RESPONS_TIDAK_VALID',
-      `Respons server import pengguna kosong atau tidak valid (HTTP ${respons.status}).`,
-    );
-  }
-
-  if (!respons.ok || !data.ok) {
-    throw new ErrorApiImportPengguna(
-      'TIDAK_DIKENAL',
-      data.pesan ?? `Gagal memproses import pengguna (HTTP ${respons.status}).`,
-    );
-  }
-
-  return data;
 }
 
 type ItemPayloadPraktikan = {
@@ -707,20 +721,29 @@ export async function simpanBulkPraktikan(
   }
 
   try {
-    const respons = await panggilApiImportPengguna({
-      peranTarget: 'PRAKTIKAN',
-      kelasId: kelasIdBersih,
-      daftarPengguna: payloadValid,
-    });
+    let sudahDiproses = hasil.gagal;
+    opsi?.onProgress?.(sudahDiproses, daftarBaris.length);
 
-    const dataHasil = respons.data;
-    hasil.berhasil = Number(dataHasil?.berhasil ?? 0);
-    hasil.gagal += Number(dataHasil?.gagal ?? 0);
-    if (Array.isArray(dataHasil?.detailGagal)) {
-      hasil.detailGagal.push(...dataHasil.detailGagal);
-    }
-    if (Array.isArray(dataHasil?.akunDiproses)) {
-      hasil.akunDiproses = dataHasil.akunDiproses;
+    const daftarChunk = pecahKeChunk(payloadValid, UKURAN_CHUNK_IMPORT_PENGGUNA);
+    for (const chunk of daftarChunk) {
+      const respons = await panggilApiImportPengguna({
+        peranTarget: 'PRAKTIKAN',
+        kelasId: kelasIdBersih,
+        daftarPengguna: chunk,
+      });
+
+      const dataHasil = respons.data;
+      hasil.berhasil += Number(dataHasil?.berhasil ?? 0);
+      hasil.gagal += Number(dataHasil?.gagal ?? 0);
+      if (Array.isArray(dataHasil?.detailGagal)) {
+        hasil.detailGagal.push(...dataHasil.detailGagal);
+      }
+      if (Array.isArray(dataHasil?.akunDiproses)) {
+        hasil.akunDiproses?.push(...dataHasil.akunDiproses);
+      }
+
+      sudahDiproses = Math.min(daftarBaris.length, sudahDiproses + chunk.length);
+      opsi?.onProgress?.(sudahDiproses, daftarBaris.length);
     }
 
     opsi?.onProgress?.(daftarBaris.length, daftarBaris.length);
@@ -804,19 +827,28 @@ export async function simpanBulkAsisten(
   }
 
   try {
-    const respons = await panggilApiImportPengguna({
-      peranTarget: 'ASISTEN',
-      daftarPengguna: payloadValid,
-    });
+    let sudahDiproses = hasil.gagal;
+    opsi?.onProgress?.(sudahDiproses, daftarBaris.length);
 
-    const dataHasil = respons.data;
-    hasil.berhasil = Number(dataHasil?.berhasil ?? 0);
-    hasil.gagal += Number(dataHasil?.gagal ?? 0);
-    if (Array.isArray(dataHasil?.detailGagal)) {
-      hasil.detailGagal.push(...dataHasil.detailGagal);
-    }
-    if (Array.isArray(dataHasil?.akunDiproses)) {
-      hasil.akunDiproses = dataHasil.akunDiproses;
+    const daftarChunk = pecahKeChunk(payloadValid, UKURAN_CHUNK_IMPORT_PENGGUNA);
+    for (const chunk of daftarChunk) {
+      const respons = await panggilApiImportPengguna({
+        peranTarget: 'ASISTEN',
+        daftarPengguna: chunk,
+      });
+
+      const dataHasil = respons.data;
+      hasil.berhasil += Number(dataHasil?.berhasil ?? 0);
+      hasil.gagal += Number(dataHasil?.gagal ?? 0);
+      if (Array.isArray(dataHasil?.detailGagal)) {
+        hasil.detailGagal.push(...dataHasil.detailGagal);
+      }
+      if (Array.isArray(dataHasil?.akunDiproses)) {
+        hasil.akunDiproses?.push(...dataHasil.akunDiproses);
+      }
+
+      sudahDiproses = Math.min(daftarBaris.length, sudahDiproses + chunk.length);
+      opsi?.onProgress?.(sudahDiproses, daftarBaris.length);
     }
 
     opsi?.onProgress?.(daftarBaris.length, daftarBaris.length);

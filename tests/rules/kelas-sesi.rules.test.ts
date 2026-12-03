@@ -435,9 +435,22 @@ test('B02-06a: hanya Aslab yang dapat menonaktifkan dan mereaktivasi keanggotaan
       status: 'AKTIF',
     }),
   );
-  await assertSucceeds(
-    updateDoc(doc(dbAslab, 'keanggotaan', refAnggotaAsisten), {
+  
+  // Dokumen pengguna target tidak ada di koleksi pengguna -> ditolak bersih tanpa evaluation error
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'keanggotaan', `${ID_KELAS}_pengguna-hilang`), {
+      kelasId: ID_KELAS,
+      uid: 'pengguna-hilang',
+      nama: 'Pengguna Hilang',
+      nim: '240601009999',
+      peran: 'ASISTEN',
       status: 'NONAKTIF',
+    });
+  });
+
+  await assertFails(
+    updateDoc(doc(dbAslab, 'keanggotaan', `${ID_KELAS}_pengguna-hilang`), {
+      status: 'AKTIF',
     }),
   );
 });

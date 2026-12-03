@@ -397,24 +397,27 @@ service cloud.firestore {
         && request.resource.data.nim == get(pathPengguna(request.resource.data.uid)).data.nim;
     }
 
+    function peranTargetAnggotaValid(uid, data) {
+      return exists(pathPengguna(uid))
+        && get(pathPengguna(uid)).data.peran in ['PRAKTIKAN', 'ASISTEN']
+        && (!('peran' in data) || data.peran == get(pathPengguna(uid)).data.peran);
+    }
+    
     function anggotaStatusUpdateValid(anggotaId) {
-      let peranPengguna = get(pathPengguna(resource.data.uid)).data.peran;
       return isAslab()
         && resource.data.kelasId is string
         && resource.data.uid is string
         && anggotaId == resource.data.kelasId + '_' + resource.data.uid
         && exists(pathKelas(resource.data.kelasId))
         && kelasAktif(resource.data.kelasId)
-        && exists(pathPengguna(resource.data.uid))
-        && peranPengguna in ['PRAKTIKAN', 'ASISTEN']
-        && (!('peran' in resource.data) || resource.data.peran == peranPengguna)
         && request.resource.data.kelasId == resource.data.kelasId
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.nama == resource.data.nama
         && request.resource.data.nim == resource.data.nim
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
-        && request.resource.data.status in ['AKTIF', 'NONAKTIF'];
+        && request.resource.data.status in ['AKTIF', 'NONAKTIF']
+        && peranTargetAnggotaValid(resource.data.uid, resource.data);
     }
 
     function sesiBaruValid(sesiId) {
