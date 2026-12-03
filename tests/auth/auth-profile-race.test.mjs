@@ -101,7 +101,7 @@ function stateAuth(peran, overrides = {}) {
 test('auth navigation routes each valid role to its existing landing page', () => {
     assert.equal(
         tentukanTujuanNavigasiAuth(stateAuth('ASLAB')),
-        '/(aslab)/dashboard',
+        '/(aslab)/(tabs)/dashboard',
     );
     assert.equal(
         tentukanTujuanNavigasiAuth(stateAuth('PRAKTIKAN')),

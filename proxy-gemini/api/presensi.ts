@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { createHash } from 'node:crypto';
 import { firebaseAdminApp } from '../firebase-admin-app.js';
 
 const BATAS_GRACE_PERIOD_MENIT = 120;
@@ -14,6 +14,7 @@ export const TOLERANSI_MASA_DEPAN_MS = 15_000;
 
 export type AlasanGagalPresensi =
   | 'BELUM_DIBUKA'
+  | 'BELUM_DIMULAI'
   | 'SUDAH_DITUTUP'
   | 'SUDAH_PRESENSI'
   | 'QR_TIDAK_VALID'
@@ -357,6 +358,8 @@ export interface EvaluasiKelayakanInput {
     statusSesi: string;
     diarsipkan: boolean;
     tokenQrAktif: string | null;
+    waktuMulaiMs?: number | null;
+    waktuSelesaiMs?: number | null;
   };
   kelas: {
     exists: boolean;
@@ -433,6 +436,22 @@ export function evaluasiKelayakanPresensi(
       409,
       'SUDAH_DITUTUP',
       'Sesi presensi sudah ditutup.',
+    );
+  }
+
+  if (sesi.waktuMulaiMs != null && waktuServerMs < sesi.waktuMulaiMs) {
+    throw new PresensiError(
+      409,
+      'BELUM_DIMULAI',
+      'Sesi belum memasuki waktu presensi.',
+    );
+  }
+
+  if (sesi.waktuSelesaiMs != null && waktuServerMs >= sesi.waktuSelesaiMs) {
+    throw new PresensiError(
+      409,
+      'SUDAH_DITUTUP',
+      'Waktu presensi sesi sudah berakhir.',
     );
   }
 
@@ -683,6 +702,9 @@ export async function prosesPresensi(
             ? sesiData.tokenQrAktif
             : null;
 
+    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
+    const waktuSelesaiMs = parseTimestampMs(sesiData.waktuSelesai);
+
     const hasilEvaluasi = evaluasiKelayakanPresensi({
       peran,
       sesi: {
@@ -691,6 +713,10 @@ export async function prosesPresensi(
         statusSesi: String(sesiData.statusSesi ?? ''),
         diarsipkan: sesiData.diarsipkan === true,
         tokenQrAktif,
+        waktuMulaiMs:
+          parseTimestampMs(sesiData.openedAt) ??
+          parseTimestampMs(sesiData.waktuMulai),
+        waktuSelesaiMs: parseTimestampMs(sesiData.waktuSelesai),
       },
       kelas: {
         exists: kelasSnap.exists,
@@ -736,10 +762,14 @@ export async function prosesPresensi(
     const nominalFromLab = clampInt(labRaw?.nominalDenda, BATAS_NOMINAL_DENDA_RUPIAH);
     const nominalDenda = nominalFromKelas ?? nominalFromLab ?? 0;
 
-    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
+    // Mengacu pada waktu sesi dibuka asisten (openedAt), fallback ke waktuMulai bila belum ada
+    const waktuAcuanMulaiMs =
+      parseTimestampMs(sesiData.openedAt) ?? parseTimestampMs(sesiData.waktuMulai);
     const izinDisetujui = izinData?.statusIzin === 'DISETUJUI';
     const batasWaktuMs =
-      waktuMulaiMs !== null ? waktuMulaiMs + gracePeriodMenit * 60_000 : null;
+      waktuAcuanMulaiMs !== null
+        ? waktuAcuanMulaiMs + gracePeriodMenit * 60_000
+        : null;
 
     let dendaRingkasan: RecordAttendanceResponse['denda'] = null;
     if (
@@ -747,7 +777,7 @@ export async function prosesPresensi(
       !izinDisetujui &&
       nominalDenda > 0 &&
       batasWaktuMs !== null &&
-      waktuMulaiMs !== null &&
+      waktuAcuanMulaiMs !== null &&
       waktuServerMs > batasWaktuMs
     ) {
       const keterlambatanMenit = Math.max(
@@ -773,7 +803,7 @@ export async function prosesPresensi(
         statusPembayaran: 'UNPAID',
         keterlambatanMenit,
         gracePeriodMenit,
-        waktuMulaiSesi: Timestamp.fromMillis(waktuMulaiMs),
+        waktuMulaiSesi: Timestamp.fromMillis(waktuAcuanMulaiMs),
         batasWaktuHadir: Timestamp.fromMillis(batasWaktuMs),
         waktuHadir,
         latestOrderId: null,

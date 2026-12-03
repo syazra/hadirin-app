@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot } from '@react-native-firebase/firestore';
+import { useIsFocused } from 'expo-router';
 
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
 import {
@@ -49,8 +50,10 @@ export function useKeuanganAslab(params: {
   statusFilter?: FilterStatusKeuangan;
 }) {
   const { peran, periode, statusFilter = 'SEMUA' } = params;
+  const isFocused = useIsFocused();
   const diizinkan = peran === 'ASLAB';
-  const activeScopeKey = diizinkan && isFirebaseAvailable ? 'ASLAB' : '';
+  const activeScopeKey =
+    diizinkan && isFocused && isFirebaseAvailable ? 'ASLAB' : '';
 
   const [state, setState] = useState<StateKeuanganAslab | null>(null);
 
@@ -188,6 +191,7 @@ export function useKeuanganAslab(params: {
     diizinkan,
     rentangPeriode,
     ringkasan,
+    tagihanSemua: scoped?.semuaTagihan ?? [],
     tagihanTersaring,
     pembayaranByOrderId,
     memuat: activeScopeKey

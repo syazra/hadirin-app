@@ -44,6 +44,19 @@ export const BATAS_AKURASI_MAKSIMAL_METER = 50;
 export const BATAS_USIA_TIMESTAMP_MS = 60_000;
 export const TOLERANSI_MASA_DEPAN_MS = 15_000;
 
+function menitWaktuJakarta(timestamp: number): number {
+  const bagian = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(timestamp));
+
+  const jam = Number(bagian.find((item) => item.type === 'hour')?.value);
+  const menit = Number(bagian.find((item) => item.type === 'minute')?.value);
+  return jam * 60 + menit;
+}
+
 /**
  * Menghitung jarak antara dua titik koordinat (dalam meter) menggunakan rumus Haversine.
  */
@@ -166,6 +179,8 @@ export interface EvaluasiPresensiInput {
     idSesi: string;
     kelasId: string;
     statusSesi: string;
+    waktuMulaiMs?: number | null;
+    waktuSelesaiMs?: number | null;
     diarsipkan?: boolean;
     tokenQrAktif?: string | null;
   };
@@ -195,6 +210,50 @@ export function evaluasiKelayakanPresensi(
 ): { jarakMeter: number; radiusPresensi: number } {
   const { sesi, lab, keanggotaan, izin, sudahPresensi, payload, waktuServerMs } =
     input;
+
+  if (
+    sesi.waktuMulaiMs !== undefined &&
+    sesi.waktuMulaiMs !== null &&
+    waktuServerMs < sesi.waktuMulaiMs
+  ) {
+    throw new HttpsError('failed-precondition', 'Sesi belum memasuki waktu presensi.', {
+      alasan: 'BELUM_DIMULAI',
+    });
+  }
+  if (
+    sesi.waktuSelesaiMs !== undefined &&
+    sesi.waktuSelesaiMs !== null &&
+    waktuServerMs >= sesi.waktuSelesaiMs
+  ) {
+    throw new HttpsError('failed-precondition', 'Waktu presensi sesi sudah berakhir.', {
+      alasan: 'SUDAH_DITUTUP',
+    });
+  }
+
+  if (
+    sesi.waktuMulaiMs !== undefined &&
+    sesi.waktuMulaiMs !== null &&
+    sesi.waktuSelesaiMs !== undefined &&
+    sesi.waktuSelesaiMs !== null
+  ) {
+    const menitMulai = menitWaktuJakarta(sesi.waktuMulaiMs);
+    const menitSelesai = menitWaktuJakarta(sesi.waktuSelesaiMs);
+    const durasiMs = sesi.waktuSelesaiMs - sesi.waktuMulaiMs;
+
+    if (
+      menitMulai < 480 ||
+      menitMulai > 1080 ||
+      menitSelesai > 1200 ||
+      durasiMs <= 0 ||
+      durasiMs > 120 * 60 * 1000
+    ) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Jadwal sesi tidak memenuhi batas operasional WIB.',
+        { alasan: 'INPUT_TIDAK_VALID' },
+      );
+    }
+  }
 
   if (sesi.diarsipkan) {
     throw new HttpsError(
@@ -526,11 +585,29 @@ export async function prosesRecordAttendance(
       ? { statusIzin: String(izinSnap.docs[0].data().statusIzin ?? '') }
       : null;
 
+    const waktuMulaiSesiMs = parseTimestampMs(sesiData.waktuMulai);
+    const waktuSelesaiSesiMs = parseTimestampMs(sesiData.waktuSelesai);
+    if (
+      waktuMulaiSesiMs === null ||
+      waktuSelesaiSesiMs === null ||
+      waktuSelesaiSesiMs <= waktuMulaiSesiMs
+    ) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Jadwal sesi belum lengkap atau tidak valid. Hubungi Aslab untuk memperbaiki jadwal.',
+        { alasan: 'INPUT_TIDAK_VALID' },
+      );
+    }
+    const waktuAcuanMulaiMs =
+      parseTimestampMs(sesiData.openedAt) ?? waktuMulaiSesiMs;
+
     const hasilEvaluasi = evaluasiKelayakanPresensi({
       sesi: {
         idSesi: payload.sesiId,
         kelasId,
         statusSesi: String(sesiData.statusSesi ?? ''),
+        waktuMulaiMs: waktuAcuanMulaiMs,
+        waktuSelesaiMs: waktuSelesaiSesiMs,
         diarsipkan: Boolean(sesiData.diarsipkan),
         tokenQrAktif,
       },
@@ -555,7 +632,6 @@ export async function prosesRecordAttendance(
     });
 
     const waktuHadir = Timestamp.fromMillis(waktuServerMs);
-    const waktuMulaiMs = parseTimestampMs(sesiData.waktuMulai);
     const kebijakanDenda = extractKebijakanDenda({
       kelas: kelasData,
       lab: labData,
@@ -564,7 +640,7 @@ export async function prosesRecordAttendance(
       ? null
       : evaluasiKeterlambatan({
           waktuHadirMs: waktuServerMs,
-          waktuMulaiMs,
+          waktuMulaiMs: waktuAcuanMulaiMs,
           gracePeriodMenit: kebijakanDenda.gracePeriodMenit,
           nominalDenda: kebijakanDenda.nominalDenda,
           izinDisetujui: izinData?.statusIzin === 'DISETUJUI',
@@ -577,10 +653,11 @@ export async function prosesRecordAttendance(
       uid,
       waktuHadir,
       jarakMeter: hasilEvaluasi.jarakMeter,
+      statusKehadiran: evaluasiDenda?.terlambat ? 'TERLAMBAT' : 'HADIR',
     });
 
     let dendaRingkasan: RecordAttendanceResponse['denda'] = null;
-    if (evaluasiDenda?.terlambat && waktuMulaiMs !== null) {
+    if (evaluasiDenda?.terlambat && waktuAcuanMulaiMs !== null) {
       const textOrNull = (v: unknown) =>
         typeof v === 'string' && v.trim() ? v.trim() : null;
       const tagihanDoc = buildTagihanDendaDoc({
@@ -598,7 +675,7 @@ export async function prosesRecordAttendance(
         nominal: evaluasiDenda.nominalDenda,
         keterlambatanMenit: evaluasiDenda.keterlambatanMenit,
         gracePeriodMenit: kebijakanDenda.gracePeriodMenit,
-        waktuMulaiSesi: Timestamp.fromMillis(waktuMulaiMs),
+        waktuMulaiSesi: Timestamp.fromMillis(waktuAcuanMulaiMs),
         batasWaktuHadir: Timestamp.fromMillis(evaluasiDenda.batasWaktuMs),
         waktuHadir,
         dibuatPada: waktuHadir,
@@ -638,15 +715,18 @@ export async function prosesRecordAttendance(
   });
 }
 
-export const recordAttendance = onCall(async (request) => {
-  if (!request.auth?.uid) {
-    throw new HttpsError(
-      'unauthenticated',
-      'Anda harus login untuk melakukan presensi.',
-      { alasan: 'AUTENTIKASI_GAGAL' },
-    );
-  }
+export const recordAttendance = onCall(
+  { region: 'asia-southeast2' },
+  async (request) => {
+    if (!request.auth?.uid) {
+      throw new HttpsError(
+        'unauthenticated',
+        'Anda harus login untuk melakukan presensi.',
+        { alasan: 'AUTENTIKASI_GAGAL' },
+      );
+    }
 
-  const db = admin.firestore();
-  return prosesRecordAttendance(db, request.auth.uid, request.data);
-});
+    const db = admin.firestore();
+    return prosesRecordAttendance(db, request.auth.uid, request.data);
+  },
+);

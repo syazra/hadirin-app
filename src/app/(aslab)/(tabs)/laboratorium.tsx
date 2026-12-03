@@ -36,14 +36,10 @@ import { TextField } from '@/components/ui/text-field';
 import { getStaggerDelay } from '@/constants/motion';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
-import {
-  DAFTAR_KODE_LAB,
-  type KodeLab,
-  type Laboratorium,
-} from '@/types';
+import { buatKodeLabOtomatis } from '@/services/laboratorium-service';
+import type { Laboratorium } from '@/types';
 
 const KOSONG = {
-  kodeLab: '' as string,
   nama: '',
   lokasiGedung: '',
   latitude: '',
@@ -54,10 +50,6 @@ const KOSONG = {
 
 function parseAngkaDesimal(teks: string): number {
   return Number(teks.trim().replace(',', '.'));
-}
-
-function isKodeLabValid(nilai: string): nilai is KodeLab {
-  return (DAFTAR_KODE_LAB as readonly string[]).includes(nilai);
 }
 
 export default function LaboratoriumScreen() {
@@ -74,6 +66,7 @@ export default function LaboratoriumScreen() {
 
   const [form, setForm] = useState(KOSONG);
   const [editId, setEditId] = useState<string | null>(null);
+  const [editKodeLab, setEditKodeLab] = useState<string | null>(null);
   const [sheetTerbuka, setSheetTerbuka] = useState(false);
   const [menyimpan, setMenyimpan] = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -89,14 +82,15 @@ export default function LaboratoriumScreen() {
 
   const bukaTambah = () => {
     setEditId(null);
+    setEditKodeLab(null);
     setForm(KOSONG);
     setSheetTerbuka(true);
   };
 
   const mulaiEdit = (lab: Laboratorium) => {
     setEditId(lab.idLab);
+    setEditKodeLab(lab.kodeLab);
     setForm({
-      kodeLab: lab.kodeLab,
       nama: lab.nama,
       lokasiGedung: lab.lokasiGedung,
       latitude: String(lab.latitude),
@@ -111,17 +105,17 @@ export default function LaboratoriumScreen() {
     if (menyimpan) return;
     setSheetTerbuka(false);
     setEditId(null);
+    setEditKodeLab(null);
     setForm(KOSONG);
   };
 
   const simpan = async () => {
     if (menyimpan) return;
 
-    const kodeLabNormal = form.kodeLab.trim().toUpperCase();
-    if (!isKodeLabValid(kodeLabNormal)) {
+    if (!form.nama.trim() || !form.lokasiGedung.trim()) {
       Alert.alert(
-        'Kode lab tidak valid',
-        `Pilih kode laboratorium yang valid (${DAFTAR_KODE_LAB.join(', ')}).`,
+        'Input tidak lengkap',
+        'Nama dan lokasi gedung laboratorium wajib diisi.',
       );
       return;
     }
@@ -150,8 +144,7 @@ export default function LaboratoriumScreen() {
       return;
     }
 
-    const data = {
-      kodeLab: kodeLabNormal,
+    const baseData = {
       nama: form.nama,
       lokasiGedung: form.lokasiGedung,
       latitude,
@@ -162,11 +155,17 @@ export default function LaboratoriumScreen() {
 
     setMenyimpan(true);
     try {
-      const hasil = editId ? await ubah(editId, data) : await tambah(data);
+      const hasil = editId
+        ? await ubah(editId, {
+            kodeLab: editKodeLab ?? buatKodeLabOtomatis(form.nama),
+            ...baseData,
+          })
+        : await tambah(baseData);
       if (hasil.ok) {
         setSheetTerbuka(false);
         setForm(KOSONG);
         setEditId(null);
+        setEditKodeLab(null);
         Alert.alert(
           'Berhasil',
           editId ? 'Laboratorium diperbarui.' : 'Laboratorium ditambahkan.',
@@ -215,7 +214,7 @@ export default function LaboratoriumScreen() {
 
   const renderField = (
     label: string,
-    key: Exclude<keyof typeof form, 'aktif' | 'kodeLab'>,
+    key: Exclude<keyof typeof form, 'aktif'>,
     numeric = false,
     placeholder = '',
   ) => (
@@ -418,37 +417,6 @@ export default function LaboratoriumScreen() {
           </Text>
 
           <View style={styles.sheetBody}>
-            <View style={styles.field}>
-              <Text style={styles.label}>Kode laboratorium</Text>
-              <View style={styles.kodeChipRow}>
-                {DAFTAR_KODE_LAB.map((kode) => {
-                  const terpilih = form.kodeLab.trim().toUpperCase() === kode;
-                  return (
-                    <Pressable
-                      key={kode}
-                      disabled={menyimpan}
-                      onPress={() =>
-                        setForm((old) => ({ ...old, kodeLab: kode }))
-                      }
-                      style={[
-                        styles.kodeChip,
-                        terpilih && styles.kodeChipActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.kodeChipText,
-                          terpilih && styles.kodeChipTextActive,
-                        ]}
-                      >
-                        {kode}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
             {renderField(
               'Nama laboratorium',
               'nama',
@@ -700,6 +668,7 @@ const styles = StyleSheet.create({
   },
   codeTile: {
     minWidth: 44,
+    maxWidth: 96,
     height: 44,
     paddingHorizontal: 10,
     borderRadius: 13,
@@ -861,32 +830,6 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansSemiBold,
     fontSize: 13,
     color: Colors.light.text,
-  },
-  kodeChipRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  kodeChip: {
-    flex: 1,
-    minHeight: 42,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    backgroundColor: Colors.light.backgroundElement,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  kodeChipActive: {
-    borderColor: Colors.light.primary,
-    backgroundColor: Colors.light.primarySoft,
-  },
-  kodeChipText: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 13.5,
-    color: Colors.light.textSecondary,
-  },
-  kodeChipTextActive: {
-    color: Colors.light.primary,
   },
   pickButton: {
     flexDirection: 'row',

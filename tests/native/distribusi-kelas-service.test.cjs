@@ -36,6 +36,9 @@ function resetState() {
 
   state.collections.kelas.set('kelas-c1', {
     namaPraktikum: 'Jaringan Komputer C1 - 2026',
+    hari: 'Senin',
+    jamMulai: '08:00',
+    jamSelesai: '10:00',
     asistenUid: 'uid-asp-1',
     asistenUids: ['uid-asp-1'],
     labId: 'lab-b',
@@ -45,10 +48,37 @@ function resetState() {
 
   state.collections.kelas.set('kelas-c2', {
     namaPraktikum: 'Jaringan Komputer C2 - 2026',
+    hari: 'Selasa',
+    jamMulai: '10:00',
+    jamSelesai: '12:00',
     asistenUid: '',
     asistenUids: [],
     labId: 'lab-c',
     kodeLab: 'C',
+    diarsipkan: false,
+  });
+
+  state.collections.kelas.set('kelas-bentrok', {
+    namaPraktikum: 'Basis Data A1 - 2026',
+    hari: 'Senin',
+    jamMulai: '09:00',
+    jamSelesai: '11:00',
+    asistenUid: '',
+    asistenUids: [],
+    labId: 'lab-d',
+    kodeLab: 'D',
+    diarsipkan: false,
+  });
+
+  state.collections.kelas.set('kelas-penuh', {
+    namaPraktikum: 'Sistem Operasi B1 - 2026',
+    hari: 'Rabu',
+    jamMulai: '13:00',
+    jamSelesai: '15:00',
+    asistenUid: 'uid-asp-2',
+    asistenUids: ['uid-asp-2', 'uid-asp-3'],
+    labId: 'lab-ap',
+    kodeLab: 'AP',
     diarsipkan: false,
   });
 
@@ -133,6 +163,9 @@ const firestoreMock = {
       const cocok = clauses.every((c) => {
         if (c.tipe !== 'where') return true;
         if (c.op === '==') return raw[c.field] === c.value;
+        if (c.op === 'array-contains') {
+          return Array.isArray(raw[c.field]) && raw[c.field].includes(c.value);
+        }
         return true;
       });
       if (cocok) {
@@ -195,6 +228,18 @@ const firebaseLibMock = {
 
 const originalLoad = Module._load;
 Module._load = function patchedLoad(request, parent, isMain) {
+  if (
+    request === './sesi-service' &&
+    parent?.filename?.endsWith('distribusi-kelas-service.ts')
+  ) {
+    return {
+      cekBentrokPraktikanDiKelasTujuan: async () => ({
+        ok: true,
+        data: undefined,
+      }),
+    };
+  }
+
   if (request === '@react-native-firebase/firestore') {
     return firestoreMock;
   }
@@ -212,6 +257,8 @@ const {
   ambilAnggotaAktifKelas,
   pindahkanAnggotaKelas,
 } = require('../../src/services/distribusi-kelas-service.ts');
+
+Module._load = originalLoad;
 
 describe('Fase 4: Distribusi & Perpindahan Praktikan / Asprak', () => {
   beforeEach(() => {
@@ -247,7 +294,7 @@ describe('Fase 4: Distribusi & Perpindahan Praktikan / Asprak', () => {
     assert.equal(sesi1.kelasId, 'kelas-c1');
   });
 
-  it('memindahkan ASISTEN dan memperbarui asistenUid/asistenUids pada kelas asal & tujuan', async () => {
+  it('memindahkan ASISTEN jika jadwal tidak bentrok dan memperbarui asistenUid/asistenUids', async () => {
     const hasil = await pindahkanAnggotaKelas({
       idKeanggotaan: 'angg-asp-1',
       uidPengguna: 'uid-asp-1',
@@ -265,6 +312,51 @@ describe('Fase 4: Distribusi & Perpindahan Praktikan / Asprak', () => {
     assert.deepEqual(kelasC1.asistenUids, []);
     assert.equal(kelasC2.asistenUid, 'uid-asp-1');
     assert.deepEqual(kelasC2.asistenUids, ['uid-asp-1']);
+  });
+
+  it('menolak pemindahan ASISTEN bila kelas tujuan sudah memiliki 2 asisten', async () => {
+    const hasil = await pindahkanAnggotaKelas({
+      idKeanggotaan: 'angg-asp-1',
+      uidPengguna: 'uid-asp-1',
+      peran: 'ASISTEN',
+      kelasIdAsal: 'kelas-c1',
+      kelasIdTujuan: 'kelas-penuh',
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'PESERTA_SUDAH_AKTIF');
+      assert.match(hasil.pesan, /maksimal 2 asisten/i);
+    }
+  });
+
+  it('menolak pemindahan ASISTEN bila jadwal kelas tujuan bentrok dengan kelas aktif lain miliknya', async () => {
+    // Tambahkan kelas aktif kedua milik uid-asp-1 pada Senin 08:00-10:00
+    state.collections.kelas.set('kelas-lain-asp1', {
+      namaPraktikum: 'Struktur Data A1 - 2026',
+      hari: 'Senin',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      asistenUid: 'uid-asp-1',
+      asistenUids: ['uid-asp-1'],
+      labId: 'lab-b',
+      kodeLab: 'B',
+      diarsipkan: false,
+    });
+
+    const hasil = await pindahkanAnggotaKelas({
+      idKeanggotaan: 'angg-asp-1',
+      uidPengguna: 'uid-asp-1',
+      peran: 'ASISTEN',
+      kelasIdAsal: 'kelas-c1',
+      kelasIdTujuan: 'kelas-bentrok', // Senin 09:00-11:00 -> bentrok!
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'JADWAL_BENTROK');
+      assert.match(hasil.pesan, /bentrok/i);
+    }
   });
 
   it('menolak perpindahan bila kelas asal sama dengan kelas tujuan', async () => {

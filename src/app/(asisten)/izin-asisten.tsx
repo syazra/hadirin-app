@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   FlatList,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -25,7 +26,7 @@ type FilterIzin = 'SEMUA' | StatusIzin;
 export default function IzinAsistenScreen() {
   const router = useRouter();
   const { pengguna } = useAuth();
-  const { izin, loading, error, namaPraktikanByUid } = useIzinAsisten(
+  const { izin, loading, error, namaPraktikanByUid, cobaLagi } = useIzinAsisten(
     pengguna?.uid ?? null,
   );
   const [filter, setFilter] = useState<FilterIzin>('SEMUA');
@@ -59,7 +60,13 @@ export default function IzinAsistenScreen() {
   }
 
   if (error && izin.length === 0) {
-    return <ErrorState judul="Gagal memuat pengajuan izin" pesan={error} />;
+    return (
+      <ErrorState
+        judul="Gagal memuat pengajuan izin"
+        pesan={error}
+        onCobaLagi={cobaLagi}
+      />
+    );
   }
 
   const opsiFilter: { key: FilterIzin; label: string; count: number }[] = [
@@ -124,6 +131,17 @@ export default function IzinAsistenScreen() {
         <View style={styles.errorBanner}>
           <IconAlertCircle size={15} color={Colors.light.danger} />
           <Text style={styles.errorText}>{error}</Text>
+          <Pressable
+            onPress={cobaLagi}
+            accessibilityRole="button"
+            accessibilityLabel="Coba muat ulang pengajuan izin"
+            style={({ pressed }) => [
+              styles.retryButton,
+              pressed && styles.retryButtonPressed,
+            ]}
+          >
+            <Text style={styles.retryButtonText}>Coba Lagi</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -238,6 +256,22 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: Fonts.sansMedium,
     fontSize: 12,
+    color: Colors.light.danger,
+  },
+  retryButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    borderColor: Colors.light.danger,
+    backgroundColor: Colors.light.card,
+  },
+  retryButtonPressed: {
+    opacity: 0.72,
+  },
+  retryButtonText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 11.5,
     color: Colors.light.danger,
   },
   emptyWrap: {

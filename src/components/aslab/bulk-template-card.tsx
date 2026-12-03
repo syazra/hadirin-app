@@ -19,11 +19,11 @@ const KEY_FOLDER_TEMPLATE_URI = 'hadirin_aslab_template_dir_uri_v1';
 
 const DESKRIPSI_TEMPLATE: Record<JenisBulkInsert, string> = {
   KELAS_LAB:
-    `Kolom wajib: mataKuliah, kodeKelas, tahun, kodeLab (B/C/D/AP), gracePeriodMenit. Denda tetap Rp${NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis. Kolom fisik lab opsional jika kodeLab sudah terdaftar.`,
+    `Kolom wajib: mataKuliah, kodeKelas, tahun, hari, jamMulai, jamSelesai, kodeLab (B/C/D/AP), gracePeriodMenit. Denda tetap Rp${NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')} diterapkan otomatis. Kolom fisik lab opsional jika kodeLab sudah terdaftar.`,
   PRAKTIKAN:
-    'Kolom wajib: nim, nama, email. Akun dan keanggotaan praktikan dibuat otomatis.',
+    'Kolom wajib: nim, nama, email (praktikan{no}@hadirin.test). Akun dan keanggotaan praktikan dibuat otomatis.',
   ASISTEN:
-    'Kolom wajib: nim, nama, email. Hanya akun dengan peran ASISTEN yang dapat diproses.',
+    'Kolom wajib: nim, nama, email (asisten{no}@hadirin.test), mataKuliah, kodeKelas, tahun. Asisten otomatis ditugaskan ke kelas tersebut.',
 };
 
 function tulisKeDirektoriSaf(
@@ -50,6 +50,9 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
           'mataKuliah',
           'kodeKelas',
           'tahun',
+          'hari',
+          'jamMulai',
+          'jamSelesai',
           'kodeLab',
           'gracePeriodMenit',
           'namaLab',
@@ -58,7 +61,9 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
           'longitude',
           'radiusPresensi',
         ]
-      : ['nim', 'nama', 'email'];
+      : jenis === 'ASISTEN'
+        ? ['nim', 'nama', 'email', 'mataKuliah', 'kodeKelas', 'tahun']
+        : ['nim', 'nama', 'email'];
 
   const salinTemplate = async () => {
     await Clipboard.setStringAsync(template.konten);
@@ -194,7 +199,7 @@ export function BulkTemplateCard({ jenis }: BulkTemplateCardProps) {
               key={namaKolom}
               style={[
                 styles.columnChip,
-                jenis === 'KELAS_LAB' && index >= 5 && styles.optionalChip,
+                jenis === 'KELAS_LAB' && index >= 8 && styles.optionalChip,
               ]}
             >
               <Text style={styles.columnChipText}>{namaKolom}</Text>

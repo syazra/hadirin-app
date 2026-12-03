@@ -8,7 +8,9 @@ const izin: Izin = {
   idIzin: 'izin-1', sesiId: 'sesi-1', kelasId: 'kelas-1', uid: 'praktikan-1',
   alasan: 'Alasan uji', statusIzin: 'DISETUJUI', diperiksaOleh: 'asisten-1',
   waktuPeriksa: null, kategoriAi: null, statusAi: 'SUKSES', modelAi: null,
-  waktuAi: null, dibuatPada: null,
+  waktuAi: null, sentimenLokal: null, statusSentimenLokal: null,
+  versiSentimenLokal: null, modelSentimenLokal: null, waktuSentimenLokal: null,
+  dibuatPada: null,
 };
 
 for (const [tersimpan, kategori, status] of [

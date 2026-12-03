@@ -74,11 +74,20 @@ for (const platform of ['ios', 'web']) {
 }
 
 test('synchronous App Check setup failure preserves ordinary login and logs no exception data', () => {
-  const f = fixture({ fail: true });
-  assert.equal(f.services.getFirebaseServices().appCheck, null);
-  assert.ok(f.services.getFirebaseServices().auth);
-  assert.equal(f.warnings.length, 1);
-  assert.ok(!f.warnings[0].includes('private token'));
+  const fRelease = fixture({ development: false, fail: true });
+  assert.equal(fRelease.services.getFirebaseServices().appCheck, null);
+  assert.ok(fRelease.services.getFirebaseServices().auth);
+  assert.ok(fRelease.services.getFirebaseServices().db);
+  assert.equal(fRelease.warnings.length, 1);
+  assert.ok(fRelease.warnings[0].includes('Play Integrity'));
+  assert.ok(!fRelease.warnings[0].includes('private token'));
+
+  const fDev = fixture({ development: true, fail: true });
+  assert.equal(fDev.services.getFirebaseServices().appCheck, null);
+  assert.ok(fDev.services.getFirebaseServices().auth);
+  assert.equal(fDev.warnings.length, 1);
+  assert.ok(fDev.warnings[0].includes('development build'));
+  assert.ok(!fDev.warnings[0].includes('private token'));
 });
 
 test('native accessors configure services without requesting tokens or permissions', () => {

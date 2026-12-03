@@ -19,13 +19,14 @@ export interface DropdownOption {
 }
 
 export interface DropdownSelectProps {
-  label: string;
+  label?: string;
   placeholder: string;
   sheetTitle?: string;
   options: DropdownOption[];
   selectedValue: string;
   onSelect: (value: string) => void;
   disabled?: boolean;
+  compact?: boolean;
   emptyText?: string;
   maxMenuHeight?: number;
 }
@@ -37,6 +38,7 @@ export function DropdownSelect({
   selectedValue,
   onSelect,
   disabled = false,
+  compact = false,
   emptyText = 'Tidak ada pilihan tersedia.',
   maxMenuHeight = 200,
 }: DropdownSelectProps) {
@@ -46,7 +48,7 @@ export function DropdownSelect({
 
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      {label ? <Text style={styles.label}>{label}</Text> : null}
 
       <Pressable
         onPress={() => {
@@ -55,9 +57,10 @@ export function DropdownSelect({
         disabled={disabled}
         accessibilityRole="button"
         accessibilityState={{ expanded: terbuka, disabled }}
-        accessibilityLabel={label}
+        accessibilityLabel={label || placeholder}
         style={({ pressed }) => [
           styles.trigger,
+          compact && styles.triggerCompact,
           terbuka && styles.triggerOpen,
           disabled && styles.triggerDisabled,
           pressed && !disabled && styles.triggerPressed,
@@ -67,6 +70,7 @@ export function DropdownSelect({
           <Text
             style={[
               styles.triggerValue,
+              compact && styles.triggerValueCompact,
               !opsiTerpilih && styles.triggerPlaceholder,
             ]}
             numberOfLines={1}
@@ -191,6 +195,12 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
     backgroundColor: Colors.light.backgroundElement,
   },
+  triggerCompact: {
+    minHeight: 34,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
   triggerOpen: {
     borderColor: Colors.light.primary,
     backgroundColor: Colors.light.card,
@@ -209,6 +219,9 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansSemiBold,
     fontSize: 14,
     color: Colors.light.text,
+  },
+  triggerValueCompact: {
+    fontSize: 12.5,
   },
   triggerPlaceholder: {
     color: Colors.light.textSecondary,

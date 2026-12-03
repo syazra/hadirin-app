@@ -13,16 +13,34 @@ import {
   DropdownSelect,
   type DropdownOption,
 } from '@/components/ui/dropdown-select';
-import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
+import { IconCheck } from '@/components/ui/icons';
+import {
+  DAFTAR_HARI_PRAKTIKUM,
+  MAKS_ASISTEN_PER_KELAS,
+  NOMINAL_DENDA_TETAP_RUPIAH,
+} from '@/constants/kelas';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type { Kelas, Laboratorium, Pengguna } from '@/types';
+import {
+  ambilDaftarAsistenKelas,
+  cekBentrokJadwalKelas,
+  hitungJamSelesaiOtomatis,
+  validasiJadwalKelas,
+} from '@/utils/validasi-form';
 
 const MAKS_NAMA = 80;
 const GRACE_PERIOD_MAKS_MENIT = 120;
 
 export type NilaiFormKelas = {
   namaPraktikum: string;
+  mataKuliah: string;
+  kodeKelas: string;
+  tahun: number;
+  hari: string;
+  jamMulai: string;
+  jamSelesai: string;
   asistenUid: string;
+  asistenUids: string[];
   labId: string;
   gracePeriodMenit: number;
 };
@@ -31,6 +49,7 @@ type KelasFormSheetProps = {
   visible: boolean;
   mode?: 'tambah' | 'ubah';
   kelasAwal?: Kelas | null;
+  daftarKelas?: Kelas[];
   daftarLab?: Laboratorium[];
   daftarAsisten?: Pengguna[];
   loading?: boolean;
@@ -39,7 +58,14 @@ type KelasFormSheetProps = {
   onTutup: () => void;
 };
 
-type FieldFokus = 'nama' | 'kelas' | 'tahun' | 'grace' | null;
+type FieldFokus =
+  | 'nama'
+  | 'kelas'
+  | 'tahun'
+  | 'jamMulai'
+  | 'jamSelesai'
+  | 'grace'
+  | null;
 
 function pecahNamaPraktikum(namaLengkap: string, tahunSekarang: number) {
   const match = /^(.+?)\s+([A-Za-z0-9]{2})\s*-\s*(\d{4})$/.exec(
@@ -59,10 +85,17 @@ function pecahNamaPraktikum(namaLengkap: string, tahunSekarang: number) {
   };
 }
 
+function formatInputJam(teks: string): string {
+  const digit = teks.replace(/[^0-9]/g, '').slice(0, 4);
+  if (digit.length <= 2) return digit;
+  return `${digit.slice(0, 2)}:${digit.slice(2)}`;
+}
+
 export function KelasFormSheet({
   visible,
   mode = 'tambah',
   kelasAwal = null,
+  daftarKelas = [],
   daftarLab = [],
   daftarAsisten = [],
   loading = false,
@@ -75,13 +108,26 @@ export function KelasFormSheet({
     kelasAwal?.namaPraktikum ?? '',
     tahunSekarang,
   );
+  const asistenAwalList = kelasAwal ? ambilDaftarAsistenKelas(kelasAwal) : [];
 
-  const [nama, setNama] = useState(awalTerpecah.nama);
-  const [kelasHuruf, setKelasHuruf] = useState(awalTerpecah.kelasHuruf);
-  const [tahunTeks, setTahunTeks] = useState(awalTerpecah.tahun);
-  const [asistenUid, setAsistenUid] = useState<string>(
-    kelasAwal?.asistenUid ?? '',
+  const [nama, setNama] = useState(kelasAwal?.mataKuliah ?? awalTerpecah.nama);
+  const [kelasHuruf, setKelasHuruf] = useState(
+    kelasAwal?.kodeKelas ?? awalTerpecah.kelasHuruf,
   );
+  const [tahunTeks, setTahunTeks] = useState(
+    kelasAwal?.tahun !== undefined
+      ? String(kelasAwal.tahun)
+      : awalTerpecah.tahun,
+  );
+  const [hari, setHari] = useState<string>(kelasAwal?.hari ?? 'Senin');
+  const [jamMulai, setJamMulai] = useState<string>(
+    kelasAwal?.jamMulai ?? '08:00',
+  );
+  const [jamSelesai, setJamSelesai] = useState<string>(
+    kelasAwal?.jamSelesai ?? '10:00',
+  );
+  const [jamSelesaiDieditManual, setJamSelesaiDieditManual] = useState(false);
+  const [asistenUids, setAsistenUids] = useState<string[]>(asistenAwalList);
   const [labId, setLabId] = useState<string>(kelasAwal?.labId ?? '');
   const [graceTeks, setGraceTeks] = useState(
     String(kelasAwal?.gracePeriodMenit ?? 15),
@@ -92,6 +138,8 @@ export function KelasFormSheet({
   const inputNamaRef = useRef<ComponentRef<typeof TextInput>>(null);
   const inputKelasRef = useRef<ComponentRef<typeof TextInput>>(null);
   const inputTahunRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const inputJamMulaiRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const inputJamSelesaiRef = useRef<ComponentRef<typeof TextInput>>(null);
   const inputGraceRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [prevVisible, setPrevVisible] = useState(visible);
   const [prevKelasAwal, setPrevKelasAwal] = useState(kelasAwal);
@@ -104,10 +152,21 @@ export function KelasFormSheet({
         kelasAwal?.namaPraktikum ?? '',
         tahunSekarang,
       );
-      setNama(parsed.nama);
-      setKelasHuruf(parsed.kelasHuruf);
-      setTahunTeks(parsed.tahun);
-      setAsistenUid(kelasAwal?.asistenUid ?? '');
+      setNama(kelasAwal?.mataKuliah ?? parsed.nama);
+      setKelasHuruf(kelasAwal?.kodeKelas ?? parsed.kelasHuruf);
+      setTahunTeks(
+        kelasAwal?.tahun !== undefined
+          ? String(kelasAwal.tahun)
+          : parsed.tahun,
+      );
+      setHari(kelasAwal?.hari ?? 'Senin');
+      const mulaiAwal = kelasAwal?.jamMulai ?? '08:00';
+      setJamMulai(mulaiAwal);
+      setJamSelesai(
+        kelasAwal?.jamSelesai ?? hitungJamSelesaiOtomatis(mulaiAwal),
+      );
+      setJamSelesaiDieditManual(Boolean(kelasAwal?.jamSelesai));
+      setAsistenUids(kelasAwal ? ambilDaftarAsistenKelas(kelasAwal) : []);
       setLabId(kelasAwal?.labId ?? '');
       setGraceTeks(String(kelasAwal?.gracePeriodMenit ?? 15));
       setErrorLokal(null);
@@ -115,14 +174,44 @@ export function KelasFormSheet({
     }
   }
 
-  const opsiAsisten: DropdownOption[] = useMemo(
+  const namaBersih = nama.trim();
+  const kelasBersih = kelasHuruf.trim().toUpperCase();
+  const tahunAngka = Number(tahunTeks.trim());
+  const namaGabungan = `${namaBersih} ${kelasBersih} - ${tahunAngka}`;
+
+  const asistenBentrokMap = useMemo(() => {
+    const peta: Record<string, string> = {};
+    for (const asisten of daftarAsisten) {
+      const kelasMilikAsisten = daftarKelas.filter(
+        (k) =>
+          !k.diarsipkan &&
+          (!kelasAwal || k.idKelas !== kelasAwal.idKelas) &&
+          ambilDaftarAsistenKelas(k).includes(asisten.uid),
+      );
+      const bentrok = cekBentrokJadwalKelas(
+        {
+          idKelas: kelasAwal?.idKelas ?? '',
+          hari,
+          jamMulai,
+          jamSelesai,
+        },
+        kelasMilikAsisten,
+      );
+      if (bentrok) {
+        peta[asisten.uid] =
+          `${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai}–${bentrok.jamSelesai})`;
+      }
+    }
+    return peta;
+  }, [daftarAsisten, daftarKelas, kelasAwal, hari, jamMulai, jamSelesai]);
+
+  const opsiHari: DropdownOption[] = useMemo(
     () =>
-      daftarAsisten.map((asisten) => ({
-        value: asisten.uid,
-        label: asisten.nama,
-        subtitle: asisten.nim ? `NIM ${asisten.nim}` : asisten.email,
+      DAFTAR_HARI_PRAKTIKUM.map((item) => ({
+        value: item,
+        label: item,
       })),
-    [daftarAsisten],
+    [],
   );
 
   const opsiLab: DropdownOption[] = useMemo(
@@ -137,20 +226,40 @@ export function KelasFormSheet({
     [daftarLab],
   );
 
-  const namaBersih = nama.trim();
-  const kelasBersih = kelasHuruf.trim().toUpperCase();
-  const tahunAngka = Number(tahunTeks.trim());
-  const namaGabungan = `${namaBersih} ${kelasBersih} - ${tahunAngka}`;
+  const toggleAsisten = (uid: string) => {
+    if (loading) return;
+    setErrorLokal(null);
+    setAsistenUids((prev) => {
+      if (prev.includes(uid)) {
+        return prev.filter((item) => item !== uid);
+      }
+      if (prev.length >= MAKS_ASISTEN_PER_KELAS) {
+        setErrorLokal(
+          `Maksimal ${MAKS_ASISTEN_PER_KELAS} asisten untuk setiap kelas.`,
+        );
+        return prev;
+      }
+      return [...prev, uid];
+    });
+  };
 
   const graceAngka = graceTeks.trim() === '' ? 0 : Number(graceTeks.trim());
+  const asistenSama =
+    asistenUids.length === asistenAwalList.length &&
+    asistenUids.every((uid, idx) => uid === asistenAwalList[idx]);
+
   const tidakBerubah =
     mode === 'ubah' &&
     kelasAwal !== null &&
     namaGabungan === kelasAwal.namaPraktikum.trim() &&
-    asistenUid === (kelasAwal.asistenUid ?? '') &&
+    hari === (kelasAwal.hari ?? '') &&
+    jamMulai === (kelasAwal.jamMulai ?? '') &&
+    jamSelesai === (kelasAwal.jamSelesai ?? '') &&
+    asistenSama &&
     labId === (kelasAwal.labId ?? '') &&
     Number.isInteger(graceAngka) &&
     graceAngka === kelasAwal.gracePeriodMenit;
+
   const tombolNonaktif = loading || tidakBerubah;
   const pesanError = errorLokal ?? errorPesan;
 
@@ -168,16 +277,48 @@ export function KelasFormSheet({
     }
 
     if (!Number.isInteger(tahunAngka) || tahunAngka !== tahunSekarang) {
-      setErrorLokal(`Tahun harus sama dengan tahun berjalan (${tahunSekarang}).`);
+      setErrorLokal(
+        `Tahun harus sama dengan tahun berjalan (${tahunSekarang}).`,
+      );
       return;
     }
 
-    if (!asistenUid) {
-      setErrorLokal('Asisten praktikum wajib dipilih.');
+    const errJadwal = validasiJadwalKelas(hari, jamMulai, jamSelesai);
+    if (errJadwal) {
+      setErrorLokal(errJadwal);
       return;
     }
 
-    const labTerpilih = daftarLab.find((lab) => lab.idLab === labId && lab.aktif);
+    if (asistenUids.length === 0) {
+      setErrorLokal('Minimal pilih 1 asisten praktikum.');
+      return;
+    }
+
+    if (asistenUids.length > MAKS_ASISTEN_PER_KELAS) {
+      setErrorLokal(
+        `Maksimal ${MAKS_ASISTEN_PER_KELAS} asisten untuk setiap kelas.`,
+      );
+      return;
+    }
+
+    for (const uid of asistenUids) {
+      if (asistenBentrokMap[uid]) {
+        const profil = daftarAsisten.find((a) => a.uid === uid);
+        const labelAsisten = profil
+          ? profil.nim
+            ? `${profil.nama} (${profil.nim})`
+            : profil.nama
+          : 'Asisten';
+        setErrorLokal(
+          `Jadwal asisten ${labelAsisten} bentrok dengan ${asistenBentrokMap[uid]}.`,
+        );
+        return;
+      }
+    }
+
+    const labTerpilih = daftarLab.find(
+      (lab) => lab.idLab === labId && lab.aktif,
+    );
     if (!labTerpilih) {
       setErrorLokal('Laboratorium aktif wajib dipilih.');
       return;
@@ -199,7 +340,14 @@ export function KelasFormSheet({
     setErrorLokal(null);
     onSubmit({
       namaPraktikum: namaGabungan,
-      asistenUid,
+      mataKuliah: namaBersih,
+      kodeKelas: kelasBersih,
+      tahun: tahunAngka,
+      hari,
+      jamMulai,
+      jamSelesai,
+      asistenUid: asistenUids[0] ?? '',
+      asistenUids,
       labId,
       gracePeriodMenit: graceAngka,
     });
@@ -263,7 +411,10 @@ export function KelasFormSheet({
               ref={inputKelasRef}
               value={kelasHuruf}
               onChangeText={(teks) => {
-                const bersih = teks.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 2);
+                const bersih = teks
+                  .replace(/[^a-zA-Z0-9]/g, '')
+                  .toUpperCase()
+                  .slice(0, 2);
                 setKelasHuruf(bersih);
                 if (errorLokal) setErrorLokal(null);
               }}
@@ -296,7 +447,7 @@ export function KelasFormSheet({
               }}
               onFocus={() => setFieldFokus('tahun')}
               onBlur={() => setFieldFokus(null)}
-              onSubmitEditing={() => inputGraceRef.current?.focus()}
+              onSubmitEditing={() => inputJamMulaiRef.current?.focus()}
               editable={!loading}
               keyboardType="number-pad"
               maxLength={4}
@@ -315,17 +466,154 @@ export function KelasFormSheet({
 
         <View style={styles.dropdownWrap}>
           <DropdownSelect
-            label="Asisten praktikum"
-            placeholder="Pilih asisten praktikum"
-            options={opsiAsisten}
-            selectedValue={asistenUid}
+            label="Hari praktikum"
+            placeholder="Pilih hari"
+            options={opsiHari}
+            selectedValue={hari}
             onSelect={(nilai) => {
-              setAsistenUid(nilai);
+              setHari(nilai);
               if (errorLokal) setErrorLokal(null);
             }}
             disabled={loading}
-            emptyText="Belum ada akun asisten praktikum terdaftar."
           />
+        </View>
+
+        <View style={styles.barisGanda}>
+          <View style={styles.kolom}>
+            <Text style={styles.label}>Jam mulai</Text>
+            <TextInput
+              ref={inputJamMulaiRef}
+              value={jamMulai}
+              onChangeText={(teks) => {
+                const formatted = formatInputJam(teks);
+                setJamMulai(formatted);
+                if (!jamSelesaiDieditManual && formatted.length === 5) {
+                  const otomatis = hitungJamSelesaiOtomatis(formatted);
+                  if (otomatis) setJamSelesai(otomatis);
+                }
+                if (errorLokal) setErrorLokal(null);
+              }}
+              onFocus={() => setFieldFokus('jamMulai')}
+              onBlur={() => setFieldFokus(null)}
+              onSubmitEditing={() => inputJamSelesaiRef.current?.focus()}
+              editable={!loading}
+              keyboardType="number-pad"
+              maxLength={5}
+              placeholder="08:00"
+              placeholderTextColor={Colors.light.textSecondary}
+              returnKeyType="next"
+              accessibilityLabel="Jam mulai praktikum"
+              style={[
+                styles.input,
+                fieldFokus === 'jamMulai' && styles.inputFokus,
+                loading && styles.inputNonaktif,
+              ]}
+            />
+          </View>
+
+          <View style={styles.kolom}>
+            <Text style={styles.label}>Jam selesai (+2 jam)</Text>
+            <TextInput
+              ref={inputJamSelesaiRef}
+              value={jamSelesai}
+              onChangeText={(teks) => {
+                const formatted = formatInputJam(teks);
+                setJamSelesai(formatted);
+                setJamSelesaiDieditManual(true);
+                if (errorLokal) setErrorLokal(null);
+              }}
+              onFocus={() => setFieldFokus('jamSelesai')}
+              onBlur={() => setFieldFokus(null)}
+              onSubmitEditing={() => inputGraceRef.current?.focus()}
+              editable={!loading}
+              keyboardType="number-pad"
+              maxLength={5}
+              placeholder="10:00"
+              placeholderTextColor={Colors.light.textSecondary}
+              returnKeyType="next"
+              accessibilityLabel="Jam selesai praktikum"
+              style={[
+                styles.input,
+                fieldFokus === 'jamSelesai' && styles.inputFokus,
+                loading && styles.inputNonaktif,
+              ]}
+            />
+          </View>
+        </View>
+        <Text style={styles.bantuan}>
+          Otomatis terisi +2 jam dari jam mulai, namun tetap dapat disesuaikan.
+        </Text>
+
+        <View style={styles.dropdownWrap}>
+          <View style={styles.headerAsisten}>
+            <Text style={styles.label}>Asisten praktikum</Text>
+            <Text style={styles.kuotaAsisten}>
+              {asistenUids.length}/{MAKS_ASISTEN_PER_KELAS} dipilih
+            </Text>
+          </View>
+
+          {daftarAsisten.length === 0 ? (
+            <Text style={styles.bantuan}>
+              Belum ada akun asisten praktikum terdaftar.
+            </Text>
+          ) : (
+            <View style={styles.daftarAsistenWrap}>
+              {daftarAsisten.map((asisten) => {
+                const terpilih = asistenUids.includes(asisten.uid);
+                const infoBentrok = asistenBentrokMap[asisten.uid];
+                const nonaktifPilihan =
+                  loading ||
+                  (!terpilih && asistenUids.length >= MAKS_ASISTEN_PER_KELAS);
+
+                return (
+                  <Pressable
+                    key={asisten.uid}
+                    onPress={() => toggleAsisten(asisten.uid)}
+                    disabled={nonaktifPilihan}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected: terpilih,
+                      disabled: nonaktifPilihan,
+                    }}
+                    style={[
+                      styles.itemAsisten,
+                      terpilih && styles.itemAsistenTerpilih,
+                      nonaktifPilihan && !terpilih && styles.itemAsistenNonaktif,
+                    ]}
+                  >
+                    <View style={styles.infoAsisten}>
+                      <Text
+                        style={[
+                          styles.namaAsisten,
+                          terpilih && styles.namaAsistenTerpilih,
+                        ]}
+                      >
+                        {asisten.nama}
+                        {asisten.nim ? ` (${asisten.nim})` : ''}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.subAsisten,
+                          Boolean(infoBentrok) && styles.subAsistenBentrok,
+                        ]}
+                      >
+                        {infoBentrok
+                          ? `Jadwal bentrok: ${infoBentrok}`
+                          : asisten.email}
+                      </Text>
+                    </View>
+                    {terpilih ? (
+                      <IconCheck
+                        size={16}
+                        color={Colors.light.primary}
+                        strokeWidth={2.4}
+                      />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
         </View>
 
         <View style={styles.dropdownWrap}>
@@ -369,9 +657,10 @@ export function KelasFormSheet({
                 loading && styles.inputNonaktif,
               ]}
             />
-            <Text style={styles.bantuan}>0–{GRACE_PERIOD_MAKS_MENIT} menit</Text>
+            <Text style={styles.bantuan}>
+              0–{GRACE_PERIOD_MAKS_MENIT} menit
+            </Text>
           </View>
-
         </View>
         <Text style={styles.bantuan}>
           Denda keterlambatan ditetapkan Rp
@@ -379,13 +668,13 @@ export function KelasFormSheet({
         </Text>
 
         {pesanError ? (
-          <Text
-            style={styles.error}
+          <View
+            style={styles.errorBox}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
           >
-            {pesanError}
-          </Text>
+            <Text style={styles.error}>{pesanError}</Text>
+          </View>
         ) : null}
 
         <View style={styles.baris}>
@@ -455,6 +744,62 @@ const styles = StyleSheet.create({
   dropdownWrap: {
     marginTop: 14,
   },
+  headerAsisten: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  kuotaAsisten: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12,
+    color: Colors.light.primary,
+    marginBottom: 6,
+  },
+  daftarAsistenWrap: {
+    gap: 8,
+  },
+  itemAsisten: {
+    minHeight: 48,
+    borderWidth: 1.5,
+    borderColor: Colors.light.border,
+    borderRadius: Radii.md,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    backgroundColor: Colors.light.backgroundElement,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  itemAsistenTerpilih: {
+    borderColor: Colors.light.primary,
+    backgroundColor: Colors.light.primarySoft,
+  },
+  itemAsistenNonaktif: {
+    opacity: 0.48,
+  },
+  infoAsisten: {
+    flex: 1,
+    gap: 2,
+  },
+  namaAsisten: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 13.5,
+    color: Colors.light.text,
+  },
+  namaAsistenTerpilih: {
+    fontFamily: Fonts.sansSemiBold,
+    color: Colors.light.primary,
+  },
+  subAsisten: {
+    fontFamily: Fonts.sans,
+    fontSize: 11.5,
+    color: Colors.light.textSecondary,
+  },
+  subAsistenBentrok: {
+    fontFamily: Fonts.sansMedium,
+    color: Colors.light.danger,
+  },
   bantuan: {
     marginTop: 4,
     fontFamily: Fonts.sans,
@@ -480,8 +825,15 @@ const styles = StyleSheet.create({
     opacity: 0.65,
     color: Colors.light.textSecondary,
   },
+  errorBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#FAD0DC',
+    backgroundColor: Colors.light.dangerSoft,
+  },
   error: {
-    marginTop: 10,
     fontFamily: Fonts.sansMedium,
     fontSize: 12.5,
     lineHeight: 18,

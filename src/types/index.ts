@@ -1,3 +1,4 @@
+import type { HariPraktikum } from '../constants/kelas';
 import type { KodeLab } from './aslab';
 
 export type Peran = 'PRAKTIKAN' | 'ASISTEN' | 'ASLAB';
@@ -55,6 +56,7 @@ export type StatusTransaksiMidtrans =
 
 export type AlasanGagal =
   | 'BELUM_DIBUKA'
+  | 'BELUM_DIMULAI'
   | 'SUDAH_DITUTUP'
   | 'SUDAH_PRESENSI'
   | 'QR_TIDAK_VALID'
@@ -68,6 +70,7 @@ export type AlasanGagal =
   | 'INPUT_TIDAK_VALID'
   | 'PESERTA_SUDAH_AKTIF'
   | 'DUPLIKAT_DATA'
+  | 'JADWAL_BENTROK'
   | 'PERAN_TIDAK_SESUAI'
   | 'DATA_DIARSIPKAN'
   | 'PROFIL_BELUM_LENGKAP'
@@ -99,9 +102,15 @@ export interface Kelas {
   mataKuliah?: string;
   kodeKelas?: string;
   tahun?: number;
-  /** Asisten utama / pembuat awal (tetap dipertahankan untuk kompatibilitas Sprint 2–3) */
+  /** Hari rutin pelaksanaan kelas, contoh: "Senin" */
+  hari?: HariPraktikum | string;
+  /** Jam mulai rutin format HH:mm, contoh: "08:00" */
+  jamMulai?: string;
+  /** Jam selesai rutin format HH:mm (default +2 jam dari jamMulai), contoh: "10:00" */
+  jamSelesai?: string;
+  /** UID asisten utama (kompatibilitas mundur; selalu sinkron dengan asistenUids[0]) */
   asistenUid: string;
-  /** Daftar seluruh UID asisten yang bertugas pada kelas ini (umumnya 2 asisten) */
+  /** Daftar UID asisten yang bertugas pada kelas ini (maksimal 2 asisten) */
   asistenUids?: string[];
   labId?: string | null;
   kodeLab?: KodeLab | null;
@@ -145,6 +154,8 @@ export interface Sesi {
   lokasi?: string;
   waktuMulai: Date;
   waktuSelesai: Date | null;
+  openedAt?: Date | null;
+  closedAt?: Date | null;
   statusSesi: StatusSesi;
   diarsipkan: boolean;
   dibuatPada?: Date | null;

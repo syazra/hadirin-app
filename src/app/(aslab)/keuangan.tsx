@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { KeuanganItemCard } from '@/components/aslab/keuangan-item-card';
 import { KeuanganSummaryCard } from '@/components/aslab/keuangan-summary-card';
+import { DropdownSelect } from '@/components/ui/dropdown-select';
 import { EmptyState } from '@/components/ui/empty-state';
 import { IconAlertCircle, IconWallet } from '@/components/ui/icons';
 import { EnterView } from '@/components/ui/motion';
@@ -134,32 +135,24 @@ export default function KeuanganAslabScreen() {
         </View>
       ) : null}
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipScroll}
-      >
-        {STATUS_OPTIONS.map((opt) => {
-          const aktif = statusFilter === opt.key;
-          return (
-            <Pressable
-              key={opt.key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: aktif }}
-              onPress={() => setStatusFilter(opt.key)}
-              style={[styles.chip, aktif && styles.chipActive]}
-            >
-              <Text style={[styles.chipLabel, aktif && styles.chipLabelActive]}>
-                {opt.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
       <View style={styles.listHeaderRow}>
         <Text style={styles.sectionTitle}>Daftar Transaksi & Tagihan</Text>
         <Text style={styles.countText}>{tagihanTersaring.length} entri</Text>
+      </View>
+
+      <View style={styles.statusDropdown}>
+        <DropdownSelect
+          placeholder="Pilih status"
+          compact
+          options={STATUS_OPTIONS.map((opt) => ({
+            value: opt.key,
+            label: opt.label,
+          }))}
+          selectedValue={statusFilter}
+          onSelect={(value) =>
+            setStatusFilter(value as FilterStatusKeuangan)
+          }
+        />
       </View>
 
       {memuat ? (
@@ -201,6 +194,9 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
     gap: 14,
   },
+  statusDropdown: {
+    width: 136,
+  },
   centered: {
     flex: 1,
     backgroundColor: Colors.light.background,
@@ -236,39 +232,16 @@ const styles = StyleSheet.create({
   segmentLabelActive: {
     color: '#FFFFFF',
   },
-  chipScroll: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 2,
-  },
-  chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.light.backgroundElement,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  chipActive: {
-    backgroundColor: Colors.light.primarySoft,
-    borderColor: Colors.light.primary,
-  },
-  chipLabel: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 12.5,
-    color: Colors.light.textSecondary,
-  },
-  chipLabelActive: {
-    color: Colors.light.primary,
-  },
   listHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   sectionTitle: {
+    flex: 1,
     fontFamily: Fonts.sansBold,
-    fontSize: 16,
+    fontSize: 15,
     color: Colors.light.text,
   },
   countText: {

@@ -278,3 +278,32 @@ test('memetakan firestore/permission-denied menjadi TIDAK_BERWENANG', async () =
   assert.equal(hasilHapus.ok, false);
   assert.equal(hasilHapus.alasan, 'TIDAK_BERWENANG');
 });
+
+test('tambahLaboratorium menghasilkan kodeLab otomatis saat tidak diisi dan menangani tabrakan kode', async () => {
+  const { exports, addCalls } = siapkanLayanan({
+    laboratoriumDocs: [
+      { id: 'lab-1', data: { kodeLab: 'BIOLOGI-TERAPAN' } },
+    ],
+  });
+
+  const hasilBaru = await exports.tambahLaboratorium({
+    nama: 'Lab Biologi Terapan',
+    lokasiGedung: 'Gedung F Lt. 1',
+    latitude: -7.0482375,
+    longitude: 110.440765625,
+    radiusPresensi: 40,
+    aktif: true,
+  });
+
+  assert.equal(hasilBaru.ok, true);
+  assert.equal(hasilBaru.data, 'lab-baru-01');
+  assert.deepEqual({ ...addCalls[0].payload }, {
+    kodeLab: 'BIOLOGI-TERAPAN-2',
+    nama: 'Lab Biologi Terapan',
+    lokasiGedung: 'Gedung F Lt. 1',
+    latitude: -7.0482375,
+    longitude: 110.440765625,
+    radiusPresensi: 40,
+    aktif: true,
+  });
+});

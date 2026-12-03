@@ -4,7 +4,7 @@ export type StatusBarisBulk = 'PENDING' | 'ACCEPTED' | 'DENIED';
 
 export type FilterPeriodeDashboard = 'HARI' | 'MINGGU' | 'BULAN';
 
-export type KodeLab = 'B' | 'C' | 'D' | 'AP';
+export type KodeLab = string;
 
 export const DAFTAR_KODE_LAB: readonly KodeLab[] = ['B', 'C', 'D', 'AP'] as const;
 
@@ -27,6 +27,9 @@ export interface InputBulkKelasLab {
   kodeKelas: string;
   tahun: number;
   namaPraktikum?: string;
+  hari?: string;
+  jamMulai?: string;
+  jamSelesai?: string;
   kodeLab: KodeLab;
   namaLab?: string;
   lokasiGedung?: string;
@@ -47,11 +50,24 @@ export interface InputBulkAsisten {
   nim: string;
   nama: string;
   email: string;
+  mataKuliah: string;
+  kodeKelas: string;
+  tahun: number;
 }
 
 export type BarisBulkKelasLab = BarisBulkBase<InputBulkKelasLab>;
 export type BarisBulkPraktikan = BarisBulkBase<InputBulkPraktikan>;
 export type BarisBulkAsisten = BarisBulkBase<InputBulkAsisten>;
+
+export interface AkunDiprosesBulk {
+  nomorBaris: number;
+  nim: string;
+  nama: string;
+  email: string;
+  peran: 'PRAKTIKAN' | 'ASISTEN';
+  passwordDefault: string;
+  akunBaru: boolean;
+}
 
 export interface HasilSimpanBulk {
   totalDiproses: number;
@@ -61,6 +77,7 @@ export interface HasilSimpanBulk {
     nomorBaris: number;
     pesan: string;
   }[];
+  akunDiproses?: AkunDiprosesBulk[];
 }
 
 export interface InputPindahPeserta {

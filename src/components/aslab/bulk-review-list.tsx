@@ -1,15 +1,15 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { IconCheck, IconEdit, IconTrash } from '@/components/ui/icons';
-import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { NOMINAL_DENDA_TETAP_RUPIAH } from '@/constants/kelas';
+import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import type {
-    BarisBulkBase,
-    InputBulkAsisten,
-    InputBulkKelasLab,
-    InputBulkPraktikan,
-    JenisBulkInsert,
-    StatusBarisBulk,
+  BarisBulkBase,
+  InputBulkAsisten,
+  InputBulkKelasLab,
+  InputBulkPraktikan,
+  JenisBulkInsert,
+  StatusBarisBulk,
 } from '@/types';
 import { formatNamaPraktikum } from '@/utils/bulk-parser';
 
@@ -65,7 +65,9 @@ export function BulkReviewList({
     return null;
   }
 
-  const jumlahAccepted = daftarBaris.filter((b) => b.status === 'ACCEPTED').length;
+  const jumlahAccepted = daftarBaris.filter(
+    (b) => b.status === 'ACCEPTED',
+  ).length;
   const jumlahDenied = daftarBaris.filter((b) => b.status === 'DENIED').length;
   const jumlahIncomplete = daftarBaris.filter((b) => !b.lengkap).length;
   const jumlahValid = daftarBaris.filter((b) => b.lengkap).length;
@@ -93,7 +95,10 @@ export function BulkReviewList({
         {jumlahValid > 0 ? (
           <Pressable
             onPress={onTerimaSemuaValid}
-            style={({ pressed }) => [styles.acceptAllBtn, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.acceptAllBtn,
+              pressed && styles.pressed,
+            ]}
           >
             <IconCheck size={13} color={Colors.light.primary} />
             <Text style={styles.acceptAllText}>Terima Semua Valid</Text>
@@ -115,6 +120,25 @@ export function BulkReviewList({
             jenis === 'KELAS_LAB'
               ? (baris.data as Partial<InputBulkKelasLab>)
               : null;
+          const dataAsisten =
+            jenis === 'ASISTEN'
+              ? (baris.data as Partial<InputBulkAsisten>)
+              : null;
+
+          const labelKelasAsisten =
+            dataAsisten?.mataKuliah &&
+            dataAsisten?.kodeKelas &&
+            typeof dataAsisten?.tahun === 'number'
+              ? formatNamaPraktikum(
+                  dataAsisten.mataKuliah,
+                  dataAsisten.kodeKelas,
+                  dataAsisten.tahun,
+                )
+              : [
+                  dataAsisten?.mataKuliah?.trim() || 'Matkul belum diisi',
+                  dataAsisten?.kodeKelas?.trim() || 'Kelas kosong',
+                  dataAsisten?.tahun ?? 'Tahun kosong',
+                ].join(' • ');
 
           return (
             <View
@@ -131,24 +155,31 @@ export function BulkReviewList({
                 </View>
 
                 <View style={styles.rowInfo}>
-                  <Text style={styles.rowTitle} numberOfLines={2}>
-                    {judul}
-                  </Text>
-                  <Text style={styles.rowSub} numberOfLines={1}>
-                    {subjudul}
-                  </Text>
+                  <Text style={styles.rowTitle}>{judul}</Text>
+                  <Text style={styles.rowSub}>{subjudul}</Text>
                   {dataKelas ? (
                     <View style={styles.compactBadgeRow}>
                       <View style={styles.compactBadge}>
                         <Text style={styles.compactBadgeText}>
-                          Toleransi {typeof dataKelas.gracePeriodMenit === 'number'
+                          Toleransi{' '}
+                          {typeof dataKelas.gracePeriodMenit === 'number'
                             ? `${dataKelas.gracePeriodMenit} mnt`
                             : 'Belum diisi'}
                         </Text>
                       </View>
                       <View style={styles.compactBadge}>
                         <Text style={styles.compactBadgeText}>
-                          Denda Rp{NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')}
+                          Denda Rp
+                          {NOMINAL_DENDA_TETAP_RUPIAH.toLocaleString('id-ID')}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+                  {dataAsisten ? (
+                    <View style={styles.compactBadgeRow}>
+                      <View style={styles.compactBadge}>
+                        <Text style={styles.compactBadgeText}>
+                          Kelas: {labelKelasAsisten}
                         </Text>
                       </View>
                     </View>
@@ -183,9 +214,15 @@ export function BulkReviewList({
               </View>
 
               {baris.pesanError.length > 0 ? (
-                <View style={styles.errorBox}>
+                <View style={styles.errorBox} accessibilityRole="alert">
+                  <Text style={styles.errorBoxTitle}>
+                    Alasan Penolakan / Perlu Perbaikan
+                  </Text>
                   {baris.pesanError.map((err, idx) => (
-                    <Text key={`${baris.idBaris}-err-${idx}`} style={styles.errorText}>
+                    <Text
+                      key={`${baris.idBaris}-err-${idx}`}
+                      style={styles.errorText}
+                    >
                       • {err}
                     </Text>
                   ))}
@@ -195,7 +232,11 @@ export function BulkReviewList({
               <View style={styles.actionRow}>
                 <Pressable
                   onPress={() => onEditBaris(baris)}
-                  style={({ pressed }) => [styles.actionBtn, styles.editBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    styles.editBtn,
+                    pressed && styles.pressed,
+                  ]}
                 >
                   <IconEdit size={13} color={Colors.light.text} />
                   <Text style={styles.editBtnText}>Lengkapi / Ubah</Text>
@@ -291,7 +332,7 @@ const styles = StyleSheet.create({
     color: Colors.light.primary,
   },
   scrollArea: {
-    maxHeight: 300,
+    maxHeight: 340,
   },
   scrollContent: {
     gap: 10,
@@ -302,15 +343,14 @@ const styles = StyleSheet.create({
     borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    padding: 9,
-    gap: 7,
+    padding: 10,
+    gap: 8,
     ...Shadows.subtle,
   },
   rowAccepted: {
     borderColor: Colors.light.success,
   },
   rowDenied: {
-    opacity: 0.65,
     borderColor: Colors.light.danger,
   },
   rowTop: {
@@ -381,12 +421,20 @@ const styles = StyleSheet.create({
   errorBox: {
     backgroundColor: Colors.light.dangerSoft,
     borderRadius: Radii.md,
-    padding: 8,
-    gap: 2,
+    borderWidth: 1,
+    borderColor: '#FAD0DC',
+    padding: 9,
+    gap: 3,
+  },
+  errorBoxTitle: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 11.5,
+    color: Colors.light.danger,
   },
   errorText: {
-    fontFamily: Fonts.sans,
-    fontSize: 11.5,
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12,
+    lineHeight: 17,
     color: Colors.light.danger,
   },
   actionRow: {

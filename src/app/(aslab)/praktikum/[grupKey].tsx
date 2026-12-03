@@ -1,20 +1,19 @@
-import { useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
-  Alert,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+    FlatList,
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KelasCard } from '@/components/asisten/kelas-card';
 import {
-  KelasFormSheet,
-  type NilaiFormKelas,
+    KelasFormSheet,
+    type NilaiFormKelas,
 } from '@/components/aslab/kelas-form-sheet';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -27,15 +26,23 @@ import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useKelasAslab } from '@/hooks/use-kelas-aslab';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
 import {
-  hapusKelasAslab,
-  pulihkanKelasAslab,
-  tambahKelasAslab,
-  ubahKelasAslab,
+    hapusKelasAslab,
+    pulihkanKelasAslab,
+    tambahKelasAslab,
+    ubahKelasAslab,
 } from '@/services/kelas-service';
 import type { Kelas } from '@/types';
+import { kelompokkanKelasPerPraktikum } from '@/utils/grup-kelas';
+import { ambilDaftarAsistenKelas } from '@/utils/validasi-form';
 
-export default function KelasAslabScreen() {
+export default function DaftarKelasPerPraktikumScreen() {
   const router = useRouter();
+  const { grupKey } = useLocalSearchParams<{ grupKey?: string }>();
+  const decodedKey = useMemo(
+    () => (grupKey ? decodeURIComponent(grupKey) : ''),
+    [grupKey],
+  );
+
   const {
     kelas,
     daftarAsisten,
@@ -47,6 +54,7 @@ export default function KelasAslabScreen() {
   const { daftarLaboratorium } = useLaboratorium();
 
   const [kataKunci, setKataKunci] = useState('');
+  const [pesanBanner, setPesanBanner] = useState<string | null>(null);
 
   const [formTerbuka, setFormTerbuka] = useState(false);
   const [kelasDiedit, setKelasDiedit] = useState<Kelas | null>(null);
@@ -57,6 +65,11 @@ export default function KelasAslabScreen() {
   const [loadingHapus, setLoadingHapus] = useState(false);
   const [kelasDipulihkan, setKelasDipulihkan] = useState<Kelas | null>(null);
   const [loadingPulihkan, setLoadingPulihkan] = useState(false);
+
+  const grupAktif = useMemo(() => {
+    const semuaGrup = kelompokkanKelasPerPraktikum(kelas);
+    return semuaGrup.find((g) => g.key === decodedKey) ?? null;
+  }, [kelas, decodedKey]);
 
   const laboratoriumAktif = useMemo(
     () => daftarLaboratorium.filter((item) => item.aktif),
@@ -79,26 +92,45 @@ export default function KelasAslabScreen() {
     return peta;
   }, [daftarAsisten]);
 
+  const formatNamaSemuaAsisten = (item: Kelas): string | undefined => {
+    const daftarUid = ambilDaftarAsistenKelas(item);
+    if (daftarUid.length === 0) return undefined;
+    const namaList = daftarUid
+      .map((uid) => namaAsistenPerUid[uid])
+      .filter((nama): nama is string => Boolean(nama));
+    return namaList.length > 0 ? namaList.join(' • ') : undefined;
+  };
+
+  const kelasDalamGrup = useMemo(
+    () => grupAktif?.daftarKelas ?? [],
+    [grupAktif],
+  );
+
   const kelasTampil = useMemo(() => {
     const q = kataKunci.trim().toLowerCase();
-    if (q.length === 0) return kelas;
+    if (q.length === 0) return kelasDalamGrup;
 
-    return kelas.filter((item) => {
+    return kelasDalamGrup.filter((item) => {
       const namaLab = item.labId ? (labelLabPerId[item.labId] ?? '') : '';
-      const namaAsisten = namaAsistenPerUid[item.asistenUid] ?? '';
+      const namaSemuaAsisten = ambilDaftarAsistenKelas(item)
+        .map((uid) => namaAsistenPerUid[uid] ?? '')
+        .join(' ');
+      const jadwal = `${item.hari ?? ''} ${item.jamMulai ?? ''} ${item.jamSelesai ?? ''}`;
       const teksGabungan =
-        `${item.namaPraktikum} ${namaLab} ${namaAsisten}`.toLowerCase();
+        `${item.namaPraktikum} ${namaLab} ${namaSemuaAsisten} ${jadwal}`.toLowerCase();
       return teksGabungan.includes(q);
     });
-  }, [kelas, kataKunci, labelLabPerId, namaAsistenPerUid]);
+  }, [kelasDalamGrup, kataKunci, labelLabPerId, namaAsistenPerUid]);
 
   const bukaFormTambah = () => {
+    setPesanBanner(null);
     setKelasDiedit(null);
     setErrorForm(null);
     setFormTerbuka(true);
   };
 
   const bukaFormEdit = (item: Kelas) => {
+    setPesanBanner(null);
     setKelasDiedit(item);
     setErrorForm(null);
     setFormTerbuka(true);
@@ -118,13 +150,27 @@ export default function KelasAslabScreen() {
     const hasil = kelasDiedit
       ? await ubahKelasAslab(kelasDiedit.idKelas, {
           namaPraktikum: nilai.namaPraktikum,
+          mataKuliah: nilai.mataKuliah,
+          kodeKelas: nilai.kodeKelas,
+          tahun: nilai.tahun,
+          hari: nilai.hari,
+          jamMulai: nilai.jamMulai,
+          jamSelesai: nilai.jamSelesai,
           asistenUid: nilai.asistenUid,
+          asistenUids: nilai.asistenUids,
           labId: nilai.labId,
           gracePeriodMenit: nilai.gracePeriodMenit,
         })
       : await tambahKelasAslab({
           namaPraktikum: nilai.namaPraktikum,
+          mataKuliah: nilai.mataKuliah,
+          kodeKelas: nilai.kodeKelas,
+          tahun: nilai.tahun,
+          hari: nilai.hari,
+          jamMulai: nilai.jamMulai,
+          jamSelesai: nilai.jamSelesai,
           asistenUid: nilai.asistenUid,
+          asistenUids: nilai.asistenUids,
           labId: nilai.labId,
           gracePeriodMenit: nilai.gracePeriodMenit,
         });
@@ -144,36 +190,34 @@ export default function KelasAslabScreen() {
     if (!kelasDihapus || loadingHapus) return;
 
     setLoadingHapus(true);
+    setPesanBanner(null);
     const hasil = await hapusKelasAslab(kelasDihapus.idKelas);
     setLoadingHapus(false);
+    setKelasDihapus(null);
 
     if (!hasil.ok) {
-      setKelasDihapus(null);
-      Alert.alert('Tidak dapat menghapus kelas', hasil.pesan);
-      return;
+      setPesanBanner(hasil.pesan);
     }
-
-    setKelasDihapus(null);
   };
 
   const handleKonfirmasiPulihkan = async () => {
     if (!kelasDipulihkan || loadingPulihkan) return;
 
     setLoadingPulihkan(true);
+    setPesanBanner(null);
     const hasil = await pulihkanKelasAslab(kelasDipulihkan.idKelas);
     setLoadingPulihkan(false);
+    setKelasDipulihkan(null);
 
     if (!hasil.ok) {
-      Alert.alert('Gagal memulihkan kelas', hasil.pesan);
-      return;
+      setPesanBanner(hasil.pesan);
     }
-
-    setKelasDipulihkan(null);
   };
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.container} edges={['bottom']}>
+        <Stack.Screen options={{ title: 'Daftar Kelas' }} />
         <LoadingState pesan="Memuat daftar kelas..." />
       </SafeAreaView>
     );
@@ -181,20 +225,25 @@ export default function KelasAslabScreen() {
 
   if (error) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.container} edges={['bottom']}>
+        <Stack.Screen options={{ title: 'Daftar Kelas' }} />
         <ErrorState pesan={error} onCobaLagi={cobaLagi} />
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <Stack.Screen
+        options={{ title: grupAktif?.judulGrup ?? 'Daftar Kelas' }}
+      />
+
       <View style={styles.topBar}>
         <View style={styles.searchBox}>
           <TextInput
             value={kataKunci}
             onChangeText={setKataKunci}
-            placeholder="Cari praktikum, kelas, tahun, lab…"
+            placeholder="Cari kelas, jadwal, asisten, lab…"
             placeholderTextColor={Colors.light.textSecondary}
             returnKeyType="search"
             style={styles.searchInput}
@@ -215,7 +264,7 @@ export default function KelasAslabScreen() {
           onPress={bukaFormTambah}
           scaleTo={0.94}
           accessibilityRole="button"
-          accessibilityLabel="Tambah Praktikum"
+          accessibilityLabel="Tambah Kelas"
           style={styles.tombolTambah}
         >
           <IconPlus size={16} color="#FFFFFF" strokeWidth={2.4} />
@@ -223,11 +272,29 @@ export default function KelasAslabScreen() {
         </PressableScale>
       </View>
 
-      {kelas.length === 0 ? (
+      {pesanBanner ? (
+        <View
+          style={styles.bannerError}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          <Text style={styles.bannerErrorTeks}>{pesanBanner}</Text>
+          <Pressable
+            onPress={() => setPesanBanner(null)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Tutup pesan kesalahan"
+          >
+            <IconClose size={15} color={Colors.light.danger} />
+          </Pressable>
+        </View>
+      ) : null}
+
+      {kelasDalamGrup.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
-            judul="Belum ada kelas"
-            pesan="Buat kelas praktikum pertama untuk mengatur lab, asisten, dan kebijakan denda."
+            judul="Belum ada kelas di praktikum ini"
+            pesan="Semua kelas pada praktikum ini telah dihapus atau belum tersedia."
           />
         </View>
       ) : kelasTampil.length === 0 ? (
@@ -248,7 +315,7 @@ export default function KelasAslabScreen() {
               <KelasCard
                 kelas={item}
                 labelLab={item.labId ? labelLabPerId[item.labId] : undefined}
-                namaAsisten={namaAsistenPerUid[item.asistenUid]}
+                namaAsisten={formatNamaSemuaAsisten(item)}
                 jumlahPeserta={jumlahPesertaPerKelas[item.idKelas]}
                 onPress={() =>
                   router.push({
@@ -257,8 +324,14 @@ export default function KelasAslabScreen() {
                   })
                 }
                 onEdit={() => bukaFormEdit(item)}
-                onHapus={() => setKelasDihapus(item)}
-                onRestore={() => setKelasDipulihkan(item)}
+                onHapus={() => {
+                  setPesanBanner(null);
+                  setKelasDihapus(item);
+                }}
+                onRestore={() => {
+                  setPesanBanner(null);
+                  setKelasDipulihkan(item);
+                }}
               />
             </EnterView>
           )}
@@ -269,6 +342,7 @@ export default function KelasAslabScreen() {
         visible={formTerbuka}
         mode={kelasDiedit ? 'ubah' : 'tambah'}
         kelasAwal={kelasDiedit}
+        daftarKelas={kelas}
         daftarLab={laboratoriumAktif}
         daftarAsisten={daftarAsisten}
         loading={loadingForm}
@@ -362,6 +436,25 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansSemiBold,
     fontSize: 13.5,
     color: '#FFFFFF',
+  },
+  bannerError: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#FAD0DC',
+    backgroundColor: Colors.light.dangerSoft,
+  },
+  bannerErrorTeks: {
+    flex: 1,
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Colors.light.danger,
   },
   emptyWrap: {
     padding: 20,

@@ -4,7 +4,7 @@ import {
   query,
   where,
 } from '@react-native-firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { getFirebaseServices } from '@/lib/firebase';
 import { listenKelasAsisten } from '@/services/kelas-service';
@@ -13,14 +13,20 @@ import type { Izin } from '@/types';
 
 interface StateIzinAsisten {
   uid: string;
+  retryKey: number;
   izin: Izin[];
   loading: boolean;
   error: string | null;
 }
 
 export function useIzinAsisten(uid: string | null | undefined) {
+  const [retryKey, setRetryKey] = useState(0);
   const [state, setState] = useState<StateIzinAsisten | null>(null);
   const [namaPraktikanByUid, setNamaPraktikanByUid] = useState<Record<string, string>>({});
+
+  const cobaLagi = useCallback(() => {
+    setRetryKey((prev) => prev + 1);
+  }, []);
 
   useEffect(() => {
     if (!uid) return;
@@ -56,12 +62,13 @@ export function useIzinAsisten(uid: string | null | undefined) {
         kelasIds.forEach((kelasId) => kelasBelumDimuat.add(kelasId));
 
         if (kelasIds.length === 0) {
-          setState({ uid, izin: [], loading: false, error: null });
+          setState({ uid, retryKey, izin: [], loading: false, error: null });
           return;
         }
 
         setState((sebelumnya) => ({
           uid,
+          retryKey,
           izin: sebelumnya?.uid === uid ? sebelumnya.izin : [],
           loading: true,
           error: null,
@@ -78,6 +85,7 @@ export function useIzinAsisten(uid: string | null | undefined) {
 
           setState({
             uid,
+            retryKey,
             izin: semuaIzin,
             loading: kelasBelumDimuat.size > 0,
             error:
@@ -150,6 +158,7 @@ export function useIzinAsisten(uid: string | null | undefined) {
 
         setState({
           uid,
+          retryKey,
           izin: [],
           loading: false,
           error: err.message,
@@ -163,12 +172,26 @@ export function useIzinAsisten(uid: string | null | undefined) {
       unsubscribeKelas();
       unsubscribeIzin.forEach((unsubscribe) => unsubscribe());
     };
-  }, [uid]);
+  }, [uid, retryKey]);
 
-  if (!uid) return { izin: [], loading: false, error: null, namaPraktikanByUid: {} };
+  if (!uid) {
+    return {
+      izin: [],
+      loading: false,
+      error: null,
+      namaPraktikanByUid: {},
+      cobaLagi,
+    };
+  }
 
-  if (state?.uid !== uid) {
-    return { izin: [], loading: true, error: null, namaPraktikanByUid: {} };
+  if (state?.uid !== uid || state.retryKey !== retryKey) {
+    return {
+      izin: [],
+      loading: true,
+      error: null,
+      namaPraktikanByUid: {},
+      cobaLagi,
+    };
   }
 
   return {
@@ -176,5 +199,6 @@ export function useIzinAsisten(uid: string | null | undefined) {
     loading: state.loading,
     error: state.error,
     namaPraktikanByUid,
+    cobaLagi,
   };
 }

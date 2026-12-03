@@ -32,6 +32,15 @@ function siapkanLayanan() {
       isFirebaseAvailable: true,
       getFirebaseServices: () => ({ db: {} }),
     },
+    '@/utils/validasi-form': {
+      cekBentrokJadwalKelas: () => null,
+    },
+    './sesi-service': {
+      cekBentrokPraktikanDiKelasTujuan: async () => ({
+        ok: true,
+        data: undefined,
+      }),
+    },
   };
   const exports = {};
   vm.runInNewContext(serviceSource, {

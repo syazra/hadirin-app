@@ -13,7 +13,11 @@
     "skipLibCheck": true
   },
   "compileOnSave": true,
-  "include": [
-    "src"
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "node_modules",
+    "lib",
+    "src/**/__tests__/**/*.test.ts",
+    "src/**/*.test.ts"
   ]
 }

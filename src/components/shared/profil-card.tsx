@@ -34,7 +34,12 @@ const [konfirmasiKeluarTerbuka, setKonfirmasiKeluarTerbuka] = useState(false);
 
   const namaLengkap = pengguna.nama.trim() || 'Pengguna Hadir.in';
   const inisial = namaLengkap.charAt(0).toUpperCase();
-  const labelRole = pengguna.peran === 'ASISTEN' ? 'Asisten' : 'Praktikan';
+  const labelRole =
+    pengguna.peran === 'ASISTEN'
+      ? 'Asisten'
+      : pengguna.peran === 'ASLAB'
+        ? 'Aslab'
+        : 'Praktikan';
 
   async function handleKeluar() {
     if (keluarMemuat) return;

@@ -62,6 +62,7 @@ export default function DetailIzinScreen() {
     izin: izinAsisten,
     loading: loadingAsisten,
     error: errorAsisten,
+    cobaLagi: cobaLagiAsisten,
   } = useIzinAsisten(pengguna?.peran === 'ASISTEN' ? uid : null);
 
   const izin = pengguna?.peran === 'ASISTEN' ? izinAsisten : izinPraktikan;
@@ -78,8 +79,14 @@ export default function DetailIzinScreen() {
     return <LoadingState pesan="Memuat detail pengajuan..." />;
   }
 
-  if (error) {
-    return <ErrorState judul="Gagal memuat detail izin" pesan={error} />;
+  if (error && !dataIzin) {
+    return (
+      <ErrorState
+        judul="Gagal memuat detail izin"
+        pesan={error}
+        onCobaLagi={pengguna?.peran === 'ASISTEN' ? cobaLagiAsisten : undefined}
+      />
+    );
   }
 
   if (!dataIzin) {

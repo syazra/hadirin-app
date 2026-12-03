@@ -1,3 +1,4 @@
+/* global __dirname */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -304,4 +305,63 @@ test('filter periode memakai waktu mulai dan batas inklusif WIB untuk hari, ming
       `${period}-1`, `${period}-2`,
     ]);
   }
+});
+
+test('status laboratorium menampilkan semua lab dan memprioritaskan berlangsung, datang, riwayat', () => {
+  const labAktif = lab('lab-aktif');
+  const labAkanDatang = lab('lab-akan-datang');
+  const labRiwayat = lab('lab-riwayat');
+  const labKosong = lab('lab-kosong', false);
+  const aktivitas = [
+    {
+      ...sesi({ idSesi: 'mendatang-a', waktuMulai: new Date('2026-12-01T06:00:00Z') }),
+      labId: 'lab-aktif', kategoriWaktu: 'AKAN_DATANG',
+    },
+    {
+      ...sesi({ idSesi: 'berlangsung-a', waktuMulai: new Date('2026-12-01T03:00:00Z') }),
+      labId: 'lab-aktif', kategoriWaktu: 'SAAT_INI',
+    },
+    {
+      ...sesi({ idSesi: 'mendatang-b', waktuMulai: new Date('2026-12-01T05:00:00Z') }),
+      labId: 'lab-akan-datang', kategoriWaktu: 'AKAN_DATANG',
+    },
+    {
+      ...sesi({ idSesi: 'riwayat-c', waktuMulai: new Date('2026-12-01T01:00:00Z') }),
+      labId: 'lab-riwayat', kategoriWaktu: 'RIWAYAT',
+    },
+  ];
+
+  const result = service.ringkasKegiatanPerLaboratoriumDashboard(
+    [labAktif, labAkanDatang, labRiwayat, labKosong],
+    aktivitas,
+  );
+
+  assert.deepEqual(Array.from(result, (item) => item.status), [
+    'SEDANG BERLANGSUNG', 'AKAN DATANG', 'RIWAYAT', 'TIDAK ADA KEGIATAN',
+  ]);
+  assert.equal(result[0].aktivitas.idSesi, 'berlangsung-a');
+  assert.equal(result[3].aktivitas, null);
+  assert.equal(result.length, 4);
+});
+
+test('deduplikasi tagihan per presensi mencegah ringkasan denda terhitung ganda', () => {
+  const tagihan = (idTagihan, presensiId, nominal, statusPembayaran) => ({
+    idTagihan,
+    presensiId,
+    nominal,
+    statusPembayaran,
+  });
+  const unik = service.deduplikasiTagihanDashboard([
+    tagihan('tagihan-1', 'presensi-1', 5000, 'PAID'),
+    tagihan('salinan-tagihan-1', 'presensi-1', 5000, 'PAID'),
+    tagihan('tagihan-2', 'presensi-2', 3000, 'UNPAID'),
+  ]);
+  const ringkasan = periodeWaktu.hitungRingkasanKeuangan(unik);
+
+  assert.deepEqual(Array.from(unik, (item) => item.idTagihan), [
+    'tagihan-1', 'tagihan-2',
+  ]);
+  assert.equal(ringkasan.jumlahTertagih, 2);
+  assert.equal(ringkasan.totalTertagih, 8000);
+  assert.equal(ringkasan.jumlahLunas, 1);
 });

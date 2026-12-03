@@ -395,6 +395,66 @@ test('B02-06: Asisten tidak dapat mengubah status keanggotaan; hanya Aslab yang 
   );
 });
 
+test('B02-06a: hanya Aslab yang dapat menonaktifkan dan mereaktivasi keanggotaan ASISTEN', async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'keanggotaan', `${ID_KELAS}_asisten-02`), {
+      kelasId: ID_KELAS,
+      uid: 'asisten-02',
+      nama: 'Asisten Dua',
+      nim: '240601000002',
+      peran: 'ASISTEN',
+      status: 'NONAKTIF',
+    });
+  });
+
+  const dbAslab = dbSebagai('aslab-01');
+  const dbAsisten = dbSebagai('asisten-01');
+  const dbPraktikan = dbSebagai('praktikan-01');
+  const refAnggotaAsisten = `${ID_KELAS}_asisten-02`;
+
+  await assertFails(
+    updateDoc(doc(dbAsisten, 'keanggotaan', refAnggotaAsisten), {
+      status: 'AKTIF',
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(dbPraktikan, 'keanggotaan', refAnggotaAsisten), {
+      status: 'AKTIF',
+    }),
+  );
+
+  await assertFails(
+    updateDoc(doc(dbAslab, 'keanggotaan', refAnggotaAsisten), {
+      status: 'AKTIF',
+      peran: 'PRAKTIKAN',
+    }),
+  );
+
+  await assertSucceeds(
+    updateDoc(doc(dbAslab, 'keanggotaan', refAnggotaAsisten), {
+      status: 'AKTIF',
+    }),
+  );
+  
+  // Dokumen pengguna target tidak ada di koleksi pengguna -> ditolak bersih tanpa evaluation error
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'keanggotaan', `${ID_KELAS}_pengguna-hilang`), {
+      kelasId: ID_KELAS,
+      uid: 'pengguna-hilang',
+      nama: 'Pengguna Hilang',
+      nim: '240601009999',
+      peran: 'ASISTEN',
+      status: 'NONAKTIF',
+    });
+  });
+
+  await assertFails(
+    updateDoc(doc(dbAslab, 'keanggotaan', `${ID_KELAS}_pengguna-hilang`), {
+      status: 'AKTIF',
+    }),
+  );
+});
+
 test('B02-09: tambah dan aktivasi praktikan oleh Asisten ditolak saat sesi kelas aktif; menonaktifkan tidak menghapus lock', async () => {
   await siapkanSesiDenganQr({ statusSesi: 'DIBUKA' });
   await tandaiSesiAktifDenganGuard();
@@ -430,8 +490,10 @@ test('B02-09: tambah dan aktivasi praktikan oleh Asisten ditolak saat sesi kelas
   nonaktifkanBatch.update(doc(db, 'keanggotaan', `${ID_KELAS}_praktikan-01`), { status: 'NONAKTIF' });
   nonaktifkanBatch.update(guardRef, { revision: 2 });
   await assertFails(nonaktifkanBatch.commit());
-  const lock = await assertSucceeds(getDoc(doc(db, 'activeSessionLocks', 'praktikan-01')));
-  assert.equal(lock.data()?.sesiId, ID_SESI);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const lock = await getDoc(doc(context.firestore(), 'activeSessionLocks', 'praktikan-01'));
+    assert.equal(lock.data()?.sesiId, ID_SESI);
+  });
 });
 
 test('B02-10: Rules menolak penambahan anggota oleh Asisten walau guard kelas menyatakan tidak ada sesi aktif', async () => {
@@ -466,47 +528,30 @@ test('B02-10: Rules menolak penambahan anggota oleh Asisten walau guard kelas me
   });
 });
 
-test('B02-11: get/list lock lintas kelas dibatasi pada kebutuhan deteksi konflik dan sesi milik sendiri', async () => {
+test('B02-11: akses client ke activeSessionLocks dan sessionMembershipGuards ditolak sepenuhnya (server-only)', async () => {
   await siapkanSesiDenganQr({ statusSesi: 'DIBUKA' });
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    const db = context.firestore();
-    await setDoc(doc(db, 'activeSessionLocks', 'praktikan-01'), {
-      uid: 'praktikan-01', peran: 'PRAKTIKAN', sesiId: ID_SESI, kelasId: ID_KELAS,
-    });
-    await setDoc(doc(db, 'kelas', 'kelas-02'), {
-      namaPraktikum: 'Kelas Dua', asistenUid: 'asisten-02', gracePeriodMenit: 15,
-      nominalDenda: 0, diarsipkan: false, dibuatPada: new Date(),
-    });
-    await setDoc(doc(db, 'sesi', 'sesi-02'), {
-      kelasId: 'kelas-02', judul: 'Sesi Dua', lokasi: 'Lab B',
-      waktuMulai: new Date('2026-11-18T08:00:00Z'), waktuSelesai: new Date('2026-11-18T10:00:00Z'),
-      statusSesi: 'DIBUKA', diarsipkan: false,
-    });
-    await setDoc(doc(db, 'activeSessionLocks', 'asisten-02'), {
-      uid: 'asisten-02', peran: 'ASISTEN', sesiId: 'sesi-02', kelasId: 'kelas-02',
-    });
-    await setDoc(doc(db, 'activeSessionLocks', 'praktikan-02'), {
-      uid: 'praktikan-02', peran: 'PRAKTIKAN', sesiId: 'sesi-02', kelasId: 'kelas-02',
-    });
-  });
+  await tandaiSesiAktifDenganGuard();
 
-  const db = dbSebagai('asisten-01');
-  await assertSucceeds(getDoc(doc(db, 'activeSessionLocks', 'praktikan-02')));
-  await assertFails(getDoc(doc(db, 'activeSessionLocks', 'asisten-02')));
-  await assertFails(getDoc(doc(db, 'activeSessionLocks', 'aslab-01')));
-  const ownSessionLocks = await assertSucceeds(getDocs(query(
-    collection(db, 'activeSessionLocks'),
-    where('sesiId', '==', ID_SESI),
-  )));
-  assert.deepEqual(ownSessionLocks.docs.map((snap) => snap.id), ['praktikan-01']);
-  await assertFails(getDocs(collection(db, 'activeSessionLocks')));
+  for (const uid of ['asisten-01', 'aslab-01', 'praktikan-01']) {
+    const db = dbSebagai(uid);
+    await assertFails(getDoc(doc(db, 'activeSessionLocks', 'praktikan-01')));
+    await assertFails(getDocs(query(
+      collection(db, 'activeSessionLocks'),
+      where('sesiId', '==', ID_SESI),
+    )));
+    await assertFails(setDoc(doc(db, 'activeSessionLocks', uid), {
+      uid, peran: 'ASISTEN', sesiId: ID_SESI, kelasId: ID_KELAS,
+    }));
+    await assertFails(deleteDoc(doc(db, 'activeSessionLocks', 'praktikan-01')));
+    await assertFails(getDoc(doc(db, 'sessionMembershipGuards', ID_KELAS)));
+    await assertFails(setDoc(doc(db, 'sessionMembershipGuards', ID_KELAS), {
+      kelasId: ID_KELAS, revision: 2, activeSesiId: null,
+    }));
+  }
 });
 
-test('FIX-04 capacity: batas roster lock pembukaan sesi diukur pada beberapa ukuran', async () => {
-  const sizes = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20];
-  const results: Array<{ roster: number; allowed: boolean; error?: string }> = [];
-
-  for (const rosterSize of sizes) {
+test('FIX-04 capacity: pembukaan sesi dan pembuatan lock ditolak dari client (dikelola backend)', async () => {
+  for (const rosterSize of [1, 7, 20]) {
     await testEnv.clearFirestore();
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();
@@ -540,62 +585,22 @@ test('FIX-04 capacity: batas roster lock pembukaan sesi diukur pada beberapa uku
     });
 
     const db = dbSebagai('asisten-01');
-    const sesiRef = doc(db, 'sesi', ID_SESI);
-    const kelasRef = doc(db, 'kelas', ID_KELAS);
-    const guardRef = doc(db, 'sessionMembershipGuards', ID_KELAS);
-    const lockRefs = [
-      { ref: doc(db, 'activeSessionLocks', 'asisten-01'), uid: 'asisten-01', peran: 'ASISTEN' },
-      ...Array.from({ length: rosterSize }, (_, index) => {
-        const uid = `praktikan-${index + 1}`;
-        return { ref: doc(db, 'activeSessionLocks', uid), uid, peran: 'PRAKTIKAN' };
-      }),
-    ];
-    const notificationEventId = `OPEN${String(rosterSize).padStart(16, '0')}`;
-    try {
-      await runTransaction(db, async (tx) => {
-        const [sesi, kelas, guard, ...locks] = await Promise.all([
-          tx.get(sesiRef),
-          tx.get(kelasRef),
-          tx.get(guardRef),
-          ...lockRefs.map(({ ref }) => tx.get(ref)),
-        ]);
-        assert.ok(sesi.exists());
-        assert.ok(kelas.exists());
-        assert.equal(guard.exists(), false);
-        assert.ok(locks.every((lock) => !lock.exists()));
-        tx.update(sesiRef, {
-          statusSesi: 'DIBUKA',
-          notificationEventId,
-        });
-        tx.set(guardRef, {
-          kelasId: ID_KELAS, revision: 1, activeSesiId: ID_SESI,
-        });
-        lockRefs.forEach(({ ref, uid, peran }) => tx.set(ref, {
-          uid, peran, sesiId: ID_SESI, kelasId: ID_KELAS,
-        }));
-        tx.set(doc(db, 'notificationIntents', notificationEventId), {
-          entityId: ID_SESI,
-          type: 'SESI_DIBUKA',
-          createdAt: serverTimestamp(),
-          nextAttemptAt: serverTimestamp(),
-        });
-      });
-      results.push({ roster: rosterSize, allowed: true });
-    } catch (error) {
-      const pesan = error instanceof Error ? error.message : String(error);
-      results.push({
-        roster: rosterSize,
-        allowed: false,
-        error: pesan.slice(0, 240),
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'sesi', ID_SESI), { statusSesi: 'DIBUKA' });
+    batch.set(doc(db, 'sessionMembershipGuards', ID_KELAS), {
+      kelasId: ID_KELAS, revision: 1, activeSesiId: ID_SESI,
+    });
+    batch.set(doc(db, 'activeSessionLocks', 'asisten-01'), {
+      uid: 'asisten-01', peran: 'ASISTEN', sesiId: ID_SESI, kelasId: ID_KELAS,
+    });
+    for (let i = 1; i <= rosterSize; i += 1) {
+      const uid = `praktikan-${i}`;
+      batch.set(doc(db, 'activeSessionLocks', uid), {
+        uid, peran: 'PRAKTIKAN', sesiId: ID_SESI, kelasId: ID_KELAS,
       });
     }
+    await assertFails(batch.commit());
   }
-
-  console.log(`FIX-04 roster capacity: ${results.map((result) =>
-    `${result.roster}:${result.allowed ? 'pass' : `fail (${result.error})`}`,
-  ).join(' | ')}`);
-  assert.equal(results[0]?.allowed, true, 'sesi harus dapat dibuka dengan satu praktikan aktif');
-  assert.ok(results.some((result) => !result.allowed), 'ukuran uji harus mencapai batas Rules');
 });
 
 test('B02-07: hanya aslab yang dapat menghapus kelas; asisten, praktikan, dan hapus keanggotaan ditolak', async () => {
@@ -656,7 +661,7 @@ test('B02-09a: Aslab dapat memulihkan kelas arsip, Asisten tidak dapat', async (
 // B03 — SESI, QR RAHASIA, TRANSISI STATUS, ARSIP
 // ==========================================
 
-test('B03-00: Aslab dapat membaca sesi untuk audit tetapi tidak dapat mengubahnya', async () => {
+test('B03-00: Aslab dapat membaca sesi dan tidak dapat mengubah statusSesi langsung dari client', async () => {
   await siapkanSesiDenganQr();
   const db = dbSebagai('aslab-01');
 
@@ -668,29 +673,35 @@ test('B03-00: Aslab dapat membaca sesi untuk audit tetapi tidak dapat mengubahny
   );
 });
 
-test('B03-01: asisten pemilik dapat membuat sesi dan rahasia/qr secara atomik dalam satu batch', async () => {
-  const db = dbSebagai('asisten-01');
-  const batch = writeBatch(db);
+test('B03-01: hanya aslab yang dapat membuat sesi dan rahasia/qr secara atomik; asisten pemilik dan praktikan ditolak', async () => {
+  const dbAslab = dbSebagai('aslab-01');
+  const dbAsisten = dbSebagai('asisten-01');
+  const dbPraktikan = dbSebagai('praktikan-01');
 
-  batch.set(doc(db, 'sesi', 'sesi-baru'), {
-    kelasId: ID_KELAS,
-    judul: 'Pertemuan 2: Auth',
-    lokasi: 'Lab B',
-    waktuMulai: new Date('2026-11-19T08:00:00Z'),
-    waktuSelesai: null,
-    statusSesi: 'BELUM_DIBUKA',
-    diarsipkan: false,
-  });
+  const buatBatch = (db: ReturnType<typeof dbSebagai>, id: string) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'sesi', id), {
+      kelasId: ID_KELAS,
+      judul: 'Pertemuan 2: Auth',
+      lokasi: 'Lab B',
+      waktuMulai: new Date('2026-11-19T08:00:00Z'),
+      waktuSelesai: new Date('2026-11-19T10:00:00Z'),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+    batch.set(doc(db, 'sesi', id, 'rahasia', 'qr'), {
+      kodeQr: KODE_QR_VALID,
+    });
+    return batch;
+  };
 
-  batch.set(doc(db, 'sesi', 'sesi-baru', 'rahasia', 'qr'), {
-    kodeQr: KODE_QR_VALID,
-  });
-
-  await assertSucceeds(batch.commit());
+  await assertFails(buatBatch(dbAsisten, 'sesi-asisten').commit());
+  await assertFails(buatBatch(dbPraktikan, 'sesi-praktikan').commit());
+  await assertSucceeds(buatBatch(dbAslab, 'sesi-baru').commit());
 });
 
 test('B03-02: membuat sesi tanpa dokumen rahasia/qr atau format QR tidak valid ditolak', async () => {
-  const db = dbSebagai('asisten-01');
+  const db = dbSebagai('aslab-01');
 
   await assertFails(
     setDoc(doc(db, 'sesi', 'sesi-tanpa-qr'), {
@@ -698,7 +709,7 @@ test('B03-02: membuat sesi tanpa dokumen rahasia/qr atau format QR tidak valid d
       judul: 'Pertemuan Tanpa QR',
       lokasi: 'Lab B',
       waktuMulai: new Date('2026-11-19T08:00:00Z'),
-      waktuSelesai: null,
+      waktuSelesai: new Date('2026-11-19T10:00:00Z'),
       statusSesi: 'BELUM_DIBUKA',
       diarsipkan: false,
     }),
@@ -710,7 +721,7 @@ test('B03-02: membuat sesi tanpa dokumen rahasia/qr atau format QR tidak valid d
     judul: 'Pertemuan QR Lemah',
     lokasi: 'Lab B',
     waktuMulai: new Date('2026-11-19T08:00:00Z'),
-    waktuSelesai: null,
+    waktuSelesai: new Date('2026-11-19T10:00:00Z'),
     statusSesi: 'BELUM_DIBUKA',
     diarsipkan: false,
   });
@@ -721,10 +732,11 @@ test('B03-02: membuat sesi tanpa dokumen rahasia/qr atau format QR tidak valid d
   await assertFails(batch.commit());
 });
 
-test('B03-03: hanya asisten pemilik yang dapat get rahasia/qr; praktikan, asisten lain, dan list ditolak', async () => {
+test('B03-03: hanya asisten pemilik yang dapat get rahasia/qr; aslab, praktikan, asisten lain, dan list ditolak', async () => {
   await siapkanSesiDenganQr({ statusSesi: 'DIBUKA' });
 
   const dbPemilik = dbSebagai('asisten-01');
+  const dbAslab = dbSebagai('aslab-01');
   const dbAsistenLain = dbSebagai('asisten-02');
   const dbPraktikan = dbSebagai('praktikan-01');
 
@@ -736,6 +748,9 @@ test('B03-03: hanya asisten pemilik yang dapat get rahasia/qr; praktikan, asiste
     getDocs(collection(dbPemilik, 'sesi', ID_SESI, 'rahasia')),
   );
 
+  await assertFails(
+    getDoc(doc(dbAslab, 'sesi', ID_SESI, 'rahasia', 'qr')),
+  );
   await assertFails(
     getDoc(doc(dbAsistenLain, 'sesi', ID_SESI, 'rahasia', 'qr')),
   );
@@ -750,7 +765,7 @@ test('B03-03: hanya asisten pemilik yang dapat get rahasia/qr; praktikan, asiste
   );
 });
 
-test('B03-04: transisi status sesi hanya BELUM_DIBUKA -> DIBUKA -> DITUTUP', async () => {
+test('B03-04: transisi status sesi langsung dari client ditolak (hanya melalui backend)', async () => {
   await siapkanSesiDenganQr({ statusSesi: 'BELUM_DIBUKA' });
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), 'keanggotaan', `${ID_KELAS}_praktikan-02`), {
@@ -792,40 +807,44 @@ test('B03-04: transisi status sesi hanya BELUM_DIBUKA -> DIBUKA -> DITUTUP', asy
     revision: 1,
     activeSesiId: ID_SESI,
   });
-  await assertSucceeds(buka.commit());
-  for (const uid of ['asisten-01', 'praktikan-01', 'praktikan-02']) {
-    const lock = await assertSucceeds(getDoc(doc(db, 'activeSessionLocks', uid)));
-    assert.equal(lock.data()?.sesiId, ID_SESI);
-  }
+  await assertFails(buka.commit());
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'sesi', ID_SESI), { statusSesi: 'DIBUKA' });
+  });
+  await tandaiSesiAktifDenganGuard();
+
   await assertFails(updateDoc(sesiRef, { statusSesi: 'BELUM_DIBUKA' }));
   const tutup = writeBatch(db);
   tutup.update(sesiRef, { statusSesi: 'DITUTUP' });
   tutup.delete(doc(db, 'activeSessionLocks', 'asisten-01'));
   tutup.delete(doc(db, 'activeSessionLocks', 'praktikan-01'));
-  tutup.delete(doc(db, 'activeSessionLocks', 'praktikan-02'));
   tutup.update(doc(db, 'sessionMembershipGuards', ID_KELAS), {
     revision: 2,
     activeSesiId: null,
   });
-  await assertSucceeds(tutup.commit());
-  for (const uid of ['asisten-01', 'praktikan-01', 'praktikan-02']) {
-    const lock = await assertSucceeds(getDoc(doc(db, 'activeSessionLocks', uid)));
-    assert.equal(lock.exists(), false);
-  }
-  await assertFails(updateDoc(sesiRef, { statusSesi: 'DIBUKA' }));
+  await assertFails(tutup.commit());
 });
 
-test('B03-05: edit jadwal sesi dipisah dari perubahan status dan menolak waktuSelesai <= waktuMulai', async () => {
+test('B03-05: hanya aslab yang dapat edit jadwal sesi; asisten ditolak dan menolak waktuSelesai <= waktuMulai', async () => {
   await siapkanSesiDenganQr({ statusSesi: 'BELUM_DIBUKA' });
 
-  const db = dbSebagai('asisten-01');
-  const sesiRef = doc(db, 'sesi', ID_SESI);
+  const dbAslab = dbSebagai('aslab-01');
+  const dbAsisten = dbSebagai('asisten-01');
+  const sesiRefAslab = doc(dbAslab, 'sesi', ID_SESI);
+  const sesiRefAsisten = doc(dbAsisten, 'sesi', ID_SESI);
   const mulai = new Date('2026-11-20T09:00:00Z');
   const selesaiValid = new Date('2026-11-20T11:00:00Z');
   const selesaiTidakValid = new Date('2026-11-20T08:30:00Z');
 
+  await assertFails(
+    updateDoc(sesiRefAsisten, {
+      judul: 'Diubah Asisten',
+    }),
+  );
+
   await assertSucceeds(
-    updateDoc(sesiRef, {
+    updateDoc(sesiRefAslab, {
       judul: 'Pertemuan 1 (Revisi)',
       labId: 'lab-c',
       lokasi: 'Lab C',
@@ -835,69 +854,68 @@ test('B03-05: edit jadwal sesi dipisah dari perubahan status dan menolak waktuSe
   );
 
   await assertFails(
-    updateDoc(sesiRef, {
+    updateDoc(sesiRefAslab, {
       labId: '   ',
       lokasi: 'Lab C',
     }),
   );
 
   await assertFails(
-    updateDoc(sesiRef, {
+    updateDoc(sesiRefAslab, {
       waktuMulai: mulai,
       waktuSelesai: selesaiTidakValid,
     }),
   );
 
   await assertFails(
-    updateDoc(sesiRef, {
+    updateDoc(sesiRefAslab, {
       judul: 'Ubah Bareng Status',
       statusSesi: 'DIBUKA',
     }),
   );
 });
 
-test('B03-06: arsip sesi ditolak saat masih DIBUKA dan berhasil setelah DITUTUP', async () => {
+test('B03-06: hanya aslab yang dapat arsip sesi; ditolak saat masih DIBUKA dan berhasil setelah DITUTUP', async () => {
   await siapkanSesiDenganQr({ statusSesi: 'DIBUKA' });
 
-  const db = dbSebagai('asisten-01');
-  const sesiRef = doc(db, 'sesi', ID_SESI);
+  const dbAslab = dbSebagai('aslab-01');
+  const dbAsisten = dbSebagai('asisten-01');
+  const sesiRefAslab = doc(dbAslab, 'sesi', ID_SESI);
+  const sesiRefAsisten = doc(dbAsisten, 'sesi', ID_SESI);
 
-  await assertFails(updateDoc(sesiRef, { diarsipkan: true }));
-  const tutup = writeBatch(db);
-  tutup.update(sesiRef, { statusSesi: 'DITUTUP' });
-  tutup.set(doc(db, 'sessionMembershipGuards', ID_KELAS), {
-    kelasId: ID_KELAS,
-    revision: 1,
-    activeSesiId: null,
+  await assertFails(updateDoc(sesiRefAslab, { diarsipkan: true }));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'sesi', ID_SESI), { statusSesi: 'DITUTUP' });
   });
-  await assertSucceeds(tutup.commit());
-  await assertSucceeds(updateDoc(sesiRef, { diarsipkan: true }));
-  await assertFails(deleteDoc(sesiRef));
+  await assertFails(updateDoc(sesiRefAsisten, { diarsipkan: true }));
+  await assertSucceeds(updateDoc(sesiRefAslab, { diarsipkan: true }));
+  await assertFails(deleteDoc(sesiRefAslab));
 });
 
-test('B03-07: kelas yang diarsipkan memblokir pembuatan sesi baru dan pembukaan sesi lama', async () => {
+test('B03-07: kelas yang diarsipkan memblokir pembuatan sesi baru oleh aslab dan pembukaan sesi lama', async () => {
   await siapkanSesiDenganQr({
     statusSesi: 'BELUM_DIBUKA',
     kelasDiarsipkan: true,
   });
 
-  const db = dbSebagai('asisten-01');
+  const dbAsisten = dbSebagai('asisten-01');
+  const dbAslab = dbSebagai('aslab-01');
 
   await assertFails(
-    updateDoc(doc(db, 'sesi', ID_SESI), { statusSesi: 'DIBUKA' }),
+    updateDoc(doc(dbAsisten, 'sesi', ID_SESI), { statusSesi: 'DIBUKA' }),
   );
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'sesi', 'sesi-di-kelas-arsip'), {
+  const batch = writeBatch(dbAslab);
+  batch.set(doc(dbAslab, 'sesi', 'sesi-di-kelas-arsip'), {
     kelasId: ID_KELAS,
     judul: 'Sesi Baru',
     lokasi: 'Lab A',
     waktuMulai: new Date('2026-11-21T08:00:00Z'),
-    waktuSelesai: null,
+    waktuSelesai: new Date('2026-11-21T10:00:00Z'),
     statusSesi: 'BELUM_DIBUKA',
     diarsipkan: false,
   });
-  batch.set(doc(db, 'sesi', 'sesi-di-kelas-arsip', 'rahasia', 'qr'), {
+  batch.set(doc(dbAslab, 'sesi', 'sesi-di-kelas-arsip', 'rahasia', 'qr'), {
     kodeQr: KODE_QR_VALID,
   });
 
@@ -1109,12 +1127,12 @@ test('#51-01: update jadwal sesi tanpa perubahan nilai (no-op update) ditolak ol
     });
   });
 
-  const db = dbSebagai('asisten-01');
+  const dbAslab = dbSebagai('aslab-01');
 
   // Mengirim nilai yang identik dengan dokumen eksisting menghasilkan affectedKeys kosong -> ditolak Rules
   // (Service/form aplikasi wajib mendeteksi no-op sebelum memanggil updateDoc)
   await assertFails(
-    updateDoc(doc(db, 'sesi', ID_SESI), {
+    updateDoc(doc(dbAslab, 'sesi', ID_SESI), {
       judul: 'Pertemuan 1: Firestore',
       lokasi: 'Lab Komputer A',
       waktuMulai: mulai,
@@ -1123,7 +1141,7 @@ test('#51-01: update jadwal sesi tanpa perubahan nilai (no-op update) ditolak ol
   );
 });
 
-test('#51-02: update jadwal sesi berhasil jika minimal satu field berubah meskipun field jadwal lain dikirim sama', async () => {
+test('#51-02: update jadwal sesi oleh aslab berhasil jika minimal satu field berubah; asisten ditolak', async () => {
   const mulai = new Date('2026-11-20T09:00:00Z');
   const selesai = new Date('2026-11-20T11:00:00Z');
 
@@ -1135,16 +1153,28 @@ test('#51-02: update jadwal sesi berhasil jika minimal satu field berubah meskip
       lokasi: 'Lab Komputer A',
       waktuMulai: mulai,
       waktuSelesai: selesai,
-      statusSesi: 'BELUM_DIBUKA',
+      statusSesi: 'DITUTUP',
       diarsipkan: false,
+      openedAt: new Date('2026-11-20T09:03:00Z'),
+      closedAt: new Date('2026-11-20T10:58:00Z'),
     });
   });
 
-  const db = dbSebagai('asisten-01');
+  const dbAslab = dbSebagai('aslab-01');
+  const dbAsisten = dbSebagai('asisten-01');
 
-  // Hanya lokasi yang berubah, field jadwal lainnya tetap dikirim dari form -> berhasil
+  await assertFails(
+    updateDoc(doc(dbAsisten, 'sesi', ID_SESI), {
+      judul: 'Pertemuan 1: Firestore',
+      lokasi: 'Lab Komputer B',
+      waktuMulai: mulai,
+      waktuSelesai: selesai,
+    }),
+  );
+
+  // Hanya lokasi yang berubah, field jadwal lainnya tetap dikirim dari form -> berhasil untuk Aslab
   await assertSucceeds(
-    updateDoc(doc(db, 'sesi', ID_SESI), {
+    updateDoc(doc(dbAslab, 'sesi', ID_SESI), {
       judul: 'Pertemuan 1: Firestore',
       lokasi: 'Lab Komputer B',
       waktuMulai: mulai,
@@ -1257,7 +1287,7 @@ test('#40-04: asisten pemilik dapat me-list seluruh sesi kelas (termasuk yang di
       judul: 'Pertemuan 1: Aktif',
       lokasi: 'Lab A',
       waktuMulai: new Date('2026-11-18T08:00:00Z'),
-      waktuSelesai: null,
+      waktuSelesai: new Date('2026-11-18T10:00:00Z'),
       statusSesi: 'DITUTUP',
       diarsipkan: false,
     });
@@ -1268,7 +1298,7 @@ test('#40-04: asisten pemilik dapat me-list seluruh sesi kelas (termasuk yang di
       judul: 'Pertemuan 2: Arsip',
       lokasi: 'Lab A',
       waktuMulai: new Date('2026-11-19T08:00:00Z'),
-      waktuSelesai: null,
+      waktuSelesai: new Date('2026-11-19T10:00:00Z'),
       statusSesi: 'DITUTUP',
       diarsipkan: true,
     });
@@ -1313,4 +1343,157 @@ test('#40-05: listener detail sesi (listenSesiById) dan kelas induk untuk asiste
 
   // Praktikan non-anggota ditolak membaca detail sesi
   await assertFails(getDoc(doc(dbPraktikanNonAnggota, 'sesi', ID_SESI)));
+});
+
+// ==========================================
+// SPRINT 4 — JADWAL KELAS, MAKS 2 ASISTEN, OPENED_AT & CLOSED_AT
+// ==========================================
+
+test('S4-01: kelas menyimpan jadwal rutin (hari, jamMulai, jamSelesai) dan menolak asistenUids lebih dari 2', async () => {
+  const dbAslab = dbSebagai('aslab-01');
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'pengguna', 'asisten-03'),
+      profil('Asisten Tiga', '240601000003', 'ASISTEN', 'ASST0003'),
+    );
+  });
+
+  // Valid: jadwal lengkap & tepat 2 asisten
+  await assertSucceeds(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-jadwal-valid'), {
+      namaPraktikum: 'Basis Data A1 - 2026',
+      mataKuliah: 'Basis Data',
+      kodeKelas: 'A1',
+      tahun: 2026,
+      hari: 'Senin',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01', 'asisten-02'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+      diperbaruiPada: serverTimestamp(),
+    }),
+  );
+
+  // Invalid: asistenUids > 2
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-asisten-berlebih'), {
+      namaPraktikum: 'Basis Data A2 - 2026',
+      hari: 'Selasa',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01', 'asisten-02', 'asisten-03'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+
+  // Invalid: format jamMulai tidak valid
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-jam-invalid'), {
+      namaPraktikum: 'Basis Data B1 - 2026',
+      hari: 'Rabu',
+      jamMulai: '8 pagi',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-rentang-jam-invalid'), {
+      namaPraktikum: 'Basis Data B2 - 2026',
+      hari: 'Rabu',
+      jamMulai: '10:00',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+
+  await assertFails(
+    setDoc(doc(dbAslab, 'kelas', 'kelas-peran-asisten-invalid'), {
+      namaPraktikum: 'Basis Data B3 - 2026',
+      hari: 'Rabu',
+      jamMulai: '08:00',
+      jamSelesai: '10:00',
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01', 'praktikan-01'],
+      labId: 'lab-b',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+});
+
+test('S4-02: asisten kedua di asistenUids memiliki hak baca kelas & kelola sesi yang sama dengan asisten pertama', async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'kelas', ID_KELAS), {
+      asistenUid: 'asisten-01',
+      asistenUids: ['asisten-01', 'asisten-02'],
+    });
+  });
+
+  await siapkanSesiDenganQr({ statusSesi: 'DIBUKA' });
+
+  const dbAsisten2 = dbSebagai('asisten-02');
+  await assertSucceeds(getDoc(doc(dbAsisten2, 'kelas', ID_KELAS)));
+  await assertSucceeds(
+    getDoc(doc(dbAsisten2, 'sesi', ID_SESI, 'rahasia', 'qr')),
+  );
+});
+
+test('S4-03: openedAt dan closedAt pada sesi tidak dapat diubah langsung oleh client dan terbaca setelah diset backend', async () => {
+  await siapkanSesiDenganQr({ statusSesi: 'BELUM_DIBUKA' });
+
+  const dbAsisten = dbSebagai('asisten-01');
+  const dbAslab = dbSebagai('aslab-01');
+
+  // Client tidak boleh memalsukan openedAt atau closedAt
+  await assertFails(
+    updateDoc(doc(dbAsisten, 'sesi', ID_SESI), {
+      openedAt: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(dbAslab, 'sesi', ID_SESI), {
+      closedAt: serverTimestamp(),
+    }),
+  );
+
+  // Simulasi backend mengisi openedAt & closedAt saat buka/tutup sesi
+  const waktuBuka = new Date('2026-11-18T08:03:00Z');
+  const waktuTutup = new Date('2026-11-18T09:58:00Z');
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'sesi', ID_SESI), {
+      statusSesi: 'DITUTUP',
+      openedAt: waktuBuka,
+      closedAt: waktuTutup,
+    });
+  });
+
+  const snap = await assertSucceeds(getDoc(doc(dbAsisten, 'sesi', ID_SESI)));
+  assert.equal(snap.data()?.openedAt.toDate().toISOString(), waktuBuka.toISOString());
+  assert.equal(snap.data()?.closedAt.toDate().toISOString(), waktuTutup.toISOString());
 });
