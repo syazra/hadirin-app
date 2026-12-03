@@ -1,6 +1,6 @@
+import type { Firestore } from 'firebase-admin/firestore';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Firestore } from 'firebase-admin/firestore';
 
 import {
   buatHandlerPresensi,
@@ -155,6 +155,9 @@ function dataDasar(): Array<[string, Record<string, unknown>]> {
         labId: LAB_ID,
         lokasi: 'Lab B',
         statusSesi: 'DIBUKA',
+        waktuMulai: new Date(WAKTU_SERVER - 30 * 60_000),
+        waktuSelesai: new Date(WAKTU_SERVER + 30 * 60_000),
+        openedAt: new Date(WAKTU_SERVER - 5 * 60_000),
         diarsipkan: false,
       },
     ],
@@ -335,6 +338,26 @@ test('menolak sesi BELUM_DIBUKA, DITUTUP, diarsipkan, QR salah, dan bukan anggot
   assert.equal((await json(resNonAnggota)).alasan, 'BUKAN_ANGGOTA');
 });
 
+test('presensi mengikuti openedAt sebagai batas mulai dan waktuSelesai sebagai batas akhir', async () => {
+  const belumDibuka = await siapkanHandler(
+    ubahEntri(`sesi/${SESI_ID}`, (v) => ({
+      ...v,
+      openedAt: new Date(WAKTU_SERVER + 60_000),
+    })),
+  ).handler(buatRequest());
+  assert.equal(belumDibuka.status, 409);
+  assert.equal((await json(belumDibuka)).alasan, 'BELUM_DIMULAI');
+
+  const sudahBerakhir = await siapkanHandler(
+    ubahEntri(`sesi/${SESI_ID}`, (v) => ({
+      ...v,
+      waktuSelesai: new Date(WAKTU_SERVER),
+    })),
+  ).handler(buatRequest());
+  assert.equal(sudahBerakhir.status, 409);
+  assert.equal((await json(sudahBerakhir)).alasan, 'SUDAH_DITUTUP');
+});
+
 test('menolak izin MENUNGGU atau DISETUJUI dan mengizinkan jika izin DITOLAK', async () => {
   const izinMenunggu: StoreEntry[] = [
     ...dataDasar(),
@@ -410,9 +433,11 @@ test('mendukung fallback pencarian laboratorium berdasarkan field nama saat labI
   assert.equal((await json(res)).ok, true);
 });
 
+test('menerbitkan tagihanDenda dan notifikasi mengacu pada openedAt + gracePeriodMenit, dan nol jika masih dalam batas grace period', async () => {
+  const jadwalMulaiMs = WAKTU_SERVER - 45 * 60_000;
+  const openedAtMs = WAKTU_SERVER - 20 * 60_000;
 
-test('menerbitkan tagihanDenda dan notifikasi saat presensi melewati batas grace period, dan nol jika tepat waktu', async () => {
-  const mulaiMs = WAKTU_SERVER - 20 * 60_000;
+  // Jadwal mulai sudah 45 menit lalu, tapi sesi baru dibuka 20 menit lalu dengan gracePeriod 20 menit -> tepat waktu
   const tepatWaktuEntries: StoreEntry[] = [
     ...ubahEntri(`kelas/${KELAS_ID}`, (v) => ({
       ...v,
@@ -428,7 +453,8 @@ test('menerbitkan tagihanDenda dan notifikasi saat presensi melewati batas grace
         lokasi: 'Lab B',
         statusSesi: 'DIBUKA',
         diarsipkan: false,
-        waktuMulai: new Date(mulaiMs),
+        waktuMulai: new Date(jadwalMulaiMs),
+        openedAt: new Date(openedAtMs),
       },
     ],
   ];
@@ -441,6 +467,7 @@ test('menerbitkan tagihanDenda dan notifikasi saat presensi melewati batas grace
   assert.equal(tepatData.denda, null);
   assert.equal(tepatStore.get(`tagihanDenda/${SESI_ID}_${PRAKTIKAN_UID}`), undefined);
 
+  // Sesi dibuka 20 menit lalu dengan gracePeriod 15 menit -> terlambat 5 menit dari openedAt + gracePeriodMenit
   const terlambatEntries: StoreEntry[] = [
     ...ubahEntri(`kelas/${KELAS_ID}`, (v) => ({
       ...v,
@@ -456,7 +483,8 @@ test('menerbitkan tagihanDenda dan notifikasi saat presensi melewati batas grace
         lokasi: 'Lab B',
         statusSesi: 'DIBUKA',
         diarsipkan: false,
-        waktuMulai: new Date(mulaiMs),
+        waktuMulai: new Date(jadwalMulaiMs),
+        openedAt: new Date(openedAtMs),
       },
     ],
   ];

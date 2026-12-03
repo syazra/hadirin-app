@@ -21,6 +21,11 @@ import { AppButton } from '@/components/ui/app-button';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { IconCheck, IconCopy, IconPlus } from '@/components/ui/icons';
 import { TextField } from '@/components/ui/text-field';
+import {
+  DAFTAR_HARI_PRAKTIKUM,
+  DURASI_DEFAULT_PRAKTIKUM_MENIT,
+  type HariPraktikum,
+} from '@/constants/kelas';
 import { Colors, Fonts, Radii, Shadows } from '@/constants/theme';
 import { useKelasAslab } from '@/hooks/use-kelas-aslab';
 import { useLaboratorium } from '@/hooks/use-laboratorium';
@@ -45,11 +50,13 @@ import {
   type StatusBarisBulk,
 } from '@/types';
 import {
+  cariBentrokJadwal,
   formatNamaPraktikum,
   isKodeLabValid,
   parseBulkAsisten,
   parseBulkKelasLab,
   parseBulkPraktikan,
+  type SlotJadwalKelas,
 } from '@/utils/bulk-parser';
 
 type ModeInput = 'BULK' | 'SINGLE';
@@ -63,6 +70,19 @@ const TAB_JENIS: { key: JenisBulkInsert; label: string }[] = [
   { key: 'PRAKTIKAN', label: 'Praktikan' },
   { key: 'ASISTEN', label: 'Asisten' },
 ];
+
+const TAHUN_SEKARANG = new Date().getFullYear();
+
+function hitungJamSelesaiDuaJam(jamMulai: string): string {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(jamMulai.trim());
+  if (!match) return '';
+  const totalMenit =
+    Number(match[1]) * 60 + Number(match[2]) + DURASI_DEFAULT_PRAKTIKUM_MENIT;
+  if (totalMenit > 23 * 60 + 59) return '';
+  const jam = String(Math.floor(totalMenit / 60)).padStart(2, '0');
+  const menit = String(totalMenit % 60).padStart(2, '0');
+  return `${jam}:${menit}`;
+}
 
 export default function BulkInsertScreen() {
   const { kelas: daftarKelas, cobaLagi: muatUlangKelas } = useKelasAslab();
@@ -83,7 +103,9 @@ export default function BulkInsertScreen() {
   // State Single Insert: Kelas/Lab & Mapping Kelas Asisten
   const [singleMk, setSingleMk] = useState('');
   const [singleKodeKelas, setSingleKodeKelas] = useState('');
-  const [singleTahun, setSingleTahun] = useState('2026');
+  const [singleTahun, setSingleTahun] = useState(String(TAHUN_SEKARANG));
+  const [singleHari, setSingleHari] = useState<HariPraktikum>('Senin');
+  const [singleJamMulai, setSingleJamMulai] = useState('08:00');
   const [singleKodeLab, setSingleKodeLab] = useState<KodeLab>('B');
   const [singleGrace, setSingleGrace] = useState('15');
 
@@ -91,6 +113,11 @@ export default function BulkInsertScreen() {
   const [singleNim, setSingleNim] = useState('');
   const [singleNama, setSingleNama] = useState('');
   const [singleEmail, setSingleEmail] = useState('');
+
+  const singleJamSelesai = useMemo(
+    () => hitungJamSelesaiDuaJam(singleJamMulai),
+    [singleJamMulai],
+  );
 
   const laboratoriumAktif = useMemo(
     () => daftarLaboratorium.filter((lab) => lab.aktif),
@@ -100,6 +127,29 @@ export default function BulkInsertScreen() {
   const kelasAktifList = useMemo(
     () => daftarKelas.filter((k) => !k.diarsipkan),
     [daftarKelas],
+  );
+
+  const slotJadwalEksisting = useMemo<SlotJadwalKelas[]>(
+    () =>
+      kelasAktifList.flatMap((k) => {
+        const kodeLab =
+          k.kodeLab ??
+          daftarLaboratorium.find((lab) => lab.idLab === k.labId)?.kodeLab;
+        if (!kodeLab || !k.hari || !k.jamMulai || !k.jamSelesai) return [];
+        const tahunAngka = Number(k.tahun);
+        return [
+          {
+            idKelas: k.idKelas,
+            namaPraktikum: k.namaPraktikum,
+            tahun: Number.isInteger(tahunAngka) ? tahunAngka : undefined,
+            kodeLab,
+            hari: k.hari,
+            jamMulai: k.jamMulai,
+            jamSelesai: k.jamSelesai,
+          },
+        ];
+      }),
+    [kelasAktifList, daftarLaboratorium],
   );
 
   const kelasTerpilihObj = useMemo(
@@ -127,7 +177,8 @@ export default function BulkInsertScreen() {
       setDaftarBaris(
         parseBulkKelasLab(konten, {
           mataKuliah: singleMk.trim() || undefined,
-          tahun: Number(singleTahun) || 2026,
+          tahun: Number(singleTahun) || TAHUN_SEKARANG,
+          slotJadwalEksisting,
         }),
       );
     } else if (jenisAktif === 'PRAKTIKAN') {
@@ -140,7 +191,12 @@ export default function BulkInsertScreen() {
   const pilihFileCsv = async () => {
     try {
       const hasil = await DocumentPicker.getDocumentAsync({
-        type: ['text/csv', 'text/comma-separated-values', 'application/csv', '*/*'],
+        type: [
+          'text/csv',
+          'text/comma-separated-values',
+          'application/csv',
+          '*/*',
+        ],
         copyToCacheDirectory: true,
         multiple: false,
       });
@@ -170,7 +226,9 @@ export default function BulkInsertScreen() {
     } catch (error) {
       Alert.alert(
         'Gagal membaca file CSV',
-        error instanceof Error ? error.message : 'Pastikan file CSV dapat diakses.',
+        error instanceof Error
+          ? error.message
+          : 'Pastikan file CSV dapat diakses.',
       );
     }
   };
@@ -187,7 +245,9 @@ export default function BulkInsertScreen() {
 
   const ubahStatusBaris = (idBaris: string, statusBaru: StatusBarisBulk) => {
     setDaftarBaris((prev) =>
-      prev.map((b) => (b.idBaris === idBaris ? { ...b, status: statusBaru } : b)),
+      prev.map((b) =>
+        b.idBaris === idBaris ? { ...b, status: statusBaru } : b,
+      ),
     );
   };
 
@@ -229,11 +289,16 @@ export default function BulkInsertScreen() {
     if (menyimpan) return;
 
     if (jenisAktif === 'PRAKTIKAN' && !kelasIdTerpilih) {
-      Alert.alert('Kelas belum dipilih', 'Pilih kelas praktikum tujuan terlebih dahulu.');
+      Alert.alert(
+        'Kelas belum dipilih',
+        'Pilih kelas praktikum tujuan terlebih dahulu.',
+      );
       return;
     }
 
-    const jumlahAccepted = daftarBaris.filter((b) => b.status === 'ACCEPTED').length;
+    const jumlahAccepted = daftarBaris.filter(
+      (b) => b.status === 'ACCEPTED',
+    ).length;
     if (jumlahAccepted === 0) {
       Alert.alert(
         'Belum ada baris diterima',
@@ -284,8 +349,36 @@ export default function BulkInsertScreen() {
       if (jenisAktif === 'KELAS_LAB') {
         const tahunAngka = Number(singleTahun.trim());
         const graceAngka = Number(singleGrace.trim());
-        if (!singleMk.trim() || !singleKodeKelas.trim() || !Number.isInteger(tahunAngka)) {
-          Alert.alert('Input tidak lengkap', 'Isi mata kuliah, kode kelas, dan tahun.');
+        const jamMulaiBersih = singleJamMulai.trim();
+        const namaKelasBaru = formatNamaPraktikum(
+          singleMk,
+          singleKodeKelas,
+          tahunAngka,
+        );
+
+        if (
+          !singleMk.trim() ||
+          !singleKodeKelas.trim() ||
+          !Number.isInteger(tahunAngka)
+        ) {
+          Alert.alert(
+            'Input tidak lengkap',
+            'Isi mata kuliah, kode kelas, dan tahun.',
+          );
+          return;
+        }
+        if (tahunAngka < TAHUN_SEKARANG || tahunAngka > 2100) {
+          Alert.alert(
+            'Tahun tidak valid',
+            `Tahun minimal ${TAHUN_SEKARANG}.`,
+          );
+          return;
+        }
+        if (!singleJamSelesai) {
+          Alert.alert(
+            'Jam mulai tidak valid',
+            'Gunakan format HH:mm (contoh 08:00) dan maksimal 21:59 agar durasi 2 jam tidak melewati tengah malam.',
+          );
           return;
         }
         if (!isKodeLabValid(singleKodeLab)) {
@@ -300,11 +393,35 @@ export default function BulkInsertScreen() {
           return;
         }
 
+        const bentrok = cariBentrokJadwal(
+          {
+            namaPraktikum: namaKelasBaru,
+            tahun: tahunAngka,
+            kodeLab: singleKodeLab,
+            hari: singleHari,
+            jamMulai: jamMulaiBersih,
+            jamSelesai: singleJamSelesai,
+          },
+          slotJadwalEksisting,
+        );
+
+        if (bentrok) {
+          const infoTahun = bentrok.tahun ? ` (${bentrok.tahun})` : '';
+          Alert.alert(
+            'Jadwal Bentrok',
+            `Bentrok jadwal dengan "${bentrok.namaPraktikum}"${infoTahun} di Lab ${bentrok.kodeLab} (${bentrok.hari}, ${bentrok.jamMulai}–${bentrok.jamSelesai}).`,
+          );
+          return;
+        }
+
         const hasil = await simpanSingleKelasLab({
           mataKuliah: singleMk.trim(),
           kodeKelas: singleKodeKelas.trim().toUpperCase(),
           tahun: tahunAngka,
-          namaPraktikum: formatNamaPraktikum(singleMk, singleKodeKelas, tahunAngka),
+          namaPraktikum: namaKelasBaru,
+          hari: singleHari,
+          jamMulai: jamMulaiBersih,
+          jamSelesai: singleJamSelesai,
           kodeLab: singleKodeLab,
           gracePeriodMenit: Number.isFinite(graceAngka) ? graceAngka : 15,
         });
@@ -314,13 +431,16 @@ export default function BulkInsertScreen() {
           return;
         }
         if (hasil.data.gagal > 0) {
-          Alert.alert('Gagal', hasil.data.detailGagal[0]?.pesan ?? 'Gagal menambah kelas.');
+          Alert.alert(
+            'Gagal',
+            hasil.data.detailGagal[0]?.pesan ?? 'Gagal menambah kelas.',
+          );
           return;
         }
 
         Alert.alert(
           'Berhasil',
-          `Kelas "${formatNamaPraktikum(singleMk, singleKodeKelas, tahunAngka)}" ditambahkan.`,
+          `Kelas "${namaKelasBaru}" (${singleHari}, ${jamMulaiBersih}–${singleJamSelesai}) ditambahkan.`,
         );
         setSingleKodeKelas('');
         muatUlangKelas();
@@ -329,7 +449,10 @@ export default function BulkInsertScreen() {
 
       if (jenisAktif === 'PRAKTIKAN') {
         if (!kelasIdTerpilih) {
-          Alert.alert('Kelas belum dipilih', 'Pilih kelas praktikum tujuan terlebih dahulu.');
+          Alert.alert(
+            'Kelas belum dipilih',
+            'Pilih kelas praktikum tujuan terlebih dahulu.',
+          );
           return;
         }
 
@@ -344,7 +467,10 @@ export default function BulkInsertScreen() {
           return;
         }
         if (hasil.data.gagal > 0) {
-          Alert.alert('Gagal', hasil.data.detailGagal[0]?.pesan ?? 'Gagal menambah praktikan.');
+          Alert.alert(
+            'Gagal',
+            hasil.data.detailGagal[0]?.pesan ?? 'Gagal menambah praktikan.',
+          );
           return;
         }
 
@@ -370,6 +496,13 @@ export default function BulkInsertScreen() {
         );
         return;
       }
+      if (tahunAngka < TAHUN_SEKARANG || tahunAngka > 2100) {
+        Alert.alert(
+          'Tahun tidak valid',
+          `Tahun minimal ${TAHUN_SEKARANG}.`,
+        );
+        return;
+      }
 
       const hasil = await simpanSingleAsisten({
         nim: singleNim.trim(),
@@ -385,7 +518,10 @@ export default function BulkInsertScreen() {
         return;
       }
       if (hasil.data.gagal > 0) {
-        Alert.alert('Gagal', hasil.data.detailGagal[0]?.pesan ?? 'Gagal menambah asisten.');
+        Alert.alert(
+          'Gagal',
+          hasil.data.detailGagal[0]?.pesan ?? 'Gagal menambah asisten.',
+        );
         return;
       }
 
@@ -403,7 +539,9 @@ export default function BulkInsertScreen() {
     }
   };
 
-  const jumlahAccepted = daftarBaris.filter((b) => b.status === 'ACCEPTED').length;
+  const jumlahAccepted = daftarBaris.filter(
+    (b) => b.status === 'ACCEPTED',
+  ).length;
 
   return (
     <>
@@ -458,9 +596,9 @@ export default function BulkInsertScreen() {
                 >
                   {kelasTerpilihObj
                     ? `${kelasTerpilihObj.namaPraktikum} • ${
-                        daftarLaboratorium.find(
-                          (lab) => lab.idLab === kelasTerpilihObj.labId,
-                        )?.namaLab?.trim() ||
+                        daftarLaboratorium
+                          .find((lab) => lab.idLab === kelasTerpilihObj.labId)
+                          ?.namaLab?.trim() ||
                         daftarLaboratorium.find(
                           (lab) => lab.idLab === kelasTerpilihObj.labId,
                         )?.nama ||
@@ -609,11 +747,70 @@ export default function BulkInsertScreen() {
                         label="Tahun"
                         value={singleTahun}
                         keyboardType="number-pad"
-                        placeholder="2026"
+                        placeholder={String(TAHUN_SEKARANG)}
                         onChangeText={setSingleTahun}
                       />
                     </View>
                   </View>
+
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.label}>Hari Praktikum</Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.chipRow}
+                    >
+                      {DAFTAR_HARI_PRAKTIKUM.map((hari) => {
+                        const aktif = singleHari === hari;
+                        return (
+                          <Pressable
+                            key={hari}
+                            onPress={() => setSingleHari(hari)}
+                            style={[styles.chip, aktif && styles.chipActive]}
+                          >
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.chipText,
+                                aktif && styles.chipTextActive,
+                              ]}
+                            >
+                              {hari}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+
+                  <View style={styles.rowTwo}>
+                    <View style={styles.col}>
+                      <TextField
+                        label="Jam Mulai (HH:mm)"
+                        value={singleJamMulai}
+                        placeholder="08:00"
+                        maxLength={5}
+                        onChangeText={setSingleJamMulai}
+                      />
+                    </View>
+                    <View style={styles.col}>
+                      <View style={styles.fieldGroup}>
+                        <Text style={styles.label}>Jam Selesai (+2 jam)</Text>
+                        <View style={styles.readonlyTimeBox}>
+                          <Text
+                            style={
+                              singleJamSelesai
+                                ? styles.readonlyTimeValue
+                                : styles.readonlyTimePlaceholder
+                            }
+                          >
+                            {singleJamSelesai || '--:--'}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+
                   <View style={styles.rowTwo}>
                     <View style={[styles.col, styles.labCompact]}>
                       <Text style={styles.label}>Laboratorium</Text>
@@ -710,7 +907,7 @@ export default function BulkInsertScreen() {
                             label="Tahun"
                             value={singleTahun}
                             keyboardType="number-pad"
-                            placeholder="2026"
+                            placeholder={String(TAHUN_SEKARANG)}
                             onChangeText={setSingleTahun}
                           />
                         </View>
@@ -786,8 +983,12 @@ export default function BulkInsertScreen() {
                       </Text>
                       {item.kodeLab ? (
                         <Text style={styles.pickerItemSub}>
-                          {daftarLaboratorium.find((lab) => lab.idLab === item.labId)?.namaLab?.trim() ||
-                            daftarLaboratorium.find((lab) => lab.idLab === item.labId)?.nama ||
+                          {daftarLaboratorium.find(
+                            (lab) => lab.idLab === item.labId,
+                          )?.namaLab?.trim() ||
+                            daftarLaboratorium.find(
+                              (lab) => lab.idLab === item.labId,
+                            )?.nama ||
                             item.kodeLab ||
                             'Laboratorium'}
                         </Text>
@@ -1032,6 +1233,25 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansSemiBold,
     fontSize: 13,
     color: Colors.light.text,
+  },
+  readonlyTimeBox: {
+    minHeight: 46,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.backgroundElement,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+  },
+  readonlyTimeValue: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 14,
+    color: Colors.light.text,
+  },
+  readonlyTimePlaceholder: {
+    fontFamily: Fonts.sans,
+    fontSize: 14,
+    color: Colors.light.textSecondary,
   },
   chipRow: {
     flexDirection: 'row',

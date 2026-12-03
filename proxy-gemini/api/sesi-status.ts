@@ -1,6 +1,6 @@
-import { randomBytes } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { randomBytes } from 'node:crypto';
 import { firebaseAdminApp } from '../firebase-admin-app.js';
 
 export const MAKS_PRAKTIKAN_PER_SESI = 450;
@@ -241,8 +241,7 @@ export async function prosesBukaSesi(
 
     if (
       waktuMulaiMs === null ||
-      waktuSelesaiMs === null ||
-      waktuSelesaiMs <= waktuMulaiMs
+      (waktuSelesaiMs !== null && waktuSelesaiMs <= waktuMulaiMs)
     ) {
       throw new SesiStatusError(
         422,
@@ -274,7 +273,7 @@ export async function prosesBukaSesi(
         'Sesi belum memasuki waktu mulai yang dijadwalkan.',
       );
     }
-    if (waktuServerMs >= waktuSelesaiMs) {
+    if (waktuSelesaiMs !== null && waktuServerMs >= waktuSelesaiMs) {
       throw new SesiStatusError(
         409,
         'SUDAH_DITUTUP',
@@ -477,6 +476,7 @@ export async function prosesBukaSesi(
 
     tx.update(sesiRef, {
       statusSesi: 'DIBUKA',
+      openedAt: waktuSekarang,
       notificationEventId: eventId,
     });
 
@@ -653,7 +653,10 @@ export async function prosesTutupSesi(
       tx.delete(lockDoc.ref);
     }
 
-    tx.update(sesiRef, { statusSesi: 'DITUTUP' });
+    tx.update(sesiRef, {
+      statusSesi: 'DITUTUP',
+      closedAt: Timestamp.now(),
+    });
     tx.set(guardRef, {
       kelasId,
       revision: revisiSebelum + 1,

@@ -327,7 +327,7 @@ describe('POST /api/import-pengguna', () => {
     assert.match(jsonC2.data.detailGagal[0].pesan, /dua rombel/i);
   });
 
-  it('berhasil mengimpor ASISTEN berdasarkan mataKuliah, kodeKelas, tahun tanpa menulis keanggotaan maupun asistenUids', async () => {
+  it('berhasil mengimpor ASISTEN berdasarkan mataKuliah, kodeKelas, tahun dan menyimpan penugasan multi-asisten', async () => {
     const { handler, state } = buatMockFirebase({
       pengguna: {
         'aslab-01': { peran: 'ASLAB', nama: 'Admin Lab' },
@@ -392,12 +392,13 @@ describe('POST /api/import-pengguna', () => {
     assert.equal(json.data.gagal, 0);
     assert.equal(json.data.akunDiproses[0].passwordDefault, 'asisten24060123140011');
 
-    // Pastikan asisten hanya ditulis ke field tunggal `asistenUid` pada kelas
+    // Field lama tetap menunjuk asisten utama; daftar lengkap tersimpan di asistenUids.
     const kelasC1 = state.collections.get('kelas')!.get('kelas-jk-c1')!;
     const kelasC2 = state.collections.get('kelas')!.get('kelas-jk-c2')!;
     assert.equal(kelasC1.asistenUid, 'uid-baru-1');
     assert.equal(kelasC2.asistenUid, 'uid-baru-2');
-    assert.equal('asistenUids' in kelasC1, false);
+    assert.deepEqual(kelasC1.asistenUids, ['uid-baru-1']);
+    assert.deepEqual(kelasC2.asistenUids, ['uid-baru-2']);
 
     // Pastikan tidak ada dokumen keanggotaan yang dibuat untuk ASISTEN
     assert.equal(state.collections.get('keanggotaan')!.size, 0);
@@ -429,6 +430,10 @@ describe('POST /api/import-pengguna', () => {
           kodeKelas: 'C1',
           tahun: 2026,
           asistenUid: 'uid-binar',
+          asistenUids: ['uid-binar', 'uid-asisten-kedua'],
+          hari: 'Senin',
+          jamMulai: '08:00',
+          jamSelesai: '10:00',
           diarsipkan: false,
         },
         'kelas-jk-c2': {
@@ -437,6 +442,10 @@ describe('POST /api/import-pengguna', () => {
           kodeKelas: 'C2',
           tahun: 2026,
           asistenUid: '',
+          asistenUids: [],
+          hari: 'Senin',
+          jamMulai: '09:00',
+          jamSelesai: '11:00',
           diarsipkan: false,
         },
       },
@@ -446,7 +455,7 @@ describe('POST /api/import-pengguna', () => {
       buatRequestJson({
         peranTarget: 'ASISTEN',
         daftarPengguna: [
-          // Baris 2: Kelas C1 sudah terisi Binar -> harus ditolak
+          // Baris 2: Kelas C1 sudah memiliki dua asisten -> harus ditolak
           {
             nomorBaris: 2,
             nim: '24060123140012',
@@ -456,7 +465,7 @@ describe('POST /api/import-pengguna', () => {
             kodeKelas: 'C1',
             tahun: 2026,
           },
-          // Baris 3: Binar mencoba mengampu rombel C2 di matkul & tahun yang sama -> harus ditolak
+          // Baris 3: jadwal C2 bentrok dengan kelas C1 yang diampu Binar -> harus ditolak
           {
             nomorBaris: 3,
             nim: '24060123140011',
@@ -493,8 +502,8 @@ describe('POST /api/import-pengguna', () => {
     assert.equal(json.ok, true);
     assert.equal(json.data.berhasil, 0);
     assert.equal(json.data.gagal, 3);
-    assert.match(json.data.detailGagal[0].pesan, /1 asisten per kelas/i);
-    assert.match(json.data.detailGagal[1].pesan, /dua rombel/i);
+    assert.match(json.data.detailGagal[0].pesan, /maksimal 2 asisten/i);
+    assert.match(json.data.detailGagal[1].pesan, /jadwal asisten.*bentrok/i);
     assert.match(json.data.detailGagal[2].pesan, /tidak ditemukan/i);
 
     // Pastikan akun asisten02 dan asisten03 di-rollback bersih saat gagal penugasan kelas

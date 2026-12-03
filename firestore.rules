@@ -133,6 +133,60 @@ service cloud.firestore {
         );
     }
 
+    function asistenTerdaftar(uid) {
+      return uid is string
+        && uid.size() > 0
+        && exists(pathPengguna(uid))
+        && get(pathPengguna(uid)).data.peran == 'ASISTEN';
+    }
+
+    function daftarAsistenKelasValid(data) {
+      return data.asistenUid is string
+        && (
+          data.asistenUid.size() == 0
+          || asistenTerdaftar(data.asistenUid)
+        )
+        && (!('asistenUids' in data) || (
+          data.asistenUids is list
+          && data.asistenUids.size() <= 2
+          && (
+            data.asistenUids.size() == 0
+            ? data.asistenUid.size() == 0
+            : (
+              data.asistenUids[0] is string
+              && asistenTerdaftar(data.asistenUids[0])
+              && data.asistenUid == data.asistenUids[0]
+              && (
+                data.asistenUids.size() == 1
+                || (
+                  data.asistenUids[1] is string
+                  && data.asistenUids[1] != data.asistenUids[0]
+                  && asistenTerdaftar(data.asistenUids[1])
+                )
+              )
+            )
+          )
+        ));
+    }
+
+    function jadwalKelasValid(data) {
+      return (
+        !('hari' in data)
+        && !('jamMulai' in data)
+        && !('jamSelesai' in data)
+      ) || (
+        'hari' in data
+        && 'jamMulai' in data
+        && 'jamSelesai' in data
+        && data.hari in ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
+        && data.jamMulai is string
+        && data.jamMulai.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+        && data.jamSelesai is string
+        && data.jamSelesai.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+        && data.jamSelesai > data.jamMulai
+      );
+    }
+
     function classDataValid(data) {
       return data.keys().hasAll([
           'namaPraktikum', 'asistenUid', 'gracePeriodMenit',
@@ -140,6 +194,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'namaPraktikum', 'mataKuliah', 'kodeKelas', 'tahun',
+          'hari', 'jamMulai', 'jamSelesai',
           'asistenUid', 'asistenUids', 'labId', 'kodeLab',
           'gracePeriodMenit', 'nominalDenda', 'diarsipkan',
           'dibuatPada', 'diperbaruiPada'
@@ -148,8 +203,8 @@ service cloud.firestore {
         && (!('mataKuliah' in data) || teksValid(data.mataKuliah, 100))
         && (!('kodeKelas' in data) || teksValid(data.kodeKelas, 16))
         && (!('tahun' in data) || (data.tahun is int && data.tahun >= 2000 && data.tahun <= 2100))
-        && data.asistenUid is string
-        && (!('asistenUids' in data) || (data.asistenUids is list && data.asistenUids.size() <= 20))
+        && jadwalKelasValid(data)
+        && daftarAsistenKelasValid(data)
         && (!('labId' in data) || data.labId == null || teksValid(data.labId, 128))
         && (!('kodeLab' in data) || data.kodeLab in ['B', 'C', 'D', 'AP'])
         && data.gracePeriodMenit is int
@@ -168,7 +223,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'kelasId', 'judul', 'labId', 'lokasi', 'waktuMulai', 'waktuSelesai',
-          'statusSesi', 'diarsipkan', 'notificationEventId'
+          'statusSesi', 'diarsipkan', 'notificationEventId',
+          'openedAt', 'closedAt', 'ditutupOtomatis', 'ditutupPada'
         ])
         && data.kelasId is string
         && (!('labId' in data) || data.labId == null || teksValid(data.labId, 128))
@@ -178,6 +234,10 @@ service cloud.firestore {
         && data.waktuSelesai is timestamp
         && data.waktuSelesai > data.waktuMulai
         && data.statusSesi in ['BELUM_DIBUKA', 'DIBUKA', 'DITUTUP']
+        && (!('openedAt' in data) || data.openedAt == null || data.openedAt is timestamp)
+        && (!('closedAt' in data) || data.closedAt == null || data.closedAt is timestamp)
+        && (!('ditutupOtomatis' in data) || data.ditutupOtomatis is bool)
+        && (!('ditutupPada' in data) || data.ditutupPada is timestamp)
         && data.diarsipkan is bool;
     }
 
@@ -245,18 +305,6 @@ service cloud.firestore {
     function kelasBaruValid() {
       return isAslab()
         && classDataValid(request.resource.data)
-        && (
-          request.resource.data.asistenUid.size() == 0
-          ? (!('asistenUids' in request.resource.data) || request.resource.data.asistenUids.size() == 0)
-          : (
-            exists(pathPengguna(request.resource.data.asistenUid))
-            && get(pathPengguna(request.resource.data.asistenUid)).data.peran == 'ASISTEN'
-            && (
-              !('asistenUids' in request.resource.data)
-              || request.resource.data.asistenUid in request.resource.data.asistenUids
-            )
-          )
-        )
         && request.resource.data.diarsipkan == false
         && request.resource.data.dibuatPada == request.time
         && (!('diperbaruiPada' in request.resource.data) || request.resource.data.diperbaruiPada == request.time);
@@ -268,32 +316,18 @@ service cloud.firestore {
         && resource.data.diarsipkan == false
         && request.resource.data.dibuatPada == resource.data.dibuatPada
         && changed.hasOnly([
-          'namaPraktikum', 'asistenUid', 'asistenUids', 'labId',
+          'namaPraktikum', 'hari', 'jamMulai', 'jamSelesai',
+          'asistenUid', 'asistenUids', 'labId',
           'gracePeriodMenit', 'nominalDenda', 'diarsipkan', 'diperbaruiPada'
         ])
         && changed.hasAny([
-          'namaPraktikum', 'asistenUid', 'asistenUids', 'labId',
+          'namaPraktikum', 'hari', 'jamMulai', 'jamSelesai',
+          'asistenUid', 'asistenUids', 'labId',
           'gracePeriodMenit', 'nominalDenda', 'diarsipkan'
         ])
+        && jadwalKelasValid(request.resource.data)
+        && daftarAsistenKelasValid(request.resource.data)
         && (!('namaPraktikum' in changed) || teksValid(request.resource.data.namaPraktikum, 100))
-        && (!('asistenUid' in changed) || (
-          request.resource.data.asistenUid is string
-          && (
-            request.resource.data.asistenUid.size() == 0
-            || (
-              exists(pathPengguna(request.resource.data.asistenUid))
-              && get(pathPengguna(request.resource.data.asistenUid)).data.peran == 'ASISTEN'
-            )
-          )
-        ))
-        && (!('asistenUids' in request.resource.data) || (
-          request.resource.data.asistenUids is list
-          && request.resource.data.asistenUids.size() <= 20
-          && (
-            request.resource.data.asistenUid.size() == 0
-            || request.resource.data.asistenUid in request.resource.data.asistenUids
-          )
-        ))
         && (!('labId' in changed) || request.resource.data.labId == null || teksValid(request.resource.data.labId, 128))
         && (!('gracePeriodMenit' in changed) || (
           request.resource.data.gracePeriodMenit is int

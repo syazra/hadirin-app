@@ -1,3 +1,7 @@
+import {
+  DAFTAR_HARI_PRAKTIKUM,
+  MAKS_ASISTEN_PER_KELAS,
+} from '@/constants/kelas';
 import { BATAS_LABORATORIUM } from '@/constants/laboratorium';
 import {
   DAFTAR_KODE_LAB,
@@ -10,10 +14,24 @@ import {
   type JenisBulkInsert,
   type KodeLab,
 } from '@/types';
+import {
+  hitungJamSelesaiOtomatis,
+  validasiJadwalKelas,
+} from '@/utils/validasi-form';
 
 const POLA_EMAIL_PRAKTIKAN = /^praktikan[a-z0-9._-]+@hadirin\.test$/;
 const POLA_EMAIL_ASISTEN = /^asisten[a-z0-9._-]+@hadirin\.test$/;
 const POLA_NIM = /^\d{6,32}$/;
+
+export interface SlotJadwalKelas {
+  idKelas?: string;
+  namaPraktikum: string;
+  tahun?: number;
+  kodeLab: string;
+  hari: string;
+  jamMulai: string;
+  jamSelesai: string;
+}
 
 export const TEMPLATE_CSV_BULK: Record<
   JenisBulkInsert,
@@ -22,9 +40,9 @@ export const TEMPLATE_CSV_BULK: Record<
   KELAS_LAB: {
     namaFile: 'template-bulk-kelas-lab.csv',
     konten: [
-      'mataKuliah,kodeKelas,tahun,kodeLab,gracePeriodMenit',
-      'Jaringan Komputer,C1,2026,B,15',
-      'Jaringan Komputer,C2,2026,C,15',
+      'mataKuliah,kodeKelas,tahun,hari,jamMulai,jamSelesai,kodeLab,gracePeriodMenit',
+      'Jaringan Komputer,C1,2026,Senin,08:00,10:00,B,15',
+      'Jaringan Komputer,C2,2026,Selasa,13:00,15:00,C,15',
     ].join('\n'),
   },
   PRAKTIKAN: {
@@ -40,10 +58,12 @@ export const TEMPLATE_CSV_BULK: Record<
     konten: [
       'nim,nama,email,mataKuliah,kodeKelas,tahun',
       '24060123140011,Binar Pratama,asisten01@hadirin.test,Jaringan Komputer,C1,2026',
-      '24060123140012,Qilla Ananda,asisten02@hadirin.test,Jaringan Komputer,C2,2026',
+      '24060123140012,Qilla Ananda,asisten02@hadirin.test,Jaringan Komputer,C1,2026',
     ].join('\n'),
   },
 };
+
+const tahunSekarang = new Date().getFullYear();
 
 export function formatNamaPraktikum(
   mataKuliah: string,
@@ -55,6 +75,60 @@ export function formatNamaPraktikum(
 
 export function isKodeLabValid(nilai: string): nilai is KodeLab {
   return (DAFTAR_KODE_LAB as readonly string[]).includes(nilai);
+}
+
+function keMenit(jam: string): number | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(jam.trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function normalisasiTahun(tahun: unknown): number | undefined {
+  if (typeof tahun !== 'number' || !Number.isInteger(tahun)) return undefined;
+  return tahun;
+}
+
+export function cariBentrokJadwal(
+  kandidat: SlotJadwalKelas,
+  daftarPembanding: SlotJadwalKelas[],
+): SlotJadwalKelas | null {
+  const mulaiA = keMenit(kandidat.jamMulai);
+  const selesaiA = keMenit(kandidat.jamSelesai);
+  if (mulaiA === null || selesaiA === null) return null;
+
+  const labA = kandidat.kodeLab.trim().toUpperCase();
+  const hariA = kandidat.hari.trim().toLowerCase();
+  const tahunA = normalisasiTahun(kandidat.tahun);
+  if (!labA || !hariA) return null;
+
+  for (const existing of daftarPembanding) {
+    if (kandidat.idKelas && existing.idKelas === kandidat.idKelas) continue;
+
+    const tahunB = normalisasiTahun(existing.tahun);
+    // Jika kedua slot punya tahun dan tahun berbeda, boleh pakai ruangan/hari/jam yang sama
+    if (tahunA !== undefined && tahunB !== undefined && tahunA !== tahunB) {
+      continue;
+    }
+
+    if (existing.kodeLab.trim().toUpperCase() !== labA) continue;
+    if (existing.hari.trim().toLowerCase() !== hariA) continue;
+
+    const mulaiB = keMenit(existing.jamMulai);
+    const selesaiB = keMenit(existing.jamSelesai);
+    if (mulaiB === null || selesaiB === null) continue;
+
+    if (mulaiA < selesaiB && selesaiA > mulaiB) {
+      return existing;
+    }
+  }
+
+  return null;
+}
+
+function normalisasiHari(nilai: string): string {
+  const bersih = nilai.trim().toLowerCase();
+  const cocok = DAFTAR_HARI_PRAKTIKUM.find((h) => h.toLowerCase() === bersih);
+  return cocok ?? nilai.trim();
 }
 
 function deteksiPemisahCsv(barisHeader: string): string {
@@ -132,12 +206,17 @@ function parseAngkaOpsional(teks: string | undefined): number | undefined {
 export function validasiBarisKelasLab(
   data: Partial<InputBulkKelasLab>,
   kunciDuplikatTerpakai?: Set<string>,
+  slotJadwalTerpakai?: SlotJadwalKelas[],
 ): { pesanError: string[]; lengkap: boolean } {
   const pesanError: string[] = [];
 
   const mataKuliah = (data.mataKuliah ?? '').trim();
   const kodeKelas = (data.kodeKelas ?? '').trim().toUpperCase();
   const kodeLabRaw = (data.kodeLab ?? '').trim().toUpperCase();
+  const hari = (data.hari ?? '').trim();
+  const jamMulai = (data.jamMulai ?? '').trim();
+  const jamSelesai =
+    (data.jamSelesai ?? '').trim() || hitungJamSelesaiOtomatis(jamMulai);
 
   if (!mataKuliah) {
     pesanError.push('Mata kuliah wajib diisi.');
@@ -148,13 +227,21 @@ export function validasiBarisKelasLab(
   if (
     typeof data.tahun !== 'number' ||
     !Number.isInteger(data.tahun) ||
-    data.tahun < 2020 ||
+    data.tahun < tahunSekarang ||
     data.tahun > 2100
   ) {
-    pesanError.push('Tahun harus berupa angka 4 digit yang valid.');
+    pesanError.push('Tahun minimal ${tahunSekarang}.');
   }
+
+  const errJadwal = validasiJadwalKelas(hari, jamMulai, jamSelesai);
+  if (errJadwal) {
+    pesanError.push(errJadwal);
+  }
+
   if (!kodeLabRaw || !isKodeLabValid(kodeLabRaw)) {
-    pesanError.push(`Kode lab wajib salah satu dari: ${DAFTAR_KODE_LAB.join(', ')}.`);
+    pesanError.push(
+      `Kode lab wajib salah satu dari: ${DAFTAR_KODE_LAB.join(', ')}.`,
+    );
   }
 
   if (
@@ -198,16 +285,42 @@ export function validasiBarisKelasLab(
     }
   }
 
-  if (mataKuliah && kodeKelas && typeof data.tahun === 'number' && Number.isInteger(data.tahun)) {
-    const kunci = formatNamaPraktikum(mataKuliah, kodeKelas, data.tahun).toLowerCase();
+  const tahunValid =
+    typeof data.tahun === 'number' && Number.isInteger(data.tahun);
+
+  const namaKelasLengkap =
+    mataKuliah && kodeKelas && tahunValid
+      ? formatNamaPraktikum(mataKuliah, kodeKelas, Number(data.tahun))
+      : `${mataKuliah || 'Kelas'} ${kodeKelas}`.trim();
+
+  if (mataKuliah && kodeKelas && tahunValid) {
+    const kunci = namaKelasLengkap.toLowerCase();
     if (kunciDuplikatTerpakai) {
       if (kunciDuplikatTerpakai.has(kunci)) {
-        pesanError.push(
-          `Duplikat kelas "${formatNamaPraktikum(mataKuliah, kodeKelas, data.tahun)}" dalam file.`,
-        );
+        pesanError.push(`Duplikat kelas "${namaKelasLengkap}" dalam file.`);
       } else {
         kunciDuplikatTerpakai.add(kunci);
       }
+    }
+  }
+
+  if (!errJadwal && kodeLabRaw && isKodeLabValid(kodeLabRaw) && slotJadwalTerpakai) {
+    const kandidatSlot: SlotJadwalKelas = {
+      namaPraktikum: namaKelasLengkap,
+      tahun: tahunValid ? Number(data.tahun) : undefined,
+      kodeLab: kodeLabRaw,
+      hari,
+      jamMulai,
+      jamSelesai,
+    };
+    const bentrok = cariBentrokJadwal(kandidatSlot, slotJadwalTerpakai);
+    if (bentrok) {
+      const infoTahun = bentrok.tahun ? ` (${bentrok.tahun})` : '';
+      pesanError.push(
+        `Bentrok jadwal dengan "${bentrok.namaPraktikum}"${infoTahun} di Lab ${bentrok.kodeLab} (${bentrok.hari}, ${bentrok.jamMulai}–${bentrok.jamSelesai}).`,
+      );
+    } else if (pesanError.length === 0) {
+      slotJadwalTerpakai.push(kandidatSlot);
     }
   }
 
@@ -259,8 +372,8 @@ export function validasiBarisPraktikan(
 export function validasiBarisAsisten(
   data: Partial<InputBulkAsisten>,
   kunciTerpakai?: {
-    kelasTerpakai: Set<string>;
-    matkulTahunAsistenTerpakai: Set<string>;
+    jumlahPerKelas: Map<string, number>;
+    asistenKelasTerpakai: Set<string>;
   },
 ): { pesanError: string[]; lengkap: boolean } {
   const pesanError: string[] = [];
@@ -298,10 +411,10 @@ export function validasiBarisAsisten(
   if (
     typeof tahun !== 'number' ||
     !Number.isInteger(tahun) ||
-    tahun < 2020 ||
+    tahun < tahunSekarang ||
     tahun > 2100
   ) {
-    pesanError.push('Tahun kelas wajib berupa angka 4 digit yang valid.');
+    pesanError.push('Tahun kelas minimal ${tahunSekarang}.');
   }
 
   if (
@@ -313,23 +426,25 @@ export function validasiBarisAsisten(
   ) {
     const matkulBersih = mataKuliah.replace(/\s+/g, ' ').toLowerCase();
     const kunciKelas = `${matkulBersih}|${kodeKelas}|${tahun}`;
-    if (kunciTerpakai.kelasTerpakai.has(kunciKelas)) {
-      pesanError.push(
-        `Kelas "${formatNamaPraktikum(mataKuliah, kodeKelas, tahun)}" sudah diisi asisten lain dalam file.`,
-      );
-    } else {
-      kunciTerpakai.kelasTerpakai.add(kunciKelas);
-    }
+    const jumlahSaatIni = kunciTerpakai.jumlahPerKelas.get(kunciKelas) ?? 0;
 
     if (nim) {
-      const kunciRombelAsisten = `${nim}|${matkulBersih}|${tahun}`;
-      if (kunciTerpakai.matkulTahunAsistenTerpakai.has(kunciRombelAsisten)) {
+      const kunciAsistenKelas = `${nim}|${kunciKelas}`;
+      if (kunciTerpakai.asistenKelasTerpakai.has(kunciAsistenKelas)) {
         pesanError.push(
-          `Asisten NIM ${nim} tidak boleh mengampu dua rombel ${mataKuliah} pada tahun ${tahun}.`,
+          `Duplikat asisten NIM ${nim} pada kelas "${formatNamaPraktikum(mataKuliah, kodeKelas, tahun)}" dalam file.`,
         );
       } else {
-        kunciTerpakai.matkulTahunAsistenTerpakai.add(kunciRombelAsisten);
+        kunciTerpakai.asistenKelasTerpakai.add(kunciAsistenKelas);
       }
+    }
+
+    if (jumlahSaatIni >= MAKS_ASISTEN_PER_KELAS) {
+      pesanError.push(
+        `Kelas "${formatNamaPraktikum(mataKuliah, kodeKelas, tahun)}" sudah mencapai batas maksimal ${MAKS_ASISTEN_PER_KELAS} asisten dalam file.`,
+      );
+    } else {
+      kunciTerpakai.jumlahPerKelas.set(kunciKelas, jumlahSaatIni + 1);
     }
   }
 
@@ -341,26 +456,47 @@ export function validasiBarisAsisten(
 
 export function parseBulkKelasLab(
   kontenCsv: string,
-  defaultHeader?: { mataKuliah?: string; tahun?: number },
+  defaultHeader?: {
+    mataKuliah?: string;
+    tahun?: number;
+    slotJadwalEksisting?: SlotJadwalKelas[];
+  },
 ): BarisBulkKelasLab[] {
   const rows = parseCsvKeObjek(kontenCsv);
   const kunciTerpakai = new Set<string>();
+  const slotJadwalTerpakai: SlotJadwalKelas[] = [
+    ...(defaultHeader?.slotJadwalEksisting ?? []),
+  ];
 
   return rows.map((row, index) => {
     const nomorBaris = index + 2;
-    const mataKuliah = (row.mataKuliah || defaultHeader?.mataKuliah || '').trim();
+    const mataKuliah = (
+      row.mataKuliah ||
+      defaultHeader?.mataKuliah ||
+      ''
+    ).trim();
     const kodeKelas = (row.kodeKelas || '').trim().toUpperCase();
     const tahunAngka = parseAngkaOpsional(row.tahun) ?? defaultHeader?.tahun;
     const kodeLabRaw = (row.kodeLab || '').trim().toUpperCase();
+    const hari = normalisasiHari(row.hari ?? '');
+    const jamMulai = (row.jamMulai ?? '').trim();
+    const jamSelesai =
+      (row.jamSelesai ?? '').trim() || hitungJamSelesaiOtomatis(jamMulai);
 
     const data: Partial<InputBulkKelasLab> = {
       mataKuliah,
       kodeKelas,
       tahun: tahunAngka,
       namaPraktikum:
-        mataKuliah && kodeKelas && typeof tahunAngka === 'number' && Number.isInteger(tahunAngka)
+        mataKuliah &&
+        kodeKelas &&
+        typeof tahunAngka === 'number' &&
+        Number.isInteger(tahunAngka)
           ? formatNamaPraktikum(mataKuliah, kodeKelas, tahunAngka)
           : undefined,
+      hari,
+      jamMulai,
+      jamSelesai,
       kodeLab: isKodeLabValid(kodeLabRaw) ? kodeLabRaw : undefined,
       namaLab: row.namaLab ? row.namaLab.trim() : undefined,
       lokasiGedung: row.lokasiGedung ? row.lokasiGedung.trim() : undefined,
@@ -370,7 +506,11 @@ export function parseBulkKelasLab(
       gracePeriodMenit: parseAngkaOpsional(row.gracePeriodMenit),
     };
 
-    const { pesanError, lengkap } = validasiBarisKelasLab(data, kunciTerpakai);
+    const { pesanError, lengkap } = validasiBarisKelasLab(
+      data,
+      kunciTerpakai,
+      slotJadwalTerpakai,
+    );
 
     return {
       idBaris: `kelas-lab-${nomorBaris}`,
@@ -411,8 +551,8 @@ export function parseBulkPraktikan(kontenCsv: string): BarisBulkPraktikan[] {
 export function parseBulkAsisten(kontenCsv: string): BarisBulkAsisten[] {
   const rows = parseCsvKeObjek(kontenCsv);
   const kunciTerpakai = {
-    kelasTerpakai: new Set<string>(),
-    matkulTahunAsistenTerpakai: new Set<string>(),
+    jumlahPerKelas: new Map<string, number>(),
+    asistenKelasTerpakai: new Set<string>(),
   };
 
   return rows.map((row, index) => {

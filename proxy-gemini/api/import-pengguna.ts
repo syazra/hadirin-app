@@ -37,10 +37,15 @@ interface InfoKelasTarget {
   mataKuliah: string;
   kodeKelas: string;
   tahun: string;
+  hari: string;
+  jamMulai: string;
+  jamSelesai: string;
   diarsipkan: boolean;
   asistenUid: string;
+  asistenUids: string[];
 }
 
+const MAKS_ASISTEN_PER_KELAS = 2;
 const NIM_REGEX = /^[0-9]{6,32}$/;
 const EMAIL_PRAKTIKAN_REGEX = /^praktikan[a-z0-9._-]+@hadirin\.test$/;
 const EMAIL_ASISTEN_REGEX = /^asisten[a-z0-9._-]+@hadirin\.test$/;
@@ -107,6 +112,41 @@ function ekstrakTahunKelas(dataKelas: Record<string, unknown>): string {
 
 function normalisasiTeks(teks: string): string {
   return teks.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function ambilAsistenUidsDariData(raw: Record<string, unknown>): string[] {
+  const daftar = [
+    ...(Array.isArray(raw.asistenUids)
+      ? raw.asistenUids.filter((x): x is string => typeof x === 'string')
+      : []),
+    typeof raw.asistenUid === 'string' ? raw.asistenUid : '',
+  ]
+    .map((uid) => uid.trim())
+    .filter(Boolean);
+  return Array.from(new Set(daftar));
+}
+
+function parseJamKeMenit(jam: string): number | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(jam.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function apakahJadwalBentrok(a: InfoKelasTarget, b: InfoKelasTarget): boolean {
+  if (!a.hari || !a.jamMulai || !a.jamSelesai) return false;
+  if (!b.hari || !b.jamMulai || !b.jamSelesai) return false;
+  if (normalisasiTeks(a.hari) !== normalisasiTeks(b.hari)) return false;
+
+  const mulaiA = parseJamKeMenit(a.jamMulai);
+  const selesaiA = parseJamKeMenit(a.jamSelesai);
+  const mulaiB = parseJamKeMenit(b.jamMulai);
+  const selesaiB = parseJamKeMenit(b.jamSelesai);
+
+  if (mulaiA === null || selesaiA === null || mulaiB === null || selesaiB === null) {
+    return false;
+  }
+
+  return mulaiA < selesaiB && mulaiB < selesaiA;
 }
 
 function ekstrakNamaDasarMatkul(
@@ -263,6 +303,7 @@ export function buatHandlerImportPengguna(
       const mataKuliah = String(raw.mataKuliah ?? '').trim();
       const kodeKelas = String(raw.kodeKelas ?? '').trim().toUpperCase();
       const tahun = ekstrakTahunKelas(raw);
+      const asistenUids = ambilAsistenUidsDariData(raw);
 
       const info: InfoKelasTarget = {
         idKelas: dok.id,
@@ -270,8 +311,12 @@ export function buatHandlerImportPengguna(
         mataKuliah,
         kodeKelas,
         tahun,
+        hari: String(raw.hari ?? '').trim(),
+        jamMulai: String(raw.jamMulai ?? '').trim(),
+        jamSelesai: String(raw.jamSelesai ?? '').trim(),
         diarsipkan: raw.diarsipkan === true,
-        asistenUid: String(raw.asistenUid ?? '').trim(),
+        asistenUid: asistenUids[0] ?? '',
+        asistenUids,
       };
 
       petaKelasById.set(dok.id, info);
@@ -420,10 +465,13 @@ export function buatHandlerImportPengguna(
       let profilBaru = false;
 
       try {
-        if (peranTarget === 'ASISTEN' && targetKelas.asistenUid) {
+        if (
+          peranTarget === 'ASISTEN' &&
+          targetKelas.asistenUids.length >= MAKS_ASISTEN_PER_KELAS
+        ) {
           detailGagal.push({
             nomorBaris,
-            pesan: `Kelas ${formatLabelKelas(targetKelas)} sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.`,
+            pesan: `Kelas ${formatLabelKelas(targetKelas)} sudah memiliki maksimal ${MAKS_ASISTEN_PER_KELAS} asisten bertugas.`,
           });
           continue;
         }
@@ -534,16 +582,21 @@ export function buatHandlerImportPengguna(
 
         if (peranTarget === 'ASISTEN') {
           let kelasBentrok: InfoKelasTarget | null = null;
+          let alasanBentrok: 'SUDAH_TERDAFTAR' | 'JADWAL' | null = null;
+
           for (const infoKelas of petaKelasById.values()) {
-            if (infoKelas.asistenUid !== uidTarget) continue;
+            if (infoKelas.diarsipkan) continue;
+            if (!infoKelas.asistenUids.includes(uidTarget)) continue;
+
             if (infoKelas.idKelas === targetKelas.idKelas) {
               kelasBentrok = infoKelas;
+              alasanBentrok = 'SUDAH_TERDAFTAR';
               break;
             }
-            const matkulSama = ekstrakNamaDasarMatkul(infoKelas) === matkulTarget;
-            const tahunSama = infoKelas.tahun === targetKelas.tahun;
-            if (matkulSama && tahunSama) {
+
+            if (apakahJadwalBentrok(targetKelas, infoKelas)) {
               kelasBentrok = infoKelas;
+              alasanBentrok = 'JADWAL';
               break;
             }
           }
@@ -553,9 +606,9 @@ export function buatHandlerImportPengguna(
             if (akunBaru) await auth.deleteUser(uidTarget).catch(() => {});
 
             const pesanBentrok =
-              kelasBentrok.idKelas === targetKelas.idKelas
+              alasanBentrok === 'SUDAH_TERDAFTAR'
                 ? `Asisten ${namaFinal} (${nimFinal}) sudah ditugaskan di kelas ${formatLabelKelas(targetKelas)}.`
-                : `Asisten ${namaFinal} (${nimFinal}) sudah mengampu ${formatLabelKelas(kelasBentrok)}. Tidak boleh mengampu dua rombel ${targetKelas.mataKuliah || targetKelas.namaPraktikum} pada tahun ${targetKelas.tahun || 'yang sama'}.`;
+                : `Jadwal asisten ${namaFinal} (${nimFinal}) bentrok dengan ${formatLabelKelas(kelasBentrok)} (${kelasBentrok.hari} ${kelasBentrok.jamMulai} - ${kelasBentrok.jamSelesai}).`;
 
             detailGagal.push({ nomorBaris, pesan: pesanBentrok });
             continue;
@@ -573,15 +626,22 @@ export function buatHandlerImportPengguna(
                 throw new Error(`Kelas "${formatLabelKelas(targetKelas)}" sudah diarsipkan.`);
               }
 
-              const asistenUidAktif = String(kelasData.asistenUid ?? '').trim();
-              if (asistenUidAktif) {
+              const asistenAktif = ambilAsistenUidsDariData(kelasData);
+              if (asistenAktif.includes(uidTarget)) {
                 throw new Error(
-                  `Kelas ${formatLabelKelas(targetKelas)} sudah memiliki asisten bertugas. Hanya diperbolehkan 1 asisten per kelas.`,
+                  `Asisten ${namaFinal} (${nimFinal}) sudah ditugaskan di kelas ${formatLabelKelas(targetKelas)}.`,
+                );
+              }
+              if (asistenAktif.length >= MAKS_ASISTEN_PER_KELAS) {
+                throw new Error(
+                  `Kelas ${formatLabelKelas(targetKelas)} sudah memiliki maksimal ${MAKS_ASISTEN_PER_KELAS} asisten bertugas.`,
                 );
               }
 
+              const gabunganAsisten = [...asistenAktif, uidTarget];
               transaction.update(kelasRef, {
-                asistenUid: uidTarget,
+                asistenUid: gabunganAsisten[0] ?? '',
+                asistenUids: gabunganAsisten,
                 diperbaruiPada: FieldValue.serverTimestamp(),
               });
             });
@@ -591,7 +651,8 @@ export function buatHandlerImportPengguna(
             throw error;
           }
 
-          targetKelas.asistenUid = uidTarget;
+          targetKelas.asistenUids = [...targetKelas.asistenUids, uidTarget];
+          targetKelas.asistenUid = targetKelas.asistenUids[0] ?? '';
         } else {
           const keanggotaanAktifPenggunaSnap = await db
             .collection('keanggotaan')

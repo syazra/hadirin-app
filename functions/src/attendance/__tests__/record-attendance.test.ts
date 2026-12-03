@@ -4,10 +4,10 @@ import * as assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-    evaluasiKelayakanPresensi,
-    hitungJarakHaversineMeter,
-    prosesRecordAttendance,
-    recordAttendance,
+  evaluasiKelayakanPresensi,
+  hitungJarakHaversineMeter,
+  prosesRecordAttendance,
+  recordAttendance,
 } from '../record-attendance';
 
 const WAKTU_SERVER = 1_763_560_000_000;
@@ -18,6 +18,7 @@ const SESI_AKTIF = {
   statusSesi: 'DIBUKA',
   waktuMulaiMs: WAKTU_SERVER - 30 * 60 * 1000,
   waktuSelesaiMs: WAKTU_SERVER + 60 * 60 * 1000,
+  openedAtMs: WAKTU_SERVER - 5 * 60 * 1000,
   diarsipkan: false,
   tokenQrAktif: 'SEED-QR-PPB03',
 };
@@ -36,7 +37,7 @@ function buatPayloadValid(override: Record<string, unknown> = {}) {
     sesiId: 'seed-sesi-ppb-03',
     buktiQr: 'SEED-QR-PPB03',
     koordinat: {
-      latitude: -7.05199, // ~5 meter dari titik pusat lab
+      latitude: -7.05199,
       longitude: 110.44013,
     },
     akurasi: 12,
@@ -50,6 +51,9 @@ function buatDbValidasiCallable(opsi: {
   kelasTersedia?: boolean;
   kelasDiarsipkan?: boolean;
   statusIzin?: string | null;
+  openedAtMs?: number | null;
+  gracePeriodMenit?: number;
+  nominalDenda?: number;
 } = {}) {
   const uid = 'praktikan-callable';
   const sesiId = 'sesi-callable';
@@ -61,6 +65,13 @@ function buatDbValidasiCallable(opsi: {
       statusSesi: 'DIBUKA',
       waktuMulai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER - 30 * 60 * 1000),
       waktuSelesai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER + 60 * 60 * 1000),
+      ...(opsi.openedAtMs === null
+        ? {}
+        : {
+            openedAt: admin.firestore.Timestamp.fromMillis(
+              opsi.openedAtMs ?? WAKTU_SERVER - 5 * 60 * 1000,
+            ),
+          }),
       tokenQrAktif: 'QR-CALLABLE-VALID',
     }],
     [`pengguna/${uid}`, { uid, peran: opsi.peran ?? 'PRAKTIKAN' }],
@@ -75,6 +86,8 @@ function buatDbValidasiCallable(opsi: {
   if (opsi.kelasTersedia !== false) {
     docs.set(`kelas/${kelasId}`, {
       diarsipkan: opsi.kelasDiarsipkan === true,
+      gracePeriodMenit: opsi.gracePeriodMenit ?? 15,
+      nominalDenda: opsi.nominalDenda ?? 5000,
     });
   }
 
@@ -106,6 +119,7 @@ function buatDbValidasiCallable(opsi: {
       }) => Promise<any>;
       set: (ref: { path: string }, data: Record<string, unknown>) => void;
     }) => Promise<T>) => {
+      const pending: Array<{ path: string; data: Record<string, unknown> }> = [];
       const result = await callback({
         get: async (target) => {
           if (target?.__query) {
@@ -120,8 +134,13 @@ function buatDbValidasiCallable(opsi: {
           const data = target.path ? docs.get(target.path) : undefined;
           return { exists: data !== undefined, data: () => data };
         },
-        set: () => {},
+        set: (ref, data) => {
+          pending.push({ path: ref.path, data });
+        },
       });
+      for (const item of pending) {
+        docs.set(item.path, item.data);
+      }
       return result;
     },
   } as unknown as admin.firestore.Firestore;
@@ -150,6 +169,52 @@ describe('callable recordAttendance authorization and class state', () => {
     );
 
     assert.equal(result.ok, true);
+  });
+
+  it('menghitung status kehadiran (HADIR vs TERLAMBAT) mengacu pada openedAt + gracePeriodMenit, bukan jadwal statis', async () => {
+    // Jadwal mulai sudah 30 menit lalu, tetapi sesi baru dibuka 10 menit lalu dengan gracePeriod 15 menit -> HADIR
+    const tepatWaktu = buatDbValidasiCallable({
+      openedAtMs: WAKTU_SERVER - 10 * 60 * 1000,
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+    });
+    const resHadir = await prosesRecordAttendance(
+      tepatWaktu.db,
+      tepatWaktu.uid,
+      buatPayloadValid({
+        sesiId: tepatWaktu.sesiId,
+        buktiQr: 'QR-CALLABLE-VALID',
+      }),
+      WAKTU_SERVER,
+    );
+    assert.equal(resHadir.ok, true);
+    assert.equal(resHadir.denda, null);
+    const presensiHadir = tepatWaktu.docs.get(`presensi/${tepatWaktu.sesiId}_${tepatWaktu.uid}`);
+    assert.equal(presensiHadir?.statusKehadiran, 'HADIR');
+
+    // Sesi dibuka 20 menit lalu dengan gracePeriod 15 menit -> TERLAMBAT (5 menit)
+    const terlambat = buatDbValidasiCallable({
+      openedAtMs: WAKTU_SERVER - 20 * 60 * 1000,
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+    });
+    const resTelat = await prosesRecordAttendance(
+      terlambat.db,
+      terlambat.uid,
+      buatPayloadValid({
+        sesiId: terlambat.sesiId,
+        buktiQr: 'QR-CALLABLE-VALID',
+      }),
+      WAKTU_SERVER,
+    );
+    assert.equal(resTelat.ok, true);
+    assert.deepEqual(resTelat.denda, {
+      idTagihan: `${terlambat.sesiId}_${terlambat.uid}`,
+      nominal: 5000,
+      keterlambatanMenit: 5,
+    });
+    const presensiTelat = terlambat.docs.get(`presensi/${terlambat.sesiId}_${terlambat.uid}`);
+    assert.equal(presensiTelat?.statusKehadiran, 'TERLAMBAT');
   });
 
   for (const peran of ['ASLAB', 'ASISTEN']) {
@@ -350,7 +415,7 @@ describe('evaluasiKelayakanPresensi', () => {
           sudahPresensi: false,
           payload: buatPayloadValid({
             koordinat: {
-              latitude: -7.053, // > 115 meter dari Lab RPL
+              latitude: -7.053,
               longitude: 110.440125,
             },
           }),
@@ -476,6 +541,7 @@ describe('prosesRecordAttendance (transaction & concurrent duplicate)', () => {
           statusSesi: 'DIBUKA',
           waktuMulai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER - 30 * 60 * 1000),
           waktuSelesai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER + 60 * 60 * 1000),
+          openedAt: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER - 5 * 60 * 1000),
           diarsipkan: false,
           tokenQrAktif: 'SEED-QR-PPB03',
         },
@@ -505,7 +571,6 @@ describe('prosesRecordAttendance (transaction & concurrent duplicate)', () => {
       ],
     ]);
 
-    // Serialized transaction lock untuk mensimulasikan isolasi Firestore Transaction
     let txLock = Promise.resolve();
 
     const makeDocRef = (path: string) => ({
@@ -637,6 +702,7 @@ describe('prosesRecordAttendance (transaction & concurrent duplicate)', () => {
           statusSesi: 'DIBUKA',
           waktuMulai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER - 30 * 60 * 1000),
           waktuSelesai: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER + 60 * 60 * 1000),
+          openedAt: admin.firestore.Timestamp.fromMillis(WAKTU_SERVER - 5 * 60 * 1000),
           diarsipkan: false,
           tokenQrAktif: 'SEED-QR-PPB03',
         },

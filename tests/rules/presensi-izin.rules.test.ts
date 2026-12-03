@@ -82,6 +82,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'pengguna', 'asisten-02'), profil('ASISTEN'));
     await setDoc(doc(db, 'pengguna', 'aslab-01'), profil('ASLAB'));
     await setDoc(doc(db, 'pengguna', 'praktikan-01'), profil('PRAKTIKAN'));
+    await setDoc(doc(db, 'pengguna', 'praktikan-02'), profil('PRAKTIKAN'));
 
     await setDoc(doc(db, 'kelas', ID_KELAS), {
       namaPraktikum: 'Pemrograman',
@@ -408,6 +409,9 @@ test('B07-16: praktikan hanya dapat membaca daftar izinnya sendiri', async () =>
 
 // ==========================================
 // B04 — PRESENSI DAN RIWAYAT (SERVER-ONLY WRITES)
+// Catatan: seluruh penulisan langsung dari klien ditolak oleh `allow create: if false`.
+// Tes negatif B04-02 s.d. B04-08, B04-12, dan B04-13 menjadi jaring pengaman pertahanan berlapis,
+// sedangkan validasi QR, jadwal, dan izin sisi server diuji di `tests/presensi.test.ts`.
 // ==========================================
 
 test('B04-01: klien (praktikan maupun asisten) tidak dapat membuat presensi langsung', async () => {
@@ -1013,4 +1017,41 @@ test('B06-18: sentimen null dengan status TIDAK_DIKENAL dapat disimpan', async (
       dibuatPada: serverTimestamp(),
     }),
   );
+});
+
+test('B06-19: praktikan aktif dapat membaca izin miliknya yang belum ada, namun ditolak untuk akun lain', async () => {
+  await siapkanDataPresensiIzin();
+
+  const db = dbSebagai('praktikan-01');
+  await assertSucceeds(getDoc(doc(db, 'izin', ID_IZIN)));
+  await assertFails(getDoc(doc(db, 'izin', `${ID_SESI}_praktikan-02`)));
+});
+
+test('B06-20: pembacaan detail izin yang ada hanya diizinkan untuk pemilik dan asisten pemilik kelas', async () => {
+  await siapkanIzinAwal();
+
+  await assertSucceeds(getDoc(doc(dbSebagai('praktikan-01'), 'izin', ID_IZIN)));
+  await assertSucceeds(getDoc(doc(dbSebagai('asisten-01'), 'izin', ID_IZIN)));
+  await assertFails(getDoc(doc(dbSebagai('praktikan-02'), 'izin', ID_IZIN)));
+  await assertFails(getDoc(doc(dbSebagai('asisten-02'), 'izin', ID_IZIN)));
+});
+
+test('B06-21: praktikan dapat mengajukan izin saat sesi BELUM_DIBUKA dan tidak dapat mengubah atau menghapus setelah terkirim', async () => {
+  await siapkanDataPresensiIzin({ statusSesi: 'BELUM_DIBUKA' });
+
+  const db = dbSebagai('praktikan-01');
+  await assertSucceeds(
+    setDoc(doc(db, 'izin', ID_IZIN), {
+      ...dataIzin(),
+      waktuSentimenLokal: serverTimestamp(),
+      dibuatPada: serverTimestamp(),
+    }),
+  );
+
+  await assertFails(
+    updateDoc(doc(db, 'izin', ID_IZIN), {
+      alasan: 'Alasan diubah setelah kirim.',
+    }),
+  );
+  await assertFails(deleteDoc(doc(db, 'izin', ID_IZIN)));
 });

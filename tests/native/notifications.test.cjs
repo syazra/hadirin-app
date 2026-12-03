@@ -166,6 +166,16 @@ test('leave decisions open only the applicant or owning assistant; role cannot b
   assert.equal(await routing.resolvePushDestination({ ...p, recipientUid: 'aslab' }, { uid: 'aslab', peran: 'ASLAB' }, access()), null);
 });
 
+test('session routing recognizes the secondary assistant assignment', async () => {
+  const assistant = { uid: 'assistant-2', peran: 'ASISTEN' };
+  const destination = await routing.resolvePushDestination(
+    payload({ recipientUid: assistant.uid }),
+    assistant,
+    access({ 'kelas/class-1': { asistenUid: 'assistant', asistenUids: ['assistant', 'assistant-2'], diarsipkan: false } }),
+  );
+  assert.equal(destination?.pathname, '/sesi/[id]');
+});
+
 test('fine & payment notifications route only to owning praktikan /denda', async () => {
   for (const type of ['DENDA_TERBIT', 'PEMBAYARAN_BERHASIL', 'PEMBAYARAN_MENUNGGU', 'PEMBAYARAN_GAGAL']) {
     const finePayload = routing.parsePushPayload(

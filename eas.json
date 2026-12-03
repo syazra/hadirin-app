@@ -17,7 +17,11 @@
       "distribution": "internal"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_DEMO_LOGIN_ENABLED": "false",
+        "EXPO_PUBLIC_DEMO_LOGIN_ENVIRONMENT": "production"
+      }
     }
   },
   "submit": {

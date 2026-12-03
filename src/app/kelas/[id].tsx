@@ -61,9 +61,9 @@ import {
 } from '@/services/peserta-service';
 import {
   arsipkanSesi,
-  buatSesi,
+  buatSesiMingguan,
   listenSesiKelas,
-  ubahSesi,
+  ubahSesi
 } from '@/services/sesi-service';
 import type { Keanggotaan, Sesi } from '@/types';
 
@@ -337,6 +337,7 @@ export default function DetailKelasScreen() {
   const adalahAsisten = pengguna?.peran === 'ASISTEN';
 
   const stateAslab = useKelasAslab({
+    enabled: adalahAslab,
     sertakanArsip: true,
     hitungPeserta: false,
   });
@@ -469,7 +470,14 @@ export default function DetailKelasScreen() {
 
     const hasil = await ubahKelasAslab(kelasAktif.idKelas, {
       namaPraktikum: nilai.namaPraktikum,
+      mataKuliah: nilai.mataKuliah,
+      kodeKelas: nilai.kodeKelas,
+      tahun: nilai.tahun,
+      hari: nilai.hari,
+      jamMulai: nilai.jamMulai,
+      jamSelesai: nilai.jamSelesai,
       asistenUid: nilai.asistenUid,
+      asistenUids: nilai.asistenUids,
       labId: nilai.labId,
       gracePeriodMenit: nilai.gracePeriodMenit,
     });
@@ -555,37 +563,56 @@ export default function DetailKelasScreen() {
       !kelasAktif ||
       kelasAktif.diarsipkan ||
       loadingSimpanSesi
-    ) return;
+    ) {
+      return;
+    }
     setLoadingSimpanSesi(true);
     setErrorFormSesi(null);
 
-    const hasil =
-      modeFormSesi === 'tambah'
-        ? await buatSesi({
-            kelasId: kelasAktif.idKelas,
-            judul: nilai.judul,
-            labId: nilai.labId,
-            waktuMulai: nilai.waktuMulai,
-            waktuSelesai: nilai.waktuSelesai,
-          })
-        : sesiDiedit
-          ? await ubahSesi(sesiDiedit.idSesi, {
-              judul: nilai.judul,
-              labId: nilai.labId,
-              waktuMulai: nilai.waktuMulai,
-              waktuSelesai: nilai.waktuSelesai,
-            })
-          : null;
+    if (modeFormSesi === 'tambah' && nilai.modeBuat === 'mingguan') {
+      const hasilMingguan = await buatSesiMingguan({
+        kelasId: kelasAktif.idKelas,
+        judulAwalan: nilai.judulAwalan,
+        labId: nilai.labId,
+        tanggalMulai: nilai.tanggalMulai,
+        jumlahPertemuan: nilai.jumlahPertemuan,
+        jamMulai: nilai.jamMulai,
+        jamSelesai: nilai.jamSelesai,
+      });
 
-    setLoadingSimpanSesi(false);
+      setLoadingSimpanSesi(false);
 
-    if (!hasil) {
+      if (!hasilMingguan.ok) {
+        setErrorFormSesi(hasilMingguan.pesan);
+        return;
+      }
+
+      setFormSesiTerbuka(false);
+      setSesiDiedit(null);
+      Alert.alert(
+        'Berhasil',
+        `${hasilMingguan.data.jumlahDibuat} sesi pertemuan mingguan berhasil dibuat.`,
+      );
+      return;
+    }
+
+    if (nilai.modeBuat !== 'ubah' || !sesiDiedit) {
+      setLoadingSimpanSesi(false);
       setErrorFormSesi('Sesi yang akan diubah tidak ditemukan.');
       return;
     }
 
-    if (!hasil.ok) {
-      setErrorFormSesi(hasil.pesan);
+    const hasilUbah = await ubahSesi(sesiDiedit.idSesi, {
+      judul: nilai.judul,
+      labId: nilai.labId,
+      waktuMulai: nilai.waktuMulai,
+      waktuSelesai: nilai.waktuSelesai,
+    });
+
+    setLoadingSimpanSesi(false);
+
+    if (!hasilUbah.ok) {
+      setErrorFormSesi(hasilUbah.pesan);
       return;
     }
 
@@ -670,10 +697,15 @@ export default function DetailKelasScreen() {
     return a.diarsipkan ? 1 : -1;
   });
 
+  const labelJadwalRutin =
+    kelasAktif.hari && kelasAktif.jamMulai
+      ? `Jadwal rutin: ${kelasAktif.hari}, ${kelasAktif.jamMulai}–${kelasAktif.jamSelesai || ''} WIB. `
+      : '';
+
   const deskripsiKebijakan =
     kelasAktif.nominalDenda > 0
-      ? `Toleransi keterlambatan ${kelasAktif.gracePeriodMenit} menit. Presensi melewati batas toleransi dikenakan denda tetap Rp${kelasAktif.nominalDenda.toLocaleString('id-ID')}.`
-      : `Toleransi keterlambatan ${kelasAktif.gracePeriodMenit} menit tanpa denda keterlambatan.`;
+      ? `${labelJadwalRutin}Toleransi keterlambatan ${kelasAktif.gracePeriodMenit} menit. Presensi melewati batas toleransi dikenakan denda tetap Rp${kelasAktif.nominalDenda.toLocaleString('id-ID')}.`
+      : `${labelJadwalRutin}Toleransi keterlambatan ${kelasAktif.gracePeriodMenit} menit tanpa denda keterlambatan.`;
 
   return (
     <>
@@ -1161,6 +1193,7 @@ export default function DetailKelasScreen() {
           visible={editTerbuka}
           mode="ubah"
           kelasAwal={kelasAktif}
+          daftarKelas={kelas}
           daftarLab={labAktif}
           daftarAsisten={stateAslab.daftarAsisten}
           loading={loadingEdit}
@@ -1176,7 +1209,9 @@ export default function DetailKelasScreen() {
         <SesiFormSheet
           visible={formSesiTerbuka}
           mode={modeFormSesi}
+          kelas={kelasAktif}
           sesiAwal={sesiDiedit}
+          sesiEksisting={sesiKelas}
           loading={loadingSimpanSesi}
           errorPesan={errorFormSesi}
           onSubmit={handleSimpanSesi}

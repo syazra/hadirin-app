@@ -13,6 +13,9 @@ export const HEADER_TEMPLATE_BULK: Record<JenisBulkInsert, readonly string[]> = 
     'mataKuliah',
     'kodeKelas',
     'tahun',
+    'hari',
+    'jamMulai',
+    'jamSelesai',
     'kodeLab',
     'gracePeriodMenit',
     'namaLab',
@@ -22,7 +25,7 @@ export const HEADER_TEMPLATE_BULK: Record<JenisBulkInsert, readonly string[]> = 
     'radiusPresensi',
   ],
   PRAKTIKAN: ['nim', 'nama', 'email', 'kodePeserta'],
-  ASISTEN: ['nim', 'nama', 'email'],
+  ASISTEN: ['nim', 'nama', 'email', 'mataKuliah', 'kodeKelas', 'tahun'],
 } as const;
 
 function gabungBarisCsv(baris: readonly (readonly string[])[]): string {
@@ -47,8 +50,8 @@ export function buatTemplateBulk(jenis: JenisBulkInsert): DefinisiTemplateBulk {
   if (jenis === 'KELAS_LAB') {
     const contoh: readonly (readonly string[])[] = [
       header,
-      ['Jaringan Komputer', 'C1', '2026', 'B', '15', '', '', '', '', ''],
-      ['Jaringan Komputer', 'C2', '2026', 'C', '15', '', '', '', '', ''],
+      ['Jaringan Komputer', 'C1', '2026', 'Senin', '08:00', '10:00', 'B', '15', '', '', '', '', ''],
+      ['Jaringan Komputer', 'C2', '2026', 'Selasa', '13:00', '15:00', 'C', '15', '', '', '', '', ''],
     ];
 
     return {
@@ -63,8 +66,8 @@ export function buatTemplateBulk(jenis: JenisBulkInsert): DefinisiTemplateBulk {
   if (jenis === 'PRAKTIKAN') {
     const contoh: readonly (readonly string[])[] = [
       header,
-      ['24060124130088', 'Syafira Azka Ramadhani', 'azka@hadirin.test', 'PRK-088'],
-      ['24060124130089', 'Binar RIdha Wiritanaya', 'binar@hadirin.test', 'PRK-089'],
+      ['24060124130088', 'Syafira Azka Ramadhani', 'praktikan01@hadirin.test', 'PRK-088'],
+      ['24060124130089', 'Binar Ridha Wiritanaya', 'praktikan02@hadirin.test', 'PRK-089'],
     ];
 
     return {
@@ -78,8 +81,8 @@ export function buatTemplateBulk(jenis: JenisBulkInsert): DefinisiTemplateBulk {
 
   const contoh: readonly (readonly string[])[] = [
     header,
-    ['24060122140101', 'M Farhan Abdul Azis', 'farhan@hadirin.test'],
-    ['24060122140102', 'Shafa Aqilla Zahira', 'aqilla@hadirin.test'],
+    ['24060122140101', 'M Farhan Abdul Azis', 'asisten01@hadirin.test', 'Jaringan Komputer', 'C1', '2026'],
+    ['24060122140102', 'Shafa Aqilla Zahira', 'asisten02@hadirin.test', 'Jaringan Komputer', 'C1', '2026'],
   ];
 
   return {
