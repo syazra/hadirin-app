@@ -14,7 +14,16 @@
       }
     },
     "preview": {
-      "distribution": "internal"
+      "environment": "preview",
+      "distribution": "internal",
+      "channel": "preview",
+      "env": {
+        "EXPO_PUBLIC_DEMO_LOGIN_ENABLED": "false",
+        "EXPO_PUBLIC_DEMO_LOGIN_ENVIRONMENT": "production"
+      },
+      "android": {
+        "buildType": "apk"
+      }
     },
     "production": {
       "autoIncrement": true,
