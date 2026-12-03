@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/hadirin/logo.png",
     "scheme": "hadirin",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "icon": "./assets/expo.icon"
     },
