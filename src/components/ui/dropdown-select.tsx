@@ -70,6 +70,7 @@ export function DropdownSelect({
           <Text
             style={[
               styles.triggerValue,
+              compact && styles.triggerValueCompact,
               !opsiTerpilih && styles.triggerPlaceholder,
             ]}
             numberOfLines={1}
@@ -195,8 +196,10 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.backgroundElement,
   },
   triggerCompact: {
-    minHeight: 38,
-    paddingVertical: 6,
+    minHeight: 34,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   triggerOpen: {
     borderColor: Colors.light.primary,
@@ -216,6 +219,9 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansSemiBold,
     fontSize: 14,
     color: Colors.light.text,
+  },
+  triggerValueCompact: {
+    fontSize: 12.5,
   },
   triggerPlaceholder: {
     color: Colors.light.textSecondary,
