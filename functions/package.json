@@ -3,8 +3,13 @@
   "scripts": {
     "lint": "eslint .",
     "build": "tsc",
+    "test:record-attendance": "tsx --test src/attendance/__tests__/record-attendance.test.ts",
     "test:demo-auth": "npm run build && node --test tests/auth/*.test.cjs",
     "test:notifications": "npm run build && node --test tests/notifications/*.test.cjs",
+    "test:fines": "npm run build && node --test tests/fines/*.test.cjs",
+    "test:payments": "npm run build && node --test tests/payments/*.test.cjs",
+    "test:sessions": "npm run build && node --test tests/sessions/*.test.cjs",
+    "test": "npm run build && npm run test:record-attendance && node --test tests/auth/*.test.cjs tests/notifications/*.test.cjs tests/fines/*.test.cjs tests/payments/*.test.cjs tests/sessions/*.test.cjs",
     "build:watch": "tsc --watch",
     "serve": "npm run build && firebase emulators:start --only functions",
     "shell": "npm run build && firebase functions:shell",
@@ -28,6 +33,7 @@
     "eslint-config-google": "^0.14.0",
     "eslint-plugin-import": "^2.25.4",
     "firebase-functions-test": "^3.4.1",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.0"
   },
   "private": true
