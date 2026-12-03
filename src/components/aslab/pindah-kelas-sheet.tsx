@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import {
-    ActivityIndicator,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
 
 import { AppButton } from '@/components/ui/app-button';
@@ -20,6 +20,7 @@ interface PindahKelasSheetProps {
   kelasAsal: Kelas | null;
   daftarKelasTujuan: Kelas[];
   memindahkan: boolean;
+  errorPesan?: string | null;
   onTutup: () => void;
   onKonfirmasiPindah: (kelasIdTujuan: string) => void;
 }
@@ -30,18 +31,37 @@ export function PindahKelasSheet({
   kelasAsal,
   daftarKelasTujuan,
   memindahkan,
+  errorPesan = null,
   onTutup,
   onKonfirmasiPindah,
 }: PindahKelasSheetProps) {
   const [kelasIdTujuan, setKelasIdTujuan] = useState('');
+  const [sembunyikanError, setSembunyikanError] = useState(false);
+  const [prevErrorPesan, setPrevErrorPesan] = useState(errorPesan);
+  const [prevVisible, setPrevVisible] = useState(visible);
+
+  if (errorPesan !== prevErrorPesan) {
+    setPrevErrorPesan(errorPesan);
+    setSembunyikanError(false);
+  }
+
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setKelasIdTujuan('');
+      setSembunyikanError(false);
+    }
+  }
 
   const handleTutup = () => {
     setKelasIdTujuan('');
+    setSembunyikanError(true);
     onTutup();
   };
 
   const peranLabel =
     anggota?.peran === 'ASISTEN' ? 'Asisten Praktikum' : 'Praktikan';
+  const pesanErrorTampil = !sembunyikanError ? errorPesan : null;
 
   return (
     <BottomSheet
@@ -69,7 +89,8 @@ export function PindahKelasSheet({
         ) : null}
 
         <Text style={styles.noteText}>
-          Perpindahan hanya mengubah keanggotaan kelas tanpa memindahkan jadwal ataupun sesi praktikum yang sudah ada.
+          Perpindahan hanya mengubah keanggotaan kelas tanpa memindahkan jadwal
+          ataupun sesi praktikum yang sudah ada.
         </Text>
 
         <View style={styles.section}>
@@ -82,11 +103,24 @@ export function PindahKelasSheet({
             <ScrollView style={styles.listScroll} showsVerticalScrollIndicator>
               {daftarKelasTujuan.map((kelas) => {
                 const terpilih = kelas.idKelas === kelasIdTujuan;
+                const jadwalTeks = [
+                  kelas.hari,
+                  kelas.jamMulai && kelas.jamSelesai
+                    ? `${kelas.jamMulai}–${kelas.jamSelesai}`
+                    : kelas.jamMulai,
+                  kelas.kodeLab ? `Lab ${kelas.kodeLab}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' • ');
+
                 return (
                   <Pressable
                     key={kelas.idKelas}
                     disabled={memindahkan}
-                    onPress={() => setKelasIdTujuan(kelas.idKelas)}
+                    onPress={() => {
+                      setKelasIdTujuan(kelas.idKelas);
+                      setSembunyikanError(true);
+                    }}
                     style={[
                       styles.optionItem,
                       terpilih && styles.optionItemActive,
@@ -96,10 +130,8 @@ export function PindahKelasSheet({
                       <Text style={styles.optionTitle}>
                         {kelas.namaPraktikum}
                       </Text>
-                      {kelas.kodeLab ? (
-                        <Text style={styles.optionSub}>
-                          Lab {kelas.kodeLab}
-                        </Text>
+                      {jadwalTeks ? (
+                        <Text style={styles.optionSub}>{jadwalTeks}</Text>
                       ) : null}
                     </View>
                     {terpilih ? (
@@ -111,6 +143,17 @@ export function PindahKelasSheet({
             </ScrollView>
           )}
         </View>
+
+        {pesanErrorTampil ? (
+          <View
+            style={styles.errorBox}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+          >
+            <Text style={styles.errorTitle}>Pemindahan Ditolak</Text>
+            <Text style={styles.errorText}>{pesanErrorTampil}</Text>
+          </View>
+        ) : null}
 
         <View style={styles.actions}>
           <View style={styles.col}>
@@ -125,7 +168,10 @@ export function PindahKelasSheet({
           <View style={styles.col}>
             <Pressable
               disabled={memindahkan || !kelasIdTujuan}
-              onPress={() => onKonfirmasiPindah(kelasIdTujuan)}
+              onPress={() => {
+                setSembunyikanError(false);
+                onKonfirmasiPindah(kelasIdTujuan);
+              }}
               style={({ pressed }) => [
                 styles.confirmBtn,
                 (memindahkan || !kelasIdTujuan) && styles.disabledBtn,
@@ -228,6 +274,25 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 12,
     color: Colors.light.textSecondary,
+  },
+  errorBox: {
+    padding: 12,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#FAD0DC',
+    backgroundColor: Colors.light.dangerSoft,
+    gap: 3,
+  },
+  errorTitle: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12.5,
+    color: Colors.light.danger,
+  },
+  errorText: {
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Colors.light.danger,
   },
   actions: {
     flexDirection: 'row',

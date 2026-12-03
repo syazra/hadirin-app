@@ -1,7 +1,9 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   where,
@@ -31,7 +33,11 @@ import {
   validasiBarisPraktikan,
   type SlotJadwalKelas,
 } from '@/utils/bulk-parser';
-import { hitungJamSelesaiOtomatis } from '@/utils/validasi-form';
+import {
+  cekBentrokJadwalKelas,
+  hitungJamSelesaiOtomatis,
+} from '@/utils/validasi-form';
+import { cekBentrokPraktikanDiKelasTujuan } from './sesi-service';
 
 const KOLEKSI_KELAS = 'kelas';
 const KOLEKSI_LABORATORIUM = 'laboratorium';
@@ -413,6 +419,86 @@ type ItemPayloadPraktikan = {
   email: string;
 };
 
+async function cekBentrokJadwalRutinPraktikan(
+  db: FirestoreInstance,
+  uidPraktikan: string,
+  kelasIdTujuan: string,
+): Promise<string | null> {
+  const kelasTujuanSnap = await getDoc(doc(db, KOLEKSI_KELAS, kelasIdTujuan));
+  if (!kelasTujuanSnap.exists()) return null;
+
+  const dataTujuan = kelasTujuanSnap.data() ?? {};
+  const hariTujuan = String(dataTujuan.hari ?? '').trim();
+  const jamMulaiTujuan = String(dataTujuan.jamMulai ?? '').trim();
+  const jamSelesaiTujuan = String(dataTujuan.jamSelesai ?? '').trim();
+
+  if (!hariTujuan || !jamMulaiTujuan || !jamSelesaiTujuan) return null;
+
+  const keanggotaanSnap = await getDocs(
+    query(
+      collection(db, 'keanggotaan'),
+      where('uid', '==', uidPraktikan),
+      where('status', '==', 'AKTIF'),
+    ),
+  );
+
+  const kelasAktifDiikuti: Array<{
+    idKelas: string;
+    namaPraktikum: string;
+    hari?: string;
+    jamMulai?: string;
+    jamSelesai?: string;
+    diarsipkan: boolean;
+  }> = [];
+
+  for (const dokAnggota of keanggotaanSnap.docs) {
+    const dataAnggota = dokAnggota.data();
+    const peran = String(dataAnggota.peran ?? 'PRAKTIKAN').toUpperCase();
+    if (peran !== 'PRAKTIKAN') continue;
+
+    const kelasIdLain = String(dataAnggota.kelasId ?? '').trim();
+    if (!kelasIdLain || kelasIdLain === kelasIdTujuan) continue;
+
+    const kelasLainSnap = await getDoc(doc(db, KOLEKSI_KELAS, kelasIdLain));
+    if (!kelasLainSnap.exists()) continue;
+
+    const dataKelasLain = kelasLainSnap.data() ?? {};
+    if (dataKelasLain.diarsipkan === true) continue;
+
+    kelasAktifDiikuti.push({
+      idKelas: kelasIdLain,
+      namaPraktikum: String(dataKelasLain.namaPraktikum ?? kelasIdLain),
+      hari:
+        typeof dataKelasLain.hari === 'string' ? dataKelasLain.hari : undefined,
+      jamMulai:
+        typeof dataKelasLain.jamMulai === 'string'
+          ? dataKelasLain.jamMulai
+          : undefined,
+      jamSelesai:
+        typeof dataKelasLain.jamSelesai === 'string'
+          ? dataKelasLain.jamSelesai
+          : undefined,
+      diarsipkan: false,
+    });
+  }
+  
+  const bentrokRutin = cekBentrokJadwalKelas(
+    {
+      idKelas: kelasIdTujuan,
+      hari: hariTujuan,
+      jamMulai: jamMulaiTujuan,
+      jamSelesai: jamSelesaiTujuan,
+    },
+    kelasAktifDiikuti,
+  );
+
+  if (bentrokRutin) {
+    return `Jadwal praktikan bentrok dengan kelas ${bentrokRutin.namaPraktikum} (${bentrokRutin.hari} ${bentrokRutin.jamMulai} - ${bentrokRutin.jamSelesai}).`;
+  }
+
+  return null;
+}
+
 export async function simpanBulkPraktikan(
   kelasId: string,
   daftarBaris: BarisBulkPraktikan[],
@@ -430,8 +516,9 @@ export async function simpanBulkPraktikan(
     return { ok: true, data: hasil };
   }
 
+  const kelasIdBersih = kelasId.trim();
   const nimTerpakai: SetString = new Set();
-  const payloadValid: ItemPayloadPraktikan[] = [];
+  const payloadKandidat: ItemPayloadPraktikan[] = [];
 
   for (const baris of daftarBaris) {
     const raw = baris.data ?? {};
@@ -446,12 +533,72 @@ export async function simpanBulkPraktikan(
       continue;
     }
 
-    payloadValid.push({
+    payloadKandidat.push({
       nomorBaris: baris.nomorBaris,
       nim: String(raw.nim).trim(),
       nama: String(raw.nama).trim(),
       email: String(raw.email).trim().toLowerCase(),
     });
+  }
+
+  if (payloadKandidat.length === 0) {
+    opsi?.onProgress?.(daftarBaris.length, daftarBaris.length);
+    return { ok: true, data: hasil };
+  }
+
+  // Cek bentrok jadwal rutin kelas maupun sesi mendatang (±10 menit) bagi praktikan eksisting
+  const payloadValid: ItemPayloadPraktikan[] = [];
+  if (isFirebaseAvailable && kelasIdBersih) {
+    const { db } = getFirebaseServices();
+    for (const item of payloadKandidat) {
+      try {
+        const penggunaSnap = await getDocs(
+          query(
+            collection(db, 'pengguna'),
+            where('peran', '==', 'PRAKTIKAN'),
+            where('nim', '==', item.nim),
+            limit(1),
+          ),
+        );
+
+        if (!penggunaSnap.empty) {
+          const uidPraktikan = penggunaSnap.docs[0].id;
+          const pesanBentrokRutin = await cekBentrokJadwalRutinPraktikan(
+            db,
+            uidPraktikan,
+            kelasIdBersih,
+          );
+          if (pesanBentrokRutin) {
+            hasil.gagal += 1;
+            hasil.detailGagal.push({
+              nomorBaris: item.nomorBaris,
+              pesan: pesanBentrokRutin,
+            });
+            continue;
+          }
+
+          const cekBentrokSesi = await cekBentrokPraktikanDiKelasTujuan(
+            db,
+            uidPraktikan,
+            kelasIdBersih,
+          );
+          if (!cekBentrokSesi.ok) {
+            hasil.gagal += 1;
+            hasil.detailGagal.push({
+              nomorBaris: item.nomorBaris,
+              pesan: cekBentrokSesi.pesan,
+            });
+            continue;
+          }
+        }
+      } catch {
+        // Jika pengecekan client terkendala, biarkan lanjut ke validasi server
+      }
+
+      payloadValid.push(item);
+    }
+  } else {
+    payloadValid.push(...payloadKandidat);
   }
 
   if (payloadValid.length === 0) {
@@ -462,7 +609,7 @@ export async function simpanBulkPraktikan(
   try {
     const respons = await panggilApiImportPengguna({
       peranTarget: 'PRAKTIKAN',
-      kelasId: kelasId.trim(),
+      kelasId: kelasIdBersih,
       daftarPengguna: payloadValid,
     });
 

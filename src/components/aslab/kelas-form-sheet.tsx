@@ -58,7 +58,14 @@ type KelasFormSheetProps = {
   onTutup: () => void;
 };
 
-type FieldFokus = 'nama' | 'kelas' | 'tahun' | 'jamMulai' | 'jamSelesai' | 'grace' | null;
+type FieldFokus =
+  | 'nama'
+  | 'kelas'
+  | 'tahun'
+  | 'jamMulai'
+  | 'jamSelesai'
+  | 'grace'
+  | null;
 
 function pecahNamaPraktikum(namaLengkap: string, tahunSekarang: number) {
   const match = /^(.+?)\s+([A-Za-z0-9]{2})\s*-\s*(\d{4})$/.exec(
@@ -113,7 +120,9 @@ export function KelasFormSheet({
       : awalTerpecah.tahun,
   );
   const [hari, setHari] = useState<string>(kelasAwal?.hari ?? 'Senin');
-  const [jamMulai, setJamMulai] = useState<string>(kelasAwal?.jamMulai ?? '08:00');
+  const [jamMulai, setJamMulai] = useState<string>(
+    kelasAwal?.jamMulai ?? '08:00',
+  );
   const [jamSelesai, setJamSelesai] = useState<string>(
     kelasAwal?.jamSelesai ?? '10:00',
   );
@@ -189,7 +198,8 @@ export function KelasFormSheet({
         kelasMilikAsisten,
       );
       if (bentrok) {
-        peta[asisten.uid] = `${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai}-${bentrok.jamSelesai})`;
+        peta[asisten.uid] =
+          `${bentrok.namaPraktikum} (${bentrok.hari} ${bentrok.jamMulai}–${bentrok.jamSelesai})`;
       }
     }
     return peta;
@@ -267,7 +277,9 @@ export function KelasFormSheet({
     }
 
     if (!Number.isInteger(tahunAngka) || tahunAngka !== tahunSekarang) {
-      setErrorLokal(`Tahun harus sama dengan tahun berjalan (${tahunSekarang}).`);
+      setErrorLokal(
+        `Tahun harus sama dengan tahun berjalan (${tahunSekarang}).`,
+      );
       return;
     }
 
@@ -291,16 +303,22 @@ export function KelasFormSheet({
 
     for (const uid of asistenUids) {
       if (asistenBentrokMap[uid]) {
-        const namaAsisten =
-          daftarAsisten.find((a) => a.uid === uid)?.nama ?? 'Asisten';
+        const profil = daftarAsisten.find((a) => a.uid === uid);
+        const labelAsisten = profil
+          ? profil.nim
+            ? `${profil.nama} (${profil.nim})`
+            : profil.nama
+          : 'Asisten';
         setErrorLokal(
-          `Jadwal ${namaAsisten} bentrok dengan ${asistenBentrokMap[uid]}.`,
+          `Jadwal asisten ${labelAsisten} bentrok dengan ${asistenBentrokMap[uid]}.`,
         );
         return;
       }
     }
 
-    const labTerpilih = daftarLab.find((lab) => lab.idLab === labId && lab.aktif);
+    const labTerpilih = daftarLab.find(
+      (lab) => lab.idLab === labId && lab.aktif,
+    );
     if (!labTerpilih) {
       setErrorLokal('Laboratorium aktif wajib dipilih.');
       return;
@@ -393,7 +411,10 @@ export function KelasFormSheet({
               ref={inputKelasRef}
               value={kelasHuruf}
               onChangeText={(teks) => {
-                const bersih = teks.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 2);
+                const bersih = teks
+                  .replace(/[^a-zA-Z0-9]/g, '')
+                  .toUpperCase()
+                  .slice(0, 2);
                 setKelasHuruf(bersih);
                 if (errorLokal) setErrorLokal(null);
               }}
@@ -568,13 +589,17 @@ export function KelasFormSheet({
                         ]}
                       >
                         {asisten.nama}
+                        {asisten.nim ? ` (${asisten.nim})` : ''}
                       </Text>
-                      <Text style={styles.subAsisten}>
+                      <Text
+                        style={[
+                          styles.subAsisten,
+                          Boolean(infoBentrok) && styles.subAsistenBentrok,
+                        ]}
+                      >
                         {infoBentrok
-                          ? `Bentrok: ${infoBentrok}`
-                          : asisten.nim
-                            ? `NIM ${asisten.nim}`
-                            : asisten.email}
+                          ? `Jadwal bentrok: ${infoBentrok}`
+                          : asisten.email}
                       </Text>
                     </View>
                     {terpilih ? (
@@ -632,7 +657,9 @@ export function KelasFormSheet({
                 loading && styles.inputNonaktif,
               ]}
             />
-            <Text style={styles.bantuan}>0–{GRACE_PERIOD_MAKS_MENIT} menit</Text>
+            <Text style={styles.bantuan}>
+              0–{GRACE_PERIOD_MAKS_MENIT} menit
+            </Text>
           </View>
         </View>
         <Text style={styles.bantuan}>
@@ -641,13 +668,13 @@ export function KelasFormSheet({
         </Text>
 
         {pesanError ? (
-          <Text
-            style={styles.error}
+          <View
+            style={styles.errorBox}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
           >
-            {pesanError}
-          </Text>
+            <Text style={styles.error}>{pesanError}</Text>
+          </View>
         ) : null}
 
         <View style={styles.baris}>
@@ -769,6 +796,10 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: Colors.light.textSecondary,
   },
+  subAsistenBentrok: {
+    fontFamily: Fonts.sansMedium,
+    color: Colors.light.danger,
+  },
   bantuan: {
     marginTop: 4,
     fontFamily: Fonts.sans,
@@ -794,8 +825,15 @@ const styles = StyleSheet.create({
     opacity: 0.65,
     color: Colors.light.textSecondary,
   },
+  errorBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#FAD0DC',
+    backgroundColor: Colors.light.dangerSoft,
+  },
   error: {
-    marginTop: 10,
     fontFamily: Fonts.sansMedium,
     fontSize: 12.5,
     lineHeight: 18,

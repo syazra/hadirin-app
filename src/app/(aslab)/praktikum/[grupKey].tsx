@@ -1,7 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
-    Alert,
     FlatList,
     Pressable,
     StyleSheet,
@@ -55,6 +54,7 @@ export default function DaftarKelasPerPraktikumScreen() {
   const { daftarLaboratorium } = useLaboratorium();
 
   const [kataKunci, setKataKunci] = useState('');
+  const [pesanBanner, setPesanBanner] = useState<string | null>(null);
 
   const [formTerbuka, setFormTerbuka] = useState(false);
   const [kelasDiedit, setKelasDiedit] = useState<Kelas | null>(null);
@@ -123,12 +123,14 @@ export default function DaftarKelasPerPraktikumScreen() {
   }, [kelasDalamGrup, kataKunci, labelLabPerId, namaAsistenPerUid]);
 
   const bukaFormTambah = () => {
+    setPesanBanner(null);
     setKelasDiedit(null);
     setErrorForm(null);
     setFormTerbuka(true);
   };
 
   const bukaFormEdit = (item: Kelas) => {
+    setPesanBanner(null);
     setKelasDiedit(item);
     setErrorForm(null);
     setFormTerbuka(true);
@@ -188,31 +190,28 @@ export default function DaftarKelasPerPraktikumScreen() {
     if (!kelasDihapus || loadingHapus) return;
 
     setLoadingHapus(true);
+    setPesanBanner(null);
     const hasil = await hapusKelasAslab(kelasDihapus.idKelas);
     setLoadingHapus(false);
+    setKelasDihapus(null);
 
     if (!hasil.ok) {
-      setKelasDihapus(null);
-      Alert.alert('Tidak dapat menghapus kelas', hasil.pesan);
-      return;
+      setPesanBanner(hasil.pesan);
     }
-
-    setKelasDihapus(null);
   };
 
   const handleKonfirmasiPulihkan = async () => {
     if (!kelasDipulihkan || loadingPulihkan) return;
 
     setLoadingPulihkan(true);
+    setPesanBanner(null);
     const hasil = await pulihkanKelasAslab(kelasDipulihkan.idKelas);
     setLoadingPulihkan(false);
+    setKelasDipulihkan(null);
 
     if (!hasil.ok) {
-      Alert.alert('Gagal memulihkan kelas', hasil.pesan);
-      return;
+      setPesanBanner(hasil.pesan);
     }
-
-    setKelasDipulihkan(null);
   };
 
   if (loading) {
@@ -273,6 +272,24 @@ export default function DaftarKelasPerPraktikumScreen() {
         </PressableScale>
       </View>
 
+      {pesanBanner ? (
+        <View
+          style={styles.bannerError}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          <Text style={styles.bannerErrorTeks}>{pesanBanner}</Text>
+          <Pressable
+            onPress={() => setPesanBanner(null)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Tutup pesan kesalahan"
+          >
+            <IconClose size={15} color={Colors.light.danger} />
+          </Pressable>
+        </View>
+      ) : null}
+
       {kelasDalamGrup.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
@@ -307,8 +324,14 @@ export default function DaftarKelasPerPraktikumScreen() {
                   })
                 }
                 onEdit={() => bukaFormEdit(item)}
-                onHapus={() => setKelasDihapus(item)}
-                onRestore={() => setKelasDipulihkan(item)}
+                onHapus={() => {
+                  setPesanBanner(null);
+                  setKelasDihapus(item);
+                }}
+                onRestore={() => {
+                  setPesanBanner(null);
+                  setKelasDipulihkan(item);
+                }}
               />
             </EnterView>
           )}
@@ -413,6 +436,25 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sansSemiBold,
     fontSize: 13.5,
     color: '#FFFFFF',
+  },
+  bannerError: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#FAD0DC',
+    backgroundColor: Colors.light.dangerSoft,
+  },
+  bannerErrorTeks: {
+    flex: 1,
+    fontFamily: Fonts.sansMedium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Colors.light.danger,
   },
   emptyWrap: {
     padding: 20,

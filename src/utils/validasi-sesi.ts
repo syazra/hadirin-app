@@ -7,6 +7,10 @@ export const BATAS_JAM_SESI = {
     DURASI_MAKS: 120,
 } as const;
 
+export const JEDA_ANTAR_SESI_MENIT = 10;
+export const JEDA_ANTAR_SESI_MS = JEDA_ANTAR_SESI_MENIT * 60 * 1000;
+const DURASI_DEFAULT_MS = 2 * 60 * 60 * 1000; // 2 jam
+
 export type FieldErrorSesi = 'judul' | 'lokasi' | 'waktuMulai' | 'waktuSelesai';
 
 export type DataSesiTervalidasi = {
@@ -20,7 +24,106 @@ export type HasilValidasiSesi =
     | { valid: true; data: DataSesiTervalidasi }
     | { valid: false; field: FieldErrorSesi; pesan: string };
 
-    
+export type JenisBentrokSesi = 'LABORATORIUM' | 'ASPRAK' | 'PRAKTIKAN';
+
+export interface DetailBentrokSesi {
+    jenis: JenisBentrokSesi;
+    /** Contoh: "Lab Jarkom (LAB-01)" atau "Budi Santoso (240601...)" */
+    namaSumberDaya: string;
+    namaKelasPembanding: string;
+    judulSesiPembanding?: string;
+    waktuMulaiPembanding: Date;
+    waktuSelesaiPembanding: Date;
+    /** Diisi jika bentrok terjadi saat generate banyak sesi sekaligus */
+    nomorPertemuanKandidat?: number;
+}
+
+/**
+ * Mengubah string "HH:mm" menjadi total menit dari 00:00.
+ * Mengembalikan null jika format tidak valid.
+ */
+function parseJamKeMenit(jam?: string): number | null {
+    if (!jam) return null;
+    const match = /^(\d{1,2}):(\d{2})$/.exec(jam.trim());
+    if (!match) return null;
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+}
+
+/**
+ * Menghitung waktu selesai default jika `waktuSelesai` bernilai null.
+ * Mengambil durasi dari selisih `jamMulai` & `jamSelesai` milik Kelas (default +2 jam).
+ */
+export function hitungWaktuSelesaiDefault(
+    waktuMulai: Date,
+    jamMulaiKelas?: string,
+    jamSelesaiKelas?: string,
+): Date {
+    const menitMulai = parseJamKeMenit(jamMulaiKelas);
+    const menitSelesai = parseJamKeMenit(jamSelesaiKelas);
+
+    let durasiMs = DURASI_DEFAULT_MS;
+    if (menitMulai !== null && menitSelesai !== null && menitSelesai > menitMulai) {
+        durasiMs = (menitSelesai - menitMulai) * 60 * 1000;
+    }
+
+    return new Date(waktuMulai.getTime() + durasiMs);
+}
+
+/**
+ * Mengecek apakah dua rentang waktu sesi beririsan,
+ * termasuk buffer jeda minimal 10 menit sebelum dan sesudah sesi.
+ */
+export function apakahWaktuSesiBentrok(
+    mulaiA: Date,
+    selesaiA: Date,
+    mulaiB: Date,
+    selesaiB: Date,
+): boolean {
+    const startA = mulaiA.getTime() - JEDA_ANTAR_SESI_MS;
+    const endA = selesaiA.getTime() + JEDA_ANTAR_SESI_MS;
+    const startB = mulaiB.getTime();
+    const endB = selesaiB.getTime();
+
+    return startA < endB && endA > startB;
+}
+
+/**
+ * Memformat pesan bentrok jadwal sesi yang informatif untuk UI & Service.
+ */
+export function formatPesanBentrokSesi(detail: DetailBentrokSesi): string {
+    const tanggalStr = detail.waktuMulaiPembanding.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+    });
+
+    const formatJam = (d: Date) =>
+        `${String(d.getHours()).padStart(2, '0')}.${String(d.getMinutes()).padStart(2, '0')}`;
+
+    const rentangJam = `${formatJam(detail.waktuMulaiPembanding)}–${formatJam(detail.waktuSelesaiPembanding)} WIB`;
+
+    const labelSumberDaya =
+        detail.jenis === 'LABORATORIUM'
+            ? `Laboratorium ${detail.namaSumberDaya}`
+            : detail.jenis === 'ASPRAK'
+              ? `Asprak ${detail.namaSumberDaya}`
+              : `Praktikan ${detail.namaSumberDaya}`;
+
+    const prefixPertemuan = detail.nomorPertemuanKandidat
+        ? `Pertemuan ${detail.nomorPertemuanKandidat}: `
+        : '';
+
+    const infoSesi = detail.judulSesiPembanding
+        ? `${detail.namaKelasPembanding} (${detail.judulSesiPembanding})`
+        : detail.namaKelasPembanding;
+
+    return `${prefixPertemuan}Bentrok ${labelSumberDaya} dengan ${infoSesi} pada ${tanggalStr} pukul ${rentangJam} (minimal jeda ${JEDA_ANTAR_SESI_MENIT} menit).`;
+}
+
 export function validasiRentangOperasional(
     waktuMulai: Date,
     waktuSelesai: Date | null,

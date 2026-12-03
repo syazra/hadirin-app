@@ -17,6 +17,7 @@ import {
     updateDoc,
     where,
 } from '@react-native-firebase/firestore';
+import { cekBentrokPraktikanDiKelasTujuan } from './sesi-service';
 
 const NIM_REGEX = /^[0-9]{6,32}$/;
 
@@ -88,8 +89,9 @@ function petakanError(error: unknown): Hasil {
 /**
  * Menambahkan praktikan ke kelas menggunakan NIM (khusus Aslab).
  * - ID dokumen deterministik: {kelasId}_{uid}
- * - Jika sudah ada dan NONAKTIF -> diaktifkan kembali (snapshot tetap dipertahankan)
+ * - Jika sudah ada dan NONAKTIF -> dicek bentrok jadwal mendatang lalu diaktifkan kembali
  * - Jika sudah ada dan AKTIF -> ditolak dengan PESERTA_SUDAH_AKTIF
+ * - Menolak jika ada sesi mendatang yang bertabrakan (±10 menit) dengan kelas lain milik praktikan
  */
 export async function tambahPesertaByNim(
     idKelas: string,
@@ -187,14 +189,24 @@ export async function tambahPesertaByNim(
         const keanggotaanRef = doc(db, 'keanggotaan', idKeanggotaan);
         const keanggotaanSnap = await getDoc(keanggotaanRef);
 
-        if (keanggotaanSnap.exists()) {
-            if (keanggotaanSnap.data()?.status === 'AKTIF') {
-                return gagal(
-                    'PESERTA_SUDAH_AKTIF',
-                    'Praktikan dengan NIM ini sudah terdaftar aktif di kelas.',
-                );
-            }
+        if (keanggotaanSnap.exists() && keanggotaanSnap.data()?.status === 'AKTIF') {
+            return gagal(
+                'PESERTA_SUDAH_AKTIF',
+                'Praktikan dengan NIM ini sudah terdaftar aktif di kelas.',
+            );
+        }
 
+        // Cek bentrok sesi mendatang praktikan di kelas lain (±10 menit)
+        const cekBentrok = await cekBentrokPraktikanDiKelasTujuan(
+            db,
+            targetUid,
+            idKelasBersih,
+        );
+        if (!cekBentrok.ok) {
+            return cekBentrok;
+        }
+
+        if (keanggotaanSnap.exists()) {
             await updateDoc(keanggotaanRef, { status: 'AKTIF' });
             return { ok: true, data: undefined };
         }
@@ -266,7 +278,8 @@ export async function ubahStatusPeserta(
 
         const keanggotaanData = keanggotaanSnap.data();
         const kelasId = String(keanggotaanData?.kelasId ?? '').trim();
-        if (!kelasId) {
+        const targetUid = String(keanggotaanData?.uid ?? '').trim();
+        if (!kelasId || !targetUid) {
             return gagal('DATA_TIDAK_DITEMUKAN', 'Data kelas peserta tidak valid.');
         }
 
@@ -287,14 +300,28 @@ export async function ubahStatusPeserta(
             return { ok: true, data: undefined };
         }
 
-        if (
-            status === 'AKTIF' &&
-            (await kelasMemilikiSesiDibuka(db, kelasId))
-        ) {
-            return gagal(
-                'INPUT_TIDAK_VALID',
-                'Tutup sesi aktif terlebih dahulu sebelum mengaktifkan kembali praktikan.',
-            );
+        if (status === 'AKTIF') {
+            if (await kelasMemilikiSesiDibuka(db, kelasId)) {
+                return gagal(
+                    'INPUT_TIDAK_VALID',
+                    'Tutup sesi aktif terlebih dahulu sebelum mengaktifkan kembali praktikan.',
+                );
+            }
+
+            const peran =
+                typeof keanggotaanData?.peran === 'string'
+                    ? keanggotaanData.peran
+                    : 'PRAKTIKAN';
+            if (peran === 'PRAKTIKAN') {
+                const cekBentrok = await cekBentrokPraktikanDiKelasTujuan(
+                    db,
+                    targetUid,
+                    kelasId,
+                );
+                if (!cekBentrok.ok) {
+                    return cekBentrok;
+                }
+            }
         }
 
         await updateDoc(keanggotaanRef, { status });

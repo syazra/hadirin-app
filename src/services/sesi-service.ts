@@ -1,5 +1,10 @@
+import {
+    apakahWaktuSesiBentrok,
+    formatPesanBentrokSesi,
+    hitungWaktuSelesaiDefault,
+    validasiRentangOperasional,
+} from '@/utils/validasi-sesi';
 import { getIdToken } from '@react-native-firebase/auth';
-import { validasiRentangOperasional } from '@/utils/validasi-sesi';
 import * as Crypto from 'expo-crypto';
 
 import { getFirebaseServices, isFirebaseAvailable } from '@/lib/firebase';
@@ -51,7 +56,7 @@ export type InputBuatSesiMingguan = {
 };
 
 /**
- * Data yang boleh diubah melalui edit sesi.
+- Data yang boleh diubah melalui edit sesi.
  */
 export type InputUbahSesi = Partial<Pick<Sesi, 'judul' | 'labId' | 'waktuMulai' | 'waktuSelesai'>>;
 
@@ -64,6 +69,7 @@ const ALASAN_GAGAL_VALID: readonly AlasanGagal[] = [
     'DATA_TIDAK_DITEMUKAN',
     'TIDAK_BERWENANG',
     'INPUT_TIDAK_VALID',
+    'JADWAL_BENTROK',
     'DATA_DIARSIPKAN',
     'PROFIL_BELUM_LENGKAP',
     'AUTENTIKASI_GAGAL',
@@ -369,6 +375,553 @@ function bacaStatusSesi(nilai: unknown): StatusSesi {
     return 'BELUM_DIBUKA';
 }
 
+// ============================================================================
+// MESIN VALIDASI BENTROK SESI TERPUSAT (LAB, ASPRAK, PRAKTIKAN, JEDA 10 MENIT)
+// ============================================================================
+
+export interface KandidatValidasiSesi {
+    kelasId: string;
+    judul?: string;
+    labId: string | null;
+    waktuMulai: Date;
+    waktuSelesai: Date | null;
+    nomorPertemuan?: number;
+}
+
+interface InfoKelasRingkas {
+    idKelas: string;
+    namaPraktikum: string;
+    asistenUids: string[];
+    jamMulai?: string;
+    jamSelesai?: string;
+}
+
+interface InfoPraktikanRingkas {
+    uid: string;
+    nama: string;
+    nim: string;
+}
+
+function ekstrakDaftarAsistenUids(kelasData: Record<string, unknown>): string[] {
+    const hasil = new Set<string>();
+    if (typeof kelasData.asistenUid === 'string' && kelasData.asistenUid.trim()) {
+        hasil.add(kelasData.asistenUid.trim());
+    }
+    if (Array.isArray(kelasData.asistenUids)) {
+        for (const item of kelasData.asistenUids) {
+            if (typeof item === 'string' && item.trim()) {
+                hasil.add(item.trim());
+            }
+        }
+    }
+    return Array.from(hasil);
+}
+
+/**
+ * Mesin pengecekan bentrok jadwal sesi terpusat.
+ * Mengecek irisan waktu (dengan buffer jeda 10 menit) terhadap seluruh sesi aktif
+ * ('BELUM_DIBUKA' & 'DIBUKA') untuk:
+ * 1. Laboratorium (labId)
+ * 2. Asprak (asistenUids)
+ * 3. Praktikan (keanggotaan aktif berperan PRAKTIKAN)
+ * Juga memeriksa bentrok antar-kandidat jika diberikan array sesi hasil generate.
+ */
+export async function cekBentrokKandidatSesi(
+    db: ReturnType<typeof getFirebaseServices>['db'],
+    kandidatList: KandidatValidasiSesi[],
+    excludeSesiId?: string,
+): Promise<Hasil> {
+    if (kandidatList.length === 0) {
+        return { ok: true, data: undefined };
+    }
+
+    // Cache metadata kelas, nama lab, nama pengguna, dan praktikan per kelas
+    const cacheKelas = new Map<string, InfoKelasRingkas>();
+    const cacheNamaLab = new Map<string, string>();
+    const cacheNamaPengguna = new Map<string, string>();
+    const cachePraktikanKelas = new Map<string, InfoPraktikanRingkas[]>();
+
+    const ambilInfoKelas = async (kelasId: string): Promise<InfoKelasRingkas> => {
+        const cached = cacheKelas.get(kelasId);
+        if (cached) return cached;
+
+        const snap = await getDoc(doc(db, 'kelas', kelasId));
+        const data = snap.data() ?? {};
+        const info: InfoKelasRingkas = {
+            idKelas: kelasId,
+            namaPraktikum:
+                typeof data.namaPraktikum === 'string' && data.namaPraktikum.trim()
+                    ? data.namaPraktikum.trim()
+                    : kelasId,
+            asistenUids: ekstrakDaftarAsistenUids(data),
+            jamMulai: typeof data.jamMulai === 'string' ? data.jamMulai : undefined,
+            jamSelesai: typeof data.jamSelesai === 'string' ? data.jamSelesai : undefined,
+        };
+        cacheKelas.set(kelasId, info);
+        return info;
+    };
+
+    const ambilNamaLab = async (labId: string): Promise<string> => {
+        const cached = cacheNamaLab.get(labId);
+        if (cached) return cached;
+
+        const snap = await getDoc(doc(db, 'laboratorium', labId));
+        const data = snap.data();
+        const nama =
+            data && typeof data.nama === 'string' && data.nama.trim()
+                ? data.nama.trim()
+                : labId;
+        cacheNamaLab.set(labId, nama);
+        return nama;
+    };
+
+    const ambilLabelPengguna = async (uid: string): Promise<string> => {
+        const cached = cacheNamaPengguna.get(uid);
+        if (cached) return cached;
+
+        const snap = await getDoc(doc(db, 'pengguna', uid));
+        const data = snap.data();
+        const nama =
+            data && typeof data.nama === 'string' && data.nama.trim()
+                ? data.nama.trim()
+                : uid;
+        const nim =
+            data && typeof data.nim === 'string' && data.nim.trim()
+                ? ` (${data.nim.trim()})`
+                : '';
+        const label = `${nama}${nim}`;
+        cacheNamaPengguna.set(uid, label);
+        return label;
+    };
+
+    const ambilPraktikanAktifKelas = async (
+        kelasId: string,
+    ): Promise<InfoPraktikanRingkas[]> => {
+        const cached = cachePraktikanKelas.get(kelasId);
+        if (cached) return cached;
+
+        const snap = await getDocs(
+            query(
+                collection(db, 'keanggotaan'),
+                where('kelasId', '==', kelasId),
+                where('status', '==', 'AKTIF'),
+            ),
+        );
+
+        const daftar: InfoPraktikanRingkas[] = [];
+        for (const docSnap of snap.docs) {
+            const data = docSnap.data();
+            // Default 'PRAKTIKAN' untuk dokumen lama tanpa field peran
+            const peran = typeof data.peran === 'string' ? data.peran : 'PRAKTIKAN';
+            if (peran !== 'PRAKTIKAN') continue;
+
+            const uid = typeof data.uid === 'string' ? data.uid.trim() : '';
+            if (!uid) continue;
+
+            const nama =
+                typeof data.nama === 'string' && data.nama.trim()
+                    ? data.nama.trim()
+                    : uid;
+            const nim =
+                typeof data.nim === 'string' && data.nim.trim()
+                    ? data.nim.trim()
+                    : '';
+
+            daftar.push({ uid, nama, nim });
+            if (!cacheNamaPengguna.has(uid)) {
+                cacheNamaPengguna.set(uid, nim ? `${nama} (${nim})` : nama);
+            }
+        }
+
+        cachePraktikanKelas.set(kelasId, daftar);
+        return daftar;
+    };
+
+    // Normalisasi rentang waktu (pastikan waktuSelesai selalu terisi)
+    const kandidatTernormalisasi: Array<{
+        kandidat: KandidatValidasiSesi;
+        mulai: Date;
+        selesai: Date;
+        infoKelas: InfoKelasRingkas;
+    }> = [];
+
+    let minMulaiMs = Infinity;
+    let maxSelesaiMs = -Infinity;
+
+    for (const kandidat of kandidatList) {
+        const infoKelas = await ambilInfoKelas(kandidat.kelasId);
+        const mulai = kandidat.waktuMulai;
+        const selesai =
+            kandidat.waktuSelesai ??
+            hitungWaktuSelesaiDefault(mulai, infoKelas.jamMulai, infoKelas.jamSelesai);
+
+        kandidatTernormalisasi.push({ kandidat, mulai, selesai, infoKelas });
+
+        if (mulai.getTime() < minMulaiMs) minMulaiMs = mulai.getTime();
+        if (selesai.getTime() > maxSelesaiMs) maxSelesaiMs = selesai.getTime();
+    }
+
+    // 1. Cek bentrok internal antar-kandidat di dalam batch generate itu sendiri
+    for (let i = 0; i < kandidatTernormalisasi.length; i += 1) {
+        for (let j = i + 1; j < kandidatTernormalisasi.length; j += 1) {
+            const a = kandidatTernormalisasi[i];
+            const b = kandidatTernormalisasi[j];
+
+            if (!apakahWaktuSesiBentrok(a.mulai, a.selesai, b.mulai, b.selesai)) {
+                continue;
+            }
+
+            if (a.kandidat.labId && a.kandidat.labId === b.kandidat.labId) {
+                const namaLab = await ambilNamaLab(a.kandidat.labId);
+                return gagal(
+                    'JADWAL_BENTROK',
+                    formatPesanBentrokSesi({
+                        jenis: 'LABORATORIUM',
+                        namaSumberDaya: namaLab,
+                        namaKelasPembanding: b.infoKelas.namaPraktikum,
+                        judulSesiPembanding: b.kandidat.judul,
+                        waktuMulaiPembanding: b.mulai,
+                        waktuSelesaiPembanding: b.selesai,
+                        nomorPertemuanKandidat: a.kandidat.nomorPertemuan,
+                    }),
+                );
+            }
+
+            const asistenBentrok = a.infoKelas.asistenUids.find((uid) =>
+                b.infoKelas.asistenUids.includes(uid),
+            );
+            if (asistenBentrok) {
+                const labelAsprak = await ambilLabelPengguna(asistenBentrok);
+                return gagal(
+                    'JADWAL_BENTROK',
+                    formatPesanBentrokSesi({
+                        jenis: 'ASPRAK',
+                        namaSumberDaya: labelAsprak,
+                        namaKelasPembanding: b.infoKelas.namaPraktikum,
+                        judulSesiPembanding: b.kandidat.judul,
+                        waktuMulaiPembanding: b.mulai,
+                        waktuSelesaiPembanding: b.selesai,
+                        nomorPertemuanKandidat: a.kandidat.nomorPertemuan,
+                    }),
+                );
+            }
+        }
+    }
+
+    // 2. Tarik semua sesi pembanding aktif dari Firestore dalam rentang tanggal kandidat (± 1 hari)
+    const SATU_HARI_MS = 24 * 60 * 60 * 1000;
+    const batasBawah = Timestamp.fromDate(new Date(minMulaiMs - SATU_HARI_MS));
+    const batasAtas = Timestamp.fromDate(new Date(maxSelesaiMs + SATU_HARI_MS));
+
+    const sesiPembandingSnap = await getDocs(
+        query(
+            collection(db, 'sesi'),
+            where('diarsipkan', '==', false),
+            where('statusSesi', 'in', ['BELUM_DIBUKA', 'DIBUKA']),
+            where('waktuMulai', '>=', batasBawah),
+            where('waktuMulai', '<=', batasAtas),
+        ),
+    );
+
+    const daftarPembanding: Array<{
+        idSesi: string;
+        kelasId: string;
+        judul: string;
+        labId: string | null;
+        mulai: Date;
+        selesai: Date;
+    }> = [];
+
+    for (const docSnap of sesiPembandingSnap.docs) {
+        if (excludeSesiId && docSnap.id === excludeSesiId) {
+            continue;
+        }
+
+        const data = docSnap.data();
+        const mulai = konversiKeDate(data.waktuMulai);
+        if (!mulai) continue;
+
+        const kelasId = typeof data.kelasId === 'string' ? data.kelasId : '';
+        if (!kelasId) continue;
+
+        const infoKelasLain = await ambilInfoKelas(kelasId);
+        const selesai =
+            konversiKeDate(data.waktuSelesai) ??
+            hitungWaktuSelesaiDefault(
+                mulai,
+                infoKelasLain.jamMulai,
+                infoKelasLain.jamSelesai,
+            );
+
+        daftarPembanding.push({
+            idSesi: docSnap.id,
+            kelasId,
+            judul: typeof data.judul === 'string' ? data.judul : '',
+            labId: typeof data.labId === 'string' ? data.labId : null,
+            mulai,
+            selesai,
+        });
+    }
+
+    // 3. Bandingkan setiap kandidat dengan sesi pembanding yang waktunya beririsan
+    for (const item of kandidatTernormalisasi) {
+        const { kandidat, mulai, selesai, infoKelas } = item;
+
+        for (const sesiLain of daftarPembanding) {
+            if (!apakahWaktuSesiBentrok(mulai, selesai, sesiLain.mulai, sesiLain.selesai)) {
+                continue;
+            }
+
+            const infoKelasLain = await ambilInfoKelas(sesiLain.kelasId);
+
+            // Cek 1: Bentrok Laboratorium
+            if (kandidat.labId && sesiLain.labId && kandidat.labId === sesiLain.labId) {
+                const namaLab = await ambilNamaLab(kandidat.labId);
+                return gagal(
+                    'JADWAL_BENTROK',
+                    formatPesanBentrokSesi({
+                        jenis: 'LABORATORIUM',
+                        namaSumberDaya: namaLab,
+                        namaKelasPembanding: infoKelasLain.namaPraktikum,
+                        judulSesiPembanding: sesiLain.judul,
+                        waktuMulaiPembanding: sesiLain.mulai,
+                        waktuSelesaiPembanding: sesiLain.selesai,
+                        nomorPertemuanKandidat: kandidat.nomorPertemuan,
+                    }),
+                );
+            }
+
+            // Cek 2: Bentrok Asprak
+            const asistenBentrok = infoKelas.asistenUids.find((uid) =>
+                infoKelasLain.asistenUids.includes(uid),
+            );
+            if (asistenBentrok) {
+                const labelAsprak = await ambilLabelPengguna(asistenBentrok);
+                return gagal(
+                    'JADWAL_BENTROK',
+                    formatPesanBentrokSesi({
+                        jenis: 'ASPRAK',
+                        namaSumberDaya: labelAsprak,
+                        namaKelasPembanding: infoKelasLain.namaPraktikum,
+                        judulSesiPembanding: sesiLain.judul,
+                        waktuMulaiPembanding: sesiLain.mulai,
+                        waktuSelesaiPembanding: sesiLain.selesai,
+                        nomorPertemuanKandidat: kandidat.nomorPertemuan,
+                    }),
+                );
+            }
+
+            // Cek 3: Bentrok Praktikan Aktif (hanya jika kelasnya berbeda)
+            if (kandidat.kelasId !== sesiLain.kelasId) {
+                const [praktikanKandidat, praktikanLain] = await Promise.all([
+                    ambilPraktikanAktifKelas(kandidat.kelasId),
+                    ambilPraktikanAktifKelas(sesiLain.kelasId),
+                ]);
+
+                const setUidLain = new Set(praktikanLain.map((p) => p.uid));
+                const praktikanBentrok = praktikanKandidat.find((p) =>
+                    setUidLain.has(p.uid),
+                );
+
+                if (praktikanBentrok) {
+                    const labelPraktikan = praktikanBentrok.nim
+                        ? `${praktikanBentrok.nama} (${praktikanBentrok.nim})`
+                        : praktikanBentrok.nama;
+
+                    return gagal(
+                        'JADWAL_BENTROK',
+                        formatPesanBentrokSesi({
+                            jenis: 'PRAKTIKAN',
+                            namaSumberDaya: labelPraktikan,
+                            namaKelasPembanding: infoKelasLain.namaPraktikum,
+                            judulSesiPembanding: sesiLain.judul,
+                            waktuMulaiPembanding: sesiLain.mulai,
+                            waktuSelesaiPembanding: sesiLain.selesai,
+                            nomorPertemuanKandidat: kandidat.nomorPertemuan,
+                        }),
+                    );
+                }
+            }
+        }
+    }
+
+    return { ok: true, data: undefined };
+}
+
+/**
+ * Mengecek apakah seorang praktikan (uidPraktikan) memiliki bentrok jadwal sesi
+ * mendatang ('BELUM_DIBUKA' | 'DIBUKA') jika dimasukkan/diaktifkan ke `kelasIdTujuan`.
+ * Mengecualikan `kelasIdAsal` (berguna saat fitur pindah kelas).
+ */
+export async function cekBentrokPraktikanDiKelasTujuan(
+    db: ReturnType<typeof getFirebaseServices>['db'],
+    uidPraktikan: string,
+    kelasIdTujuan: string,
+    kelasIdAsal?: string,
+): Promise<Hasil> {
+    const uidBersih = uidPraktikan.trim();
+    const kelasTujuanBersih = kelasIdTujuan.trim();
+    if (!uidBersih || !kelasTujuanBersih) {
+        return { ok: true, data: undefined };
+    }
+
+    // 1. Ambil semua sesi mendatang milik kelas tujuan
+    const sesiTujuanSnap = await getDocs(
+        query(
+            collection(db, 'sesi'),
+            where('kelasId', '==', kelasTujuanBersih),
+            where('diarsipkan', '==', false),
+        ),
+    );
+
+    const sesiTujuanAktif: Array<{
+        idSesi: string;
+        judul: string;
+        mulai: Date;
+        selesai: Date;
+    }> = [];
+
+    const kelasTujuanSnap = await getDoc(doc(db, 'kelas', kelasTujuanBersih));
+    const kelasTujuanData = kelasTujuanSnap.data() ?? {};
+    const jamMulaiTujuan =
+        typeof kelasTujuanData.jamMulai === 'string'
+            ? kelasTujuanData.jamMulai
+            : undefined;
+    const jamSelesaiTujuan =
+        typeof kelasTujuanData.jamSelesai === 'string'
+            ? kelasTujuanData.jamSelesai
+            : undefined;
+
+    for (const dok of sesiTujuanSnap.docs) {
+        const d = dok.data();
+        const status = bacaStatusSesi(d.statusSesi);
+        if (status !== 'BELUM_DIBUKA' && status !== 'DIBUKA') continue;
+
+        const mulai = konversiKeDate(d.waktuMulai);
+        if (!mulai) continue;
+        const selesai =
+            konversiKeDate(d.waktuSelesai) ??
+            hitungWaktuSelesaiDefault(mulai, jamMulaiTujuan, jamSelesaiTujuan);
+
+        sesiTujuanAktif.push({
+            idSesi: dok.id,
+            judul: typeof d.judul === 'string' ? d.judul : '',
+            mulai,
+            selesai,
+        });
+    }
+
+    if (sesiTujuanAktif.length === 0) {
+        return { ok: true, data: undefined };
+    }
+
+    // 2. Ambil semua keanggotaan aktif milik praktikan di kelas lain
+    const anggotaSnap = await getDocs(
+        query(
+            collection(db, 'keanggotaan'),
+            where('uid', '==', uidBersih),
+            where('status', '==', 'AKTIF'),
+        ),
+    );
+
+    const kelasLainIds = new Set<string>();
+    for (const dok of anggotaSnap.docs) {
+        const d = dok.data();
+        const peran = typeof d.peran === 'string' ? d.peran : 'PRAKTIKAN';
+        if (peran !== 'PRAKTIKAN') continue;
+
+        const kId = typeof d.kelasId === 'string' ? d.kelasId.trim() : '';
+        if (!kId || kId === kelasTujuanBersih || kId === kelasIdAsal) continue;
+        kelasLainIds.add(kId);
+    }
+
+    if (kelasLainIds.size === 0) {
+        return { ok: true, data: undefined };
+    }
+
+    // 3. Ambil profil praktikan untuk pesan error yang jelas
+    const penggunaSnap = await getDoc(doc(db, 'pengguna', uidBersih));
+    const penggunaData = penggunaSnap.data();
+    const namaPraktikan =
+        penggunaData && typeof penggunaData.nama === 'string' && penggunaData.nama.trim()
+            ? penggunaData.nama.trim()
+            : uidBersih;
+    const nimPraktikan =
+        penggunaData && typeof penggunaData.nim === 'string' && penggunaData.nim.trim()
+            ? ` (${penggunaData.nim.trim()})`
+            : '';
+    const labelPraktikan = `${namaPraktikan}${nimPraktikan}`;
+
+    // 4. Bandingkan tiap sesi kelas tujuan dengan sesi mendatang di kelas-kelas lain milik praktikan
+    for (const kelasLainId of kelasLainIds) {
+        const [kelasLainSnap, sesiLainSnap] = await Promise.all([
+            getDoc(doc(db, 'kelas', kelasLainId)),
+            getDocs(
+                query(
+                    collection(db, 'sesi'),
+                    where('kelasId', '==', kelasLainId),
+                    where('diarsipkan', '==', false),
+                ),
+            ),
+        ]);
+
+        const kelasLainData = kelasLainSnap.data() ?? {};
+        if (kelasLainData.diarsipkan === true) continue;
+
+        const namaKelasLain =
+            typeof kelasLainData.namaPraktikum === 'string' &&
+            kelasLainData.namaPraktikum.trim()
+                ? kelasLainData.namaPraktikum.trim()
+                : kelasLainId;
+        const jamMulaiLain =
+            typeof kelasLainData.jamMulai === 'string'
+                ? kelasLainData.jamMulai
+                : undefined;
+        const jamSelesaiLain =
+            typeof kelasLainData.jamSelesai === 'string'
+                ? kelasLainData.jamSelesai
+                : undefined;
+
+        for (const dokSesiLain of sesiLainSnap.docs) {
+            const dLain = dokSesiLain.data();
+            const statusLain = bacaStatusSesi(dLain.statusSesi);
+            if (statusLain !== 'BELUM_DIBUKA' && statusLain !== 'DIBUKA') continue;
+
+            const mulaiLain = konversiKeDate(dLain.waktuMulai);
+            if (!mulaiLain) continue;
+            const selesaiLain =
+                konversiKeDate(dLain.waktuSelesai) ??
+                hitungWaktuSelesaiDefault(mulaiLain, jamMulaiLain, jamSelesaiLain);
+
+            for (const sesiTujuan of sesiTujuanAktif) {
+                if (
+                    apakahWaktuSesiBentrok(
+                        sesiTujuan.mulai,
+                        sesiTujuan.selesai,
+                        mulaiLain,
+                        selesaiLain,
+                    )
+                ) {
+                    return gagal(
+                        'JADWAL_BENTROK',
+                        formatPesanBentrokSesi({
+                            jenis: 'PRAKTIKAN',
+                            namaSumberDaya: labelPraktikan,
+                            namaKelasPembanding: namaKelasLain,
+                            judulSesiPembanding:
+                                typeof dLain.judul === 'string' ? dLain.judul : '',
+                            waktuMulaiPembanding: mulaiLain,
+                            waktuSelesaiPembanding: selesaiLain,
+                        }),
+                    );
+                }
+            }
+        }
+    }
+
+    return { ok: true, data: undefined };
+}
+
 type DokumenSnapshotMinimal = {
     id: string;
     data: () => Record<string, unknown> | undefined;
@@ -478,7 +1031,7 @@ async function verifikasiAslabAktif(pesanDitolak: string) {
 }
 
 /**
- * Membuat sesi baru beserta dokumen kode QR rahasia secara atomik dalam satu batch.
+- Membuat sesi baru beserta dokumen kode QR rahasia secara atomik dalam satu batch.
  */
 export async function buatSesi(
     input: InputBuatSesi,
@@ -530,6 +1083,20 @@ export async function buatSesi(
             );
         }
 
+        // Validasi bentrok sumber daya (Lab, Asprak, Praktikan) & jeda 10 menit
+        const cekBentrok = await cekBentrokKandidatSesi(db, [
+            {
+                kelasId: idKelasRapi,
+                judul: cekJudul.nilai,
+                labId: labTerpilih.idLab,
+                waktuMulai: input.waktuMulai,
+                waktuSelesai: input.waktuSelesai,
+            },
+        ]);
+        if (!cekBentrok.ok) {
+            return cekBentrok;
+        }
+
         const kodeQr = buatKodeQrAcak();
         const sesiRef = doc(collection(db, 'sesi'));
         const qrRef = doc(db, 'sesi', sesiRef.id, 'rahasia', 'qr');
@@ -559,10 +1126,10 @@ export async function buatSesi(
 }
 
 /**
- * Membuat beberapa sesi pertemuan mingguan sekaligus berdasarkan jadwal rutin kelas
- * (hari, jamMulai, jamSelesai, dan labId kelas) secara atomik dalam satu batch.
- * - Menolak jika ada tanggal yang sudah terdaftar pada sesi aktif kelas tersebut.
- * - Nomor pertemuan otomatis melanjutkan sesi aktif yang sudah ada.
+- Membuat beberapa sesi pertemuan mingguan sekaligus berdasarkan jadwal rutin kelas
+- (hari, jamMulai, jamSelesai, dan labId kelas) secara atomik dalam satu batch.
+- - Menolak jika ada tanggal yang sudah terdaftar pada sesi aktif kelas tersebut.
+- - Nomor pertemuan otomatis melanjutkan sesi aktif yang sudah ada.
  */
 export async function buatSesiMingguan(
     input: InputBuatSesiMingguan,
@@ -699,6 +1266,7 @@ export async function buatSesiMingguan(
 
         const tanggalBentrok: string[] = [];
         const jadwalSesiBaru: {
+            nomorPertemuan: number;
             judul: string;
             waktuMulai: Date;
             waktuSelesai: Date;
@@ -725,8 +1293,10 @@ export async function buatSesiMingguan(
                 return errorWaktu;
             }
 
+            const nomorPertemuan = nomorAwal + i;
             jadwalSesiBaru.push({
-                judul: `${awalanRapi} ${nomorAwal + i}`,
+                nomorPertemuan,
+                judul: `${awalanRapi} ${nomorPertemuan}`,
                 waktuMulai: mulaiKeI,
                 waktuSelesai: selesaiKeI,
             });
@@ -737,6 +1307,22 @@ export async function buatSesiMingguan(
                 'INPUT_TIDAK_VALID',
                 `Tanggal berikut sudah memiliki sesi aktif di kelas ini dan tidak dapat digunakan lagi: ${tanggalBentrok.join(', ')}.`,
             );
+        }
+
+        // Validasi batch bentrok seluruh kandidat pertemuan (Lab, Asprak, Praktikan) + jeda 10 menit
+        const cekBentrokBatch = await cekBentrokKandidatSesi(
+            db,
+            jadwalSesiBaru.map((item) => ({
+                kelasId: idKelasRapi,
+                judul: item.judul,
+                labId: labTerpilih.idLab,
+                waktuMulai: item.waktuMulai,
+                waktuSelesai: item.waktuSelesai,
+                nomorPertemuan: item.nomorPertemuan,
+            })),
+        );
+        if (!cekBentrokBatch.ok) {
+            return cekBentrokBatch;
         }
 
         const batch = writeBatch(db);
@@ -776,7 +1362,7 @@ export async function buatSesiMingguan(
 }
 
 /**
- * Mengubah jadwal atau informasi sesi.
+- Mengubah jadwal atau informasi sesi.
  */
 export async function ubahSesi(
     idSesi: string,
@@ -844,6 +1430,58 @@ export async function ubahSesi(
         }
 
         const sesiRef = doc(db, 'sesi', idSesiRapi);
+        const sesiAwalSnap = await getDoc(sesiRef);
+        const sesiAwalData = sesiAwalSnap.data();
+        if (!sesiAwalData) {
+            return gagal('DATA_TIDAK_DITEMUKAN', 'Sesi tidak ditemukan.');
+        }
+
+        const kelasIdAwal =
+            typeof sesiAwalData.kelasId === 'string' ? sesiAwalData.kelasId : '';
+        if (kelasIdAwal.length === 0) {
+            return gagal('DATA_TIDAK_DITEMUKAN', 'Kelas sesi tidak valid.');
+        }
+
+        const waktuMulaiPre =
+            data.waktuMulai !== undefined
+                ? data.waktuMulai
+                : konversiKeDate(sesiAwalData.waktuMulai);
+        const waktuSelesaiPre =
+            data.waktuSelesai !== undefined
+                ? data.waktuSelesai
+                : konversiKeDate(sesiAwalData.waktuSelesai);
+        const labIdPre =
+            labTerpilih?.idLab ??
+            (typeof sesiAwalData.labId === 'string' ? sesiAwalData.labId : null);
+
+        if (waktuMulaiPre) {
+            const errorWaktuPre = validasiRentangWaktu(
+                waktuMulaiPre,
+                waktuSelesaiPre,
+            );
+            if (errorWaktuPre) {
+                return errorWaktuPre;
+            }
+
+            // Cek bentrok Lab, Asprak, dan Praktikan (kecualikan idSesiRapi sendiri)
+            const cekBentrok = await cekBentrokKandidatSesi(
+                db,
+                [
+                    {
+                        kelasId: kelasIdAwal,
+                        judul: judulBaru ?? (typeof sesiAwalData.judul === 'string' ? sesiAwalData.judul : ''),
+                        labId: labIdPre,
+                        waktuMulai: waktuMulaiPre,
+                        waktuSelesai: waktuSelesaiPre,
+                    },
+                ],
+                idSesiRapi,
+            );
+            if (!cekBentrok.ok) {
+                return cekBentrok;
+            }
+        }
+
         const notifikasiRef = buatReferensiNotifikasi(db);
         const hasilTransaksi = await runTransaction(db, async (tx) => {
             const sesiSnap = await tx.get(sesiRef);
@@ -962,8 +1600,8 @@ export async function ubahSesi(
 }
 
 /**
- * Mengarsipkan sesi (satu arah: false -> true).
- * Sesi yang masih DIBUKA harus ditutup terlebih dahulu.
+- Mengarsipkan sesi (satu arah: false -> true).
+- Sesi yang masih DIBUKA harus ditutup terlebih dahulu.
  */
 export async function arsipkanSesi(
     idSesi: string,
@@ -1196,7 +1834,7 @@ async function kirimPerubahanStatusSesi(
 }
 
 /**
- * Membuka sesi presensi (BELUM_DIBUKA -> DIBUKA) melalui backend tepercaya.
+- Membuka sesi presensi (BELUM_DIBUKA -> DIBUKA) melalui backend tepercaya.
  */
 export async function bukaSesi(
     idSesi: string,
@@ -1205,7 +1843,7 @@ export async function bukaSesi(
 }
 
 /**
- * Menutup sesi presensi (DIBUKA -> DITUTUP) melalui backend tepercaya.
+- Menutup sesi presensi (DIBUKA -> DITUTUP) melalui backend tepercaya.
  */
 export async function tutupSesi(
     idSesi: string,
@@ -1214,7 +1852,7 @@ export async function tutupSesi(
 }
 
 /**
- * Mendengarkan daftar sesi berdasarkan kelas, diurutkan berdasarkan waktuMulai menaik.
+- Mendengarkan daftar sesi berdasarkan kelas, diurutkan berdasarkan waktuMulai menaik.
  */
 export function listenSesiKelas(
     idKelas: string,
@@ -1268,7 +1906,7 @@ export function listenSesiKelas(
 }
 
 /**
- * Mendengarkan perubahan satu dokumen sesi secara real-time berdasarkan ID sesi.
+- Mendengarkan perubahan satu dokumen sesi secara real-time berdasarkan ID sesi.
  */
 export function listenSesiById(
     idSesi: string,
@@ -1309,8 +1947,8 @@ export function listenSesiById(
 }
 
 /**
- * Mengambil kode QR rahasia milik sesi dari subkoleksi sesi/{idSesi}/rahasia/qr.
- * Hanya asisten pemilik kelas yang berhak mengakses.
+- Mengambil kode QR rahasia milik sesi dari subkoleksi sesi/{idSesi}/rahasia/qr.
+- Hanya asisten pemilik kelas yang berhak mengakses.
  */
 export async function ambilKodeQr(
     idSesi: string,
