@@ -44,6 +44,19 @@ export const BATAS_AKURASI_MAKSIMAL_METER = 50;
 export const BATAS_USIA_TIMESTAMP_MS = 60_000;
 export const TOLERANSI_MASA_DEPAN_MS = 15_000;
 
+function menitWaktuJakarta(timestamp: number): number {
+  const bagian = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(timestamp));
+
+  const jam = Number(bagian.find((item) => item.type === 'hour')?.value);
+  const menit = Number(bagian.find((item) => item.type === 'minute')?.value);
+  return jam * 60 + menit;
+}
+
 /**
  * Menghitung jarak antara dua titik koordinat (dalam meter) menggunakan rumus Haversine.
  */
@@ -218,6 +231,31 @@ export function evaluasiKelayakanPresensi(
     throw new HttpsError('failed-precondition', 'Waktu presensi sesi sudah berakhir.', {
       alasan: 'SUDAH_DITUTUP',
     });
+  }
+
+  if (
+    sesi.waktuMulaiMs !== undefined &&
+    sesi.waktuMulaiMs !== null &&
+    sesi.waktuSelesaiMs !== undefined &&
+    sesi.waktuSelesaiMs !== null
+  ) {
+    const menitMulai = menitWaktuJakarta(sesi.waktuMulaiMs);
+    const menitSelesai = menitWaktuJakarta(sesi.waktuSelesaiMs);
+    const durasiMs = sesi.waktuSelesaiMs - sesi.waktuMulaiMs;
+
+    if (
+      menitMulai < 480 ||
+      menitMulai > 1080 ||
+      menitSelesai > 1200 ||
+      durasiMs <= 0 ||
+      durasiMs > 120 * 60 * 1000
+    ) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Jadwal sesi tidak memenuhi batas operasional WIB.',
+        { alasan: 'INPUT_TIDAK_VALID' },
+      );
+    }
   }
 
   if (sesi.diarsipkan) {

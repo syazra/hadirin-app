@@ -21,6 +21,18 @@ function timestampMs(nilai: unknown): number | null {
   return null;
 }
 
+function menitWaktuJakarta(timestamp: number): number {
+  const bagian = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(timestamp));
+
+  const jam = Number(bagian.find((item) => item.type === 'hour')?.value);
+  const menit = Number(bagian.find((item) => item.type === 'minute')?.value);
+  return jam * 60 + menit;
+}
 
 const ALFABET_EVENT_ID =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -226,6 +238,7 @@ export async function prosesBukaSesi(
     const sesiData = sesiSnap.data() ?? {};
     const waktuMulaiMs = timestampMs(sesiData.waktuMulai);
     const waktuSelesaiMs = timestampMs(sesiData.waktuSelesai);
+
     if (
       waktuMulaiMs === null ||
       waktuSelesaiMs === null ||
@@ -235,6 +248,23 @@ export async function prosesBukaSesi(
         422,
         'INPUT_TIDAK_VALID',
         'Jadwal sesi belum lengkap atau tidak valid. Minta Aslab memperbaiki jadwal.',
+      );
+    }
+
+    const menitMulai = menitWaktuJakarta(waktuMulaiMs);
+    const menitSelesai = menitWaktuJakarta(waktuSelesaiMs);
+    const durasiMs = waktuSelesaiMs - waktuMulaiMs;
+
+    if (
+      menitMulai < 480 ||
+      menitMulai > 1080 ||
+      menitSelesai > 1200 ||
+      durasiMs > 120 * 60 * 1000
+    ) {
+      throw new SesiStatusError(
+        422,
+        'INPUT_TIDAK_VALID',
+        'Jadwal sesi harus dimulai pukul 08.00–18.00 WIB, berakhir paling lambat pukul 20.00 WIB, dan berdurasi maksimal 2 jam.',
       );
     }
     if (waktuServerMs < waktuMulaiMs) {

@@ -1,5 +1,12 @@
 export const MAKS_TEKS_SESI = 100;
 
+export const BATAS_JAM_SESI = {
+    MULAI_MIN: 8 * 60,
+    MULAI_MAX: 18 * 60,
+    SELESAI_MAX: 20 * 60,
+    DURASI_MAKS: 120,
+} as const;
+
 export type FieldErrorSesi = 'judul' | 'lokasi' | 'waktuMulai' | 'waktuSelesai';
 
 export type DataSesiTervalidasi = {
@@ -12,6 +19,35 @@ export type DataSesiTervalidasi = {
 export type HasilValidasiSesi =
     | { valid: true; data: DataSesiTervalidasi }
     | { valid: false; field: FieldErrorSesi; pesan: string };
+
+    
+export function validasiRentangOperasional(
+    waktuMulai: Date,
+    waktuSelesai: Date | null,
+): string | null {
+    if (!waktuSelesai) return 'Waktu selesai wajib diisi.';
+
+    const menitMulai = waktuMulai.getHours() * 60 + waktuMulai.getMinutes();
+    const menitSelesai = waktuSelesai.getHours() * 60 + waktuSelesai.getMinutes();
+
+    if (menitMulai < BATAS_JAM_SESI.MULAI_MIN || menitMulai > BATAS_JAM_SESI.MULAI_MAX) {
+        return 'Jam mulai sesi hanya diperbolehkan pukul 08.00–18.00 WIB.';
+    }
+
+    if (menitSelesai > BATAS_JAM_SESI.SELESAI_MAX) {
+        return 'Jam selesai sesi maksimal pukul 20.00 WIB.';
+    }
+
+    if (menitSelesai <= menitMulai) {
+        return 'Waktu selesai harus lebih besar dari waktu mulai.';
+    }
+
+    if (menitSelesai - menitMulai > BATAS_JAM_SESI.DURASI_MAKS) {
+        return 'Durasi sesi maksimal 2 jam.';
+    }
+
+    return null;
+}
 
 /**
  * Validasi input form & service sesi sesuai Kontrak Data v1.1 (bagian 1.5).
@@ -63,21 +99,22 @@ export function validasiSesi(
         };
     }
 
-    if (waktuSelesai !== null) {
-        if (!(waktuSelesai instanceof Date) || Number.isNaN(waktuSelesai.getTime())) {
-            return {
-                valid: false,
-                field: 'waktuSelesai',
-                pesan: 'Waktu selesai tidak valid.',
-            };
-        }
-        if (waktuSelesai.getTime() <= waktuMulai.getTime()) {
-            return {
-                valid: false,
-                field: 'waktuSelesai',
-                pesan: 'Waktu selesai harus lebih besar dari waktu mulai.',
-            };
-        }
+    if (!waktuSelesai || !(waktuSelesai instanceof Date) || Number.isNaN(waktuSelesai.getTime())) {
+        return {
+            valid: false,
+            field: 'waktuSelesai',
+            pesan: 'Waktu selesai wajib diisi dan harus valid.',
+        };
+    }
+
+    const errorOperasional = validasiRentangOperasional(waktuMulai, waktuSelesai);
+
+    if (errorOperasional) {
+        return {
+            valid: false,
+            field: 'waktuSelesai',
+            pesan: errorOperasional,
+        };
     }
 
     return {
