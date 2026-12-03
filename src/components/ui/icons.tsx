@@ -144,6 +144,28 @@ export function IconCalendar({
   );
 }
 
+export function IconBookOpen({
+  size = DEFAULT_SIZE,
+  color = DEFAULT_COLOR,
+  strokeWidth = DEFAULT_STROKE,
+}: IconProps) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <Path d="M3.5 5.5h5A3.5 3.5 0 0 1 12 9v11a3.5 3.5 0 0 0-3.5-3.5h-5z" />
+      <Path d="M20.5 5.5h-5A3.5 3.5 0 0 0 12 9v11a3.5 3.5 0 0 1 3.5-3.5h5z" />
+    </Svg>
+  );
+}
+
 export function IconClock({
   size = DEFAULT_SIZE,
   color = DEFAULT_COLOR,
