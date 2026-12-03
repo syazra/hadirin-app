@@ -24,8 +24,8 @@ import {
   IconChevronRight,
   IconClock,
   IconFlask,
+  IconMonitor,
   IconMapPin,
-  IconPlus,
   IconUser,
   IconUsers,
   IconWallet,
@@ -374,19 +374,6 @@ export default function DashboardAslabScreen() {
 
   const shortcutItems: BerandaMenuItem[] = [
     {
-      key: 'import',
-      label: 'Import CSV',
-      bgTint: Colors.light.primarySoft,
-      icon: (
-        <IconPlus
-          size={23}
-          color={Colors.light.primary}
-          strokeWidth={2}
-        />
-      ),
-      onPress: () => router.push('/(aslab)/bulk-insert'),
-    },
-    {
       key: 'keuangan',
       label: 'Keuangan',
       bgTint: Colors.light.successSoft,
@@ -414,20 +401,20 @@ export default function DashboardAslabScreen() {
           strokeWidth={2}
         />
       ),
-      onPress: () => router.navigate('/(aslab)/(tabs)/kelas'),
+      onPress: () => router.push('/(aslab)/kelola-kelas'),
     },
     {
       key: 'lab',
       label: 'Kelola Lab',
       bgTint: Colors.light.tealSoft,
       icon: (
-        <IconFlask
+        <IconMonitor
           size={23}
           color={Colors.light.teal}
           strokeWidth={1.9}
         />
       ),
-      onPress: () => router.navigate('/(aslab)/(tabs)/laboratorium'),
+      onPress: () => router.push('/(aslab)/kelola-laboratorium'),
     },
     {
       key: 'kelola-praktikan',
@@ -533,7 +520,7 @@ export default function DashboardAslabScreen() {
                   label="Laboratorium"
                   nilai={dashboard.ringkasanLaboratorium.jumlahTotal}
                   icon={
-                    <IconFlask
+                    <IconMonitor
                       size={16}
                       color={Colors.light.primary}
                     />

@@ -15,6 +15,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import {
   IconChevronRight,
   IconClose,
+  IconPlus,
   IconSearch,
 } from '@/components/ui/icons';
 import { LoadingState } from '@/components/ui/loading-state';
@@ -88,6 +89,24 @@ export default function KelasAslabScreen() {
             </Pressable>
           ) : null}
         </View>
+        <PressableScale
+          onPress={() =>
+            router.push({
+              pathname: '/(aslab)/bulk-insert',
+              params: { jenis: 'KELAS_LAB' },
+            })
+          }
+          scaleTo={0.98}
+          accessibilityRole="button"
+          accessibilityLabel="Import atau tambah kelas"
+          style={styles.actionButton}
+        >
+          <IconPlus size={18} color="#FFFFFF" />
+          <Text style={styles.actionButtonText} numberOfLines={1}>
+            Import / Tambah Kelas
+          </Text>
+          <IconChevronRight size={17} color="#FFFFFF" />
+        </PressableScale>
       </View>
 
       {kelas.length === 0 ? (
@@ -166,11 +185,33 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.background,
   },
   topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: 12,
   },
+  actionButton: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.light.primary,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    ...Shadows.subtle,
+  },
+  actionButtonText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 11.5,
+    color: '#FFFFFF',
+  },
   searchBox: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

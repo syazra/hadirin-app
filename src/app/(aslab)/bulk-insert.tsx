@@ -88,7 +88,9 @@ function hitungJamSelesaiDuaJam(jamMulai: string): string {
 export default function BulkInsertScreen() {
   const { jenis: jenisParam } = useLocalSearchParams<{ jenis?: string }>();
   const jenisTerkunci: JenisBulkInsert | null =
-    jenisParam === 'PRAKTIKAN' || jenisParam === 'ASISTEN'
+    jenisParam === 'KELAS_LAB' ||
+    jenisParam === 'PRAKTIKAN' ||
+    jenisParam === 'ASISTEN'
       ? jenisParam
       : null;
   const { kelas: daftarKelas, cobaLagi: muatUlangKelas } = useKelasAslab();
@@ -556,7 +558,9 @@ export default function BulkInsertScreen() {
       <Stack.Screen
         options={{
           title: jenisTerkunci
-            ? `Import ${jenisTerkunci === 'PRAKTIKAN' ? 'Praktikan' : 'Asisten'}`
+            ? jenisTerkunci === 'KELAS_LAB'
+              ? 'Import / Tambah Kelas'
+              : `Import ${jenisTerkunci === 'PRAKTIKAN' ? 'Praktikan' : 'Asisten'}`
             : 'Import / Tambah',
         }}
       />
