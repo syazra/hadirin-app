@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
 
+global.__DEV__ = false;
+
 try {
   require('tsx/cjs');
 } catch {
@@ -29,6 +31,7 @@ const state = {
   autoIdCounter: 1,
   writesCount: 0,
   fetchCalls: [],
+  failNextGetDocs: false,
   fetchResponse: {
     ok: true,
     status: 200,
@@ -57,6 +60,7 @@ function resetState() {
   state.autoIdCounter = 1;
   state.writesCount = 0;
   state.fetchCalls = [];
+  state.failNextGetDocs = false;
   state.fetchResponse = {
     ok: true,
     status: 200,
@@ -134,6 +138,9 @@ const firestoreMock = {
   where(field, op, value) {
     return { tipe: 'where', field, op, value };
   },
+  limit(count) {
+    return { tipe: 'limit', count };
+  },
   query(colRef, ...clauses) {
     return { tipe: 'query', namaKoleksi: colRef.namaKoleksi, clauses };
   },
@@ -178,6 +185,11 @@ const firestoreMock = {
     };
   },
   async getDocs(queryOrCol) {
+    if (state.failNextGetDocs) {
+      state.failNextGetDocs = false;
+      throw new Error('Firestore sementara tidak dapat memvalidasi jadwal.');
+    }
+
     const namaKoleksi = queryOrCol.namaKoleksi;
     const clauses = queryOrCol.clauses ?? [];
     const col = state.collections[namaKoleksi] ?? new Map();
@@ -255,6 +267,9 @@ Module._load = function patchedLoad(request, parent, isMain) {
   }
   if (request === '@react-native-firebase/auth') {
     return authMock;
+  }
+  if (request === 'expo-crypto') {
+    return { getRandomBytes: (length) => new Uint8Array(length) };
   }
   if (request === '@/lib/firebase') {
     return firebaseLibMock;
@@ -416,6 +431,23 @@ describe('Fase 2: Template, Parser, dan Bulk/Single Insert Service', () => {
       state.fetchCalls[0].body.daftarPengguna[0].nim,
       '24060124130088',
     );
+  });
+
+  it('tidak mengirim praktikan ke API jika validasi bentrok klien gagal', async () => {
+    const baris = parseBulkPraktikan(
+      'nim,nama,email\n24060124130088,Syafira Azka Ramadhani,praktikan01@hadirin.test',
+    );
+    state.failNextGetDocs = true;
+
+    const hasil = await simpanBulkPraktikan('kelas-jarkom-c1', baris);
+
+    assert.equal(hasil.ok, true, JSON.stringify(hasil));
+    if (hasil.ok) {
+      assert.equal(hasil.data.berhasil, 0);
+      assert.equal(hasil.data.gagal, 1);
+      assert.match(hasil.data.detailGagal[0].pesan, /validasi bentrok gagal/i);
+    }
+    assert.equal(state.fetchCalls.length, 0);
   });
 
   it('memvalidasi batas maksimal 2 asisten per kelas pada CSV ASISTEN dan mengirim baris valid ke /api/import-pengguna', async () => {

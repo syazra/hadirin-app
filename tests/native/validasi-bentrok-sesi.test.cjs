@@ -404,14 +404,22 @@ const {
 } = require('../../src/services/sesi-service.ts');
 const {
   tambahKelasAslab,
+  ubahKelasAslab,
+  pulihkanKelasAslab,
+  pulihkanKelasAsisten,
 } = require('../../src/services/kelas-service.ts');
+const {
+  tambahPesertaByNim,
+} = require('../../src/services/peserta-service.ts');
 const {
   pindahkanAnggotaKelas,
 } = require('../../src/services/distribusi-kelas-service.ts');
 const {
+  parseBulkKelasLab,
   parseBulkPraktikan,
 } = require('../../src/utils/bulk-parser.ts');
 const {
+  simpanBulkKelasLab,
   simpanBulkPraktikan,
 } = require('../../src/services/bulk-insert-service.ts');
 
@@ -453,6 +461,99 @@ describe('Validasi Anti-Bentrok Lintas Dimensi (Ruang Lab, Sesi, Asisten & Prakt
     });
 
     assert.equal(hasil10Menit.ok, true, JSON.stringify(hasil10Menit));
+  });
+
+  it('jeda 9 menit ditolak dan 10 menit diterima untuk asisten pada tambah dan ubah kelas', async () => {
+    const hasilTambah9Menit = await tambahKelasAslab({
+      namaPraktikum: 'Algoritma D1 - 2026',
+      hari: 'Senin',
+      jamMulai: '10:09',
+      jamSelesai: '12:09',
+      asistenUids: ['uid-asp-1'],
+      labId: 'lab-d',
+      gracePeriodMenit: 15,
+    });
+    assert.equal(hasilTambah9Menit.ok, false);
+
+    const hasilTambah10Menit = await tambahKelasAslab({
+      namaPraktikum: 'Algoritma D1 - 2026',
+      hari: 'Senin',
+      jamMulai: '10:10',
+      jamSelesai: '12:10',
+      asistenUids: ['uid-asp-1'],
+      labId: 'lab-d',
+      gracePeriodMenit: 15,
+    });
+    assert.equal(hasilTambah10Menit.ok, true, JSON.stringify(hasilTambah10Menit));
+    for (const [id, kelas] of state.collections.kelas.entries()) {
+      if (kelas.namaPraktikum === 'Algoritma D1 - 2026') {
+        state.collections.kelas.delete(id);
+      }
+    }
+
+    state.collections.kelas.set('kelas-ubah-jadwal', {
+      namaPraktikum: 'Basis Data D1 - 2026',
+      hari: 'Rabu',
+      jamMulai: '13:00',
+      jamSelesai: '15:00',
+      asistenUid: 'uid-asp-1',
+      asistenUids: ['uid-asp-1'],
+      labId: 'lab-d',
+      gracePeriodMenit: 15,
+      nominalDenda: 5000,
+      diarsipkan: false,
+    });
+
+    const hasilUbah9Menit = await ubahKelasAslab('kelas-ubah-jadwal', {
+      hari: 'Senin',
+      jamMulai: '10:09',
+      jamSelesai: '12:09',
+    });
+    assert.equal(hasilUbah9Menit.ok, false);
+
+    const hasilUbah10Menit = await ubahKelasAslab('kelas-ubah-jadwal', {
+      hari: 'Senin',
+      jamMulai: '10:10',
+      jamSelesai: '12:10',
+    });
+    assert.equal(hasilUbah10Menit.ok, true, JSON.stringify(hasilUbah10Menit));
+  });
+
+  it('parseBulkKelasLab dan simpanBulkKelasLab menolak jeda 9 menit dan menerima 10 menit', async () => {
+    const tahun = new Date().getFullYear();
+    const csv9Menit = [
+      'mataKuliah,kodeKelas,tahun,hari,jamMulai,jamSelesai,kodeLab,gracePeriodMenit',
+      `Algoritma,A1,${tahun},Senin,08:00,10:00,B,15`,
+      `Algoritma,A2,${tahun},Senin,10:09,12:09,B,15`,
+    ].join('\n');
+    const parsed9Menit = parseBulkKelasLab(csv9Menit);
+    assert.equal(parsed9Menit[1].lengkap, false);
+    assert.match(parsed9Menit[1].pesanError.join(' '), /10 menit/i);
+
+    const csv10Menit = [
+      'mataKuliah,kodeKelas,tahun,hari,jamMulai,jamSelesai,kodeLab,gracePeriodMenit',
+      `Algoritma,B1,${tahun},Senin,10:10,12:10,B,15`,
+    ].join('\n');
+    const hasil10Menit = await simpanBulkKelasLab(parseBulkKelasLab(csv10Menit));
+    assert.equal(hasil10Menit.ok, true, JSON.stringify(hasil10Menit));
+    if (hasil10Menit.ok) {
+      assert.equal(hasil10Menit.data.berhasil, 1);
+      assert.equal(hasil10Menit.data.gagal, 0);
+    }
+
+    const csvExisting9Menit = [
+      'mataKuliah,kodeKelas,tahun,hari,jamMulai,jamSelesai,kodeLab,gracePeriodMenit',
+      `Algoritma,C1,${tahun},Senin,10:09,12:09,B,15`,
+    ].join('\n');
+    const hasilSimpan9Menit = await simpanBulkKelasLab(
+      parseBulkKelasLab(csvExisting9Menit),
+    );
+    assert.equal(hasilSimpan9Menit.ok, true);
+    if (hasilSimpan9Menit.ok) {
+      assert.equal(hasilSimpan9Menit.data.berhasil, 0);
+      assert.equal(hasilSimpan9Menit.data.gagal, 1);
+      assert.match(hasilSimpan9Menit.data.detailGagal[0].pesan, /10 menit/i);
+    }
   });
 
   it('2. Bentrok labId di sesi mendatang ditolak meskipun jadwal rutin kelas tidak bertabrakan', async () => {
@@ -620,6 +721,33 @@ describe('Validasi Anti-Bentrok Lintas Dimensi (Ruang Lab, Sesi, Asisten & Prakt
     assert.equal(state.txCommitCount, 0);
   });
 
+  it('penambahan praktikan satuan menolak bentrok pada jadwal rutin kelas', async () => {
+    state.collections.kelas.set('kelas-d', {
+      namaPraktikum: 'Pemrograman Web D1 - 2026',
+      hari: 'Senin',
+      jamMulai: '09:00',
+      jamSelesai: '11:00',
+      asistenUid: 'uid-asp-2',
+      asistenUids: ['uid-asp-2'],
+      labId: 'lab-c',
+      diarsipkan: false,
+    });
+    state.collections.keanggotaan.set('kelas-a_uid-prak-1', {
+      kelasId: 'kelas-a',
+      uid: 'uid-prak-1',
+      peran: 'PRAKTIKAN',
+      status: 'AKTIF',
+    });
+
+    const hasil = await tambahPesertaByNim('kelas-d', '24060124130088');
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) {
+      assert.equal(hasil.alasan, 'JADWAL_BENTROK');
+      assert.match(hasil.pesan, /Struktur Data A1 - 2026/i);
+    }
+  });
+
   it('5. buatSesiMingguan 14 pertemuan yang salah satunya bentrok -> seluruh batch ditolak dan menyebut pertemuan bermasalah', async () => {
     // Pertemuan ke-10 jatuh pada Senin, 8 Feb 2027 (7 Des 2026 + 9 minggu = 8 Feb 2027).
     // Pasang sesi aktif kelas lain di Lab B pada Senin, 8 Feb 2027 pukul 08:30–10:30 WIB.
@@ -678,5 +806,150 @@ describe('Validasi Anti-Bentrok Lintas Dimensi (Ruang Lab, Sesi, Asisten & Prakt
 
     assert.equal(hasil.ok, true, JSON.stringify(hasil));
     assert.equal(state.batchCommitCount, 1);
+  });
+
+  it('sesi terarsip tidak dianggap bentrok', async () => {
+    state.collections.sesi.set('sesi-arsip', {
+      kelasId: 'kelas-a',
+      judul: 'Sesi diarsipkan',
+      labId: 'lab-b',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: true,
+    });
+
+    const hasil = await buatSesi({
+      kelasId: 'kelas-c',
+      judul: 'Pertemuan Pengganti',
+      labId: 'lab-b',
+      waktuMulai: new Date('2026-12-07T08:00:00+07:00'),
+      waktuSelesai: new Date('2026-12-07T10:00:00+07:00'),
+    });
+
+    assert.equal(hasil.ok, true, JSON.stringify(hasil));
+  });
+
+  it('sesi DIBUKA tanpa arsip tetap dianggap bentrok', async () => {
+    state.collections.sesi.set('sesi-dibuka', {
+      kelasId: 'kelas-a',
+      judul: 'Pertemuan sedang berlangsung',
+      labId: 'lab-b',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'DIBUKA',
+      diarsipkan: false,
+    });
+
+    const hasil = await buatSesi({
+      kelasId: 'kelas-c',
+      judul: 'Pertemuan Pengganti',
+      labId: 'lab-b',
+      waktuMulai: new Date('2026-12-07T08:00:00+07:00'),
+      waktuSelesai: new Date('2026-12-07T10:00:00+07:00'),
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) assert.match(hasil.pesan, /Lab Informatika B/i);
+  });
+
+  it('sesi mendatang tanpa field diarsipkan tetap dianggap bentrok', async () => {
+    state.collections.sesi.set('sesi-legacy', {
+      kelasId: 'kelas-a',
+      judul: 'Sesi lama tanpa arsip',
+      labId: 'lab-b',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+    });
+
+    const hasil = await buatSesi({
+      kelasId: 'kelas-c',
+      judul: 'Pertemuan Pengganti',
+      labId: 'lab-b',
+      waktuMulai: new Date('2026-12-07T08:00:00+07:00'),
+      waktuSelesai: new Date('2026-12-07T10:00:00+07:00'),
+    });
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) assert.match(hasil.pesan, /Lab Informatika B/i);
+  });
+
+  it('pemulihan kelas Aslab menolak sesi mendatang yang bentrok', async () => {
+    state.collections.kelas.set('kelas-pulih', {
+      namaPraktikum: 'Praktikum Arsip A1 - 2026',
+      hari: 'Rabu',
+      jamMulai: '13:00',
+      jamSelesai: '15:00',
+      asistenUid: 'uid-asp-1',
+      asistenUids: ['uid-asp-1'],
+      labId: 'lab-c',
+      diarsipkan: true,
+    });
+    state.collections.sesi.set('sesi-pulih', {
+      kelasId: 'kelas-pulih',
+      judul: 'Pertemuan Pulih',
+      labId: 'lab-c',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+    state.collections.sesi.set('sesi-peer', {
+      kelasId: 'kelas-a',
+      judul: 'Pertemuan Kelas A',
+      labId: 'lab-b',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+
+    const hasil = await pulihkanKelasAslab('kelas-pulih');
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) assert.equal(hasil.alasan, 'JADWAL_BENTROK');
+    assert.equal(state.collections.kelas.get('kelas-pulih').diarsipkan, true);
+  });
+
+  it('pemulihan kelas Asisten menolak sesi mendatang yang bentrok', async () => {
+    state.currentUser = {
+      uid: 'uid-asp-1',
+      getIdToken: async () => 'token-asp-mock',
+    };
+    state.collections.kelas.set('kelas-pulih', {
+      namaPraktikum: 'Praktikum Arsip A1 - 2026',
+      hari: 'Rabu',
+      jamMulai: '13:00',
+      jamSelesai: '15:00',
+      asistenUid: 'uid-asp-1',
+      asistenUids: ['uid-asp-1'],
+      labId: 'lab-c',
+      diarsipkan: true,
+    });
+    state.collections.sesi.set('sesi-pulih', {
+      kelasId: 'kelas-pulih',
+      judul: 'Pertemuan Pulih',
+      labId: 'lab-c',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+    state.collections.sesi.set('sesi-peer', {
+      kelasId: 'kelas-a',
+      judul: 'Pertemuan Kelas A',
+      labId: 'lab-b',
+      waktuMulai: MockTimestamp.fromDate(new Date('2026-12-07T08:00:00+07:00')),
+      waktuSelesai: MockTimestamp.fromDate(new Date('2026-12-07T10:00:00+07:00')),
+      statusSesi: 'BELUM_DIBUKA',
+      diarsipkan: false,
+    });
+
+    const hasil = await pulihkanKelasAsisten('kelas-pulih');
+
+    assert.equal(hasil.ok, false);
+    if (!hasil.ok) assert.equal(hasil.alasan, 'JADWAL_BENTROK');
+    assert.equal(state.collections.kelas.get('kelas-pulih').diarsipkan, true);
   });
 });

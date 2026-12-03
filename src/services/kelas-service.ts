@@ -240,17 +240,14 @@ async function validasiBentrokSesiMendatangKelas(
   labIdBaruJikaDiubah?: string | null,
   semuaKelasAktif?: Kelas[],
 ): Promise<Hasil | null> {
-  const sesiKelasSnap = await getDocs(
-    query(
-      collection(db, 'sesi'),
-      where('kelasId', '==', idKelas),
-      where('diarsipkan', '==', false),
-    ),
-  );
+  const [sesiKelasSnap, kelasIniSnap] = await Promise.all([
+    getDocs(query(collection(db, 'sesi'), where('kelasId', '==', idKelas))),
+    getDoc(doc(db, 'kelas', idKelas)),
+  ]);
 
   const kelasAktifList = semuaKelasAktif ?? (await ambilSemuaKelasAktif(db));
   const petaKelas = new Map(kelasAktifList.map((k) => [k.idKelas, k]));
-  const infoKelasIni = petaKelas.get(idKelas);
+  const dataKelasIni = kelasIniSnap.data() ?? {};
 
   const sesiMendatangIni: Array<{
     idSesi: string;
@@ -262,6 +259,7 @@ async function validasiBentrokSesiMendatangKelas(
 
   for (const dok of sesiKelasSnap.docs) {
     const d = dok.data();
+    if (d.diarsipkan === true) continue;
     if (d.statusSesi !== 'BELUM_DIBUKA' && d.statusSesi !== 'DIBUKA') continue;
     const mulai = keDate(d.waktuMulai);
     if (!mulai) continue;
@@ -269,8 +267,12 @@ async function validasiBentrokSesiMendatangKelas(
       keDate(d.waktuSelesai) ??
       hitungWaktuSelesaiDefault(
         mulai,
-        infoKelasIni?.jamMulai,
-        infoKelasIni?.jamSelesai,
+        typeof dataKelasIni.jamMulai === 'string'
+          ? dataKelasIni.jamMulai
+          : undefined,
+        typeof dataKelasIni.jamSelesai === 'string'
+          ? dataKelasIni.jamSelesai
+          : undefined,
       );
 
     sesiMendatangIni.push({
@@ -281,7 +283,9 @@ async function validasiBentrokSesiMendatangKelas(
           ? labIdBaruJikaDiubah
           : typeof d.labId === 'string'
             ? d.labId
-            : null,
+            : typeof dataKelasIni.labId === 'string'
+              ? dataKelasIni.labId
+              : null,
       mulai,
       selesai,
     });
@@ -291,12 +295,11 @@ async function validasiBentrokSesiMendatangKelas(
     return null;
   }
 
-  const semuaSesiSnap = await getDocs(
-    query(collection(db, 'sesi'), where('diarsipkan', '==', false)),
-  );
+  const semuaSesiSnap = await getDocs(collection(db, 'sesi'));
 
   for (const dokLain of semuaSesiSnap.docs) {
     const dLain = dokLain.data();
+    if (dLain.diarsipkan === true) continue;
     if (dLain.statusSesi !== 'BELUM_DIBUKA' && dLain.statusSesi !== 'DIBUKA') {
       continue;
     }
@@ -328,7 +331,6 @@ async function validasiBentrokSesiMendatangKelas(
 
       const labLainId = typeof dLain.labId === 'string' ? dLain.labId : null;
       if (
-        labIdBaruJikaDiubah !== undefined &&
         sesiIni.labId &&
         labLainId &&
         sesiIni.labId === labLainId
@@ -823,14 +825,22 @@ export async function ubahKelasAslab(
       );
       if (gagalBentrokLab) return gagalBentrokLab;
 
-      // Validasi sesi mendatang milik kelas ini jika asisten atau lab diubah
-      if (payload.asistenUids !== undefined || payload.labId !== undefined) {
+      // Validasi sesi mendatang jika jadwal atau sumber daya kelas berubah
+      const jadwalKelasDiubah =
+        payload.hari !== undefined ||
+        payload.jamMulai !== undefined ||
+        payload.jamSelesai !== undefined;
+      if (
+        payload.asistenUids !== undefined ||
+        payload.labId !== undefined ||
+        jadwalKelasDiubah
+      ) {
         const gagalBentrokSesi = await validasiBentrokSesiMendatangKelas(
           db,
           id,
           asistenUidsFinal,
           payload.labId !== undefined
-            ? (payload.labId as string | null)
+            ? labIdFinal
             : undefined,
           semuaKelasAktif,
         );
@@ -922,6 +932,15 @@ export async function pulihkanKelasAslab(idKelas: string): Promise<Hasil> {
     );
     if (gagalBentrokLab) return gagalBentrokLab;
 
+    const gagalBentrokSesi = await validasiBentrokSesiMendatangKelas(
+      db,
+      id,
+      asistenUids,
+      undefined,
+      semuaKelasAktif,
+    );
+    if (gagalBentrokSesi) return gagalBentrokSesi;
+
     await updateDoc(kelasRef, {
       diarsipkan: false,
       diperbaruiPada: serverTimestamp(),
@@ -1007,6 +1026,15 @@ export async function pulihkanKelasAsisten(idKelas: string): Promise<Hasil> {
       semuaKelasAktif,
     );
     if (gagalBentrokLab) return gagalBentrokLab;
+
+    const gagalBentrokSesi = await validasiBentrokSesiMendatangKelas(
+      db,
+      id,
+      asistenUids,
+      undefined,
+      semuaKelasAktif,
+    );
+    if (gagalBentrokSesi) return gagalBentrokSesi;
 
     await updateDoc(kelasRef, {
       diarsipkan: false,

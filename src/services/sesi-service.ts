@@ -616,7 +616,6 @@ export async function cekBentrokKandidatSesi(
     const sesiPembandingSnap = await getDocs(
         query(
             collection(db, 'sesi'),
-            where('diarsipkan', '==', false),
             where('statusSesi', 'in', ['BELUM_DIBUKA', 'DIBUKA']),
             where('waktuMulai', '>=', batasBawah),
             where('waktuMulai', '<=', batasAtas),
@@ -638,6 +637,7 @@ export async function cekBentrokKandidatSesi(
         }
 
         const data = docSnap.data();
+        if (data.diarsipkan === true) continue;
         const mulai = konversiKeDate(data.waktuMulai);
         if (!mulai) continue;
 
@@ -770,7 +770,6 @@ export async function cekBentrokPraktikanDiKelasTujuan(
         query(
             collection(db, 'sesi'),
             where('kelasId', '==', kelasTujuanBersih),
-            where('diarsipkan', '==', false),
         ),
     );
 
@@ -794,6 +793,7 @@ export async function cekBentrokPraktikanDiKelasTujuan(
 
     for (const dok of sesiTujuanSnap.docs) {
         const d = dok.data();
+        if (d.diarsipkan === true) continue;
         const status = bacaStatusSesi(d.statusSesi);
         if (status !== 'BELUM_DIBUKA' && status !== 'DIBUKA') continue;
 
@@ -860,7 +860,6 @@ export async function cekBentrokPraktikanDiKelasTujuan(
                 query(
                     collection(db, 'sesi'),
                     where('kelasId', '==', kelasLainId),
-                    where('diarsipkan', '==', false),
                 ),
             ),
         ]);
@@ -884,6 +883,7 @@ export async function cekBentrokPraktikanDiKelasTujuan(
 
         for (const dokSesiLain of sesiLainSnap.docs) {
             const dLain = dokSesiLain.data();
+            if (dLain.diarsipkan === true) continue;
             const statusLain = bacaStatusSesi(dLain.statusSesi);
             if (statusLain !== 'BELUM_DIBUKA' && statusLain !== 'DIBUKA') continue;
 
@@ -1239,7 +1239,6 @@ export async function buatSesiMingguan(
             query(
                 collection(db, 'sesi'),
                 where('kelasId', '==', idKelasRapi),
-                where('diarsipkan', '==', false),
             ),
         );
 
@@ -1248,6 +1247,7 @@ export async function buatSesiMingguan(
 
         for (const docSnap of sesiEksistingSnap.docs) {
             const data = docSnap.data();
+            if (data.diarsipkan === true) continue;
             const mulaiLama = konversiKeDate(data.waktuMulai);
             if (mulaiLama) {
                 tanggalSudahAda.add(formatKunciTanggalLokal(mulaiLama));

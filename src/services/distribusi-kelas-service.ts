@@ -136,7 +136,6 @@ async function cekBentrokSesiAsistenPindah(
       query(
         collection(db, 'sesi'),
         where('kelasId', '==', kelasIdTujuan),
-        where('diarsipkan', '==', false),
       ),
     ),
     getDocs(query(collection(db, 'kelas'), where('diarsipkan', '==', false))),
@@ -157,6 +156,7 @@ async function cekBentrokSesiAsistenPindah(
   const sesiTujuanAktif: Array<{ mulai: Date; selesai: Date }> = [];
   for (const dok of sesiTujuanSnap.docs) {
     const d = dok.data();
+    if (d.diarsipkan === true) continue;
     if (d.statusSesi !== 'BELUM_DIBUKA' && d.statusSesi !== 'DIBUKA') continue;
     const mulai = konversiKeDate(d.waktuMulai);
     if (!mulai) continue;
@@ -212,12 +212,12 @@ async function cekBentrokSesiAsistenPindah(
       query(
         collection(db, 'sesi'),
         where('kelasId', '==', kelasLainId),
-        where('diarsipkan', '==', false),
       ),
     );
 
     for (const dokSesi of sesiLainSnap.docs) {
       const d = dokSesi.data();
+      if (d.diarsipkan === true) continue;
       if (d.statusSesi !== 'BELUM_DIBUKA' && d.statusSesi !== 'DIBUKA') continue;
       const mulaiLain = konversiKeDate(d.waktuMulai);
       if (!mulaiLain) continue;

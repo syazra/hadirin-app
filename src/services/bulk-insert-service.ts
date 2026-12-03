@@ -591,8 +591,16 @@ export async function simpanBulkPraktikan(
             continue;
           }
         }
-      } catch {
-        // Jika pengecekan client terkendala, biarkan lanjut ke validasi server
+      } catch (error) {
+        hasil.gagal += 1;
+        hasil.detailGagal.push({
+          nomorBaris: item.nomorBaris,
+          pesan:
+            error instanceof Error
+              ? `Validasi bentrok gagal: ${error.message}`
+              : 'Validasi bentrok gagal. Baris tidak dikirim ke server.',
+        });
+        continue;
       }
 
       payloadValid.push(item);
